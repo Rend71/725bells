@@ -2,6 +2,17 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Phase 7: Excel/Google Sheets mirror
+
+- Sheets mirror payload from the same projection matrix;
+  three-way mirror diff with conflicts stopping for a human.
+- OAuth PKCE S256 with drive.file scope, user-owned client ID,
+  stopping at Google's account approval screen. Without a
+  client ID and the account owner's approval there is no live
+  Sheets connection.
+- Downloaded matrix CSV diff dry-run in the Data tab; applying
+  is never automatic.
+
 ## Unreleased — Phase 6: backend and server sync
 
 - Document-service client in logic.mjs: health/version, list/

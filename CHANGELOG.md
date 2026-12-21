@@ -2,6 +2,16 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — Fase 7: cermin Excel/Google Sheets
+
+- Payload cermin Sheets dari matriks proyeksi yang sama; diff
+  cermin tiga arah dengan konflik berhenti untuk manusia.
+- OAuth PKCE S256 scope drive.file, client ID milik pengguna,
+  berhenti di layar persetujuan akun Google. Tanpa client ID dan
+  persetujuan pemilik akun, tidak ada koneksi Sheets live.
+- Dry-run diff CSV matriks unduhan di tab Data; penerapan tidak
+  pernah otomatis.
+
 ## Belum dirilis — Fase 6: backend dan sinkron server
 
 - Klien layanan dokumen di logic.mjs: health/version, daftar/muat/

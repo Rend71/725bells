@@ -2117,3 +2117,77 @@ export function rencanaSinkronServer({ dasar, lokal, jauh }) {
   if (!dasar) return { aksi: "konflik", sebab: "tanpa-dasar" };
   return { aksi: "konflik", sebab: "dua-sisi-berubah" };
 }
+
+// --- Fase 7: sinkron Excel/Google Sheets cermin ------------------------------
+//
+// Sheets adalah cermin, bukan sumber kebenaran kedua: keluar sebagai
+// matriks dari proyeksi yang sama, masuk hanya lewat unduh → diff →
+// persetujuan manusia. OAuth PKCE scope drive.file; client ID milik
+// pengguna, tidak ada kredensial tertanam.
+// EN: Phase 7 Excel/Google Sheets mirror: Sheets is a mirror, not a second source of truth. Out as a matrix from the same projection; in only via download, diff, human approval. OAuth PKCE with drive.file scope; the client ID is the user's, nothing embedded.
+
+export const SCOPE_SHEETS = "https://www.googleapis.com/auth/drive.file";
+
+/// Pasangan PKCE S256 dari verifier acak pemanggil (crypto platform).
+/// EN: S256 PKCE pair from a caller-supplied random verifier (platform crypto).
+export function pasanganPkce(verifier) {
+  const byte = new TextEncoder().encode(verifier);
+  let biner = "";
+  // sha256Hex mengembalikan hex; ubah ke base64url untuk challenge.
+  // EN: sha256Hex returns hex; convert to base64url for the challenge.
+  const hex = sha256Hex(verifier);
+  for (let i = 0; i < hex.length; i += 2) biner += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+  const challenge = btoa(biner).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return { verifier, challenge, metode: "S256", panjangVerifier: byte.length };
+}
+
+/// URL otorisasi OAuth PKCE; berhenti di sini sampai pemilik akun
+/// menyetujui di layar Google. Tidak ada token yang diminta diam-diam.
+/// EN: OAuth PKCE authorization URL; stops here until the account owner approves on Google's screen. No token is requested silently.
+export function urlOtorisasiSheets({ clientId, redirectUri, challenge, state }) {
+  if (!clientId) throw new Error("sheets.clientIdPerlu");
+  const parameter = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: SCOPE_SHEETS,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: state || "",
+    access_type: "offline",
+    prompt: "consent",
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${parameter}`;
+}
+
+/// Payload values Sheets dari matriks jadwal (cermin keluar).
+/// EN: Sheets values payload from the timetable matrix (outbound mirror).
+export function payloadCerminSheets(data, penempatan, opsi = {}) {
+  const matriks = matriksJadwal(data, penempatan, opsi);
+  return {
+    range: opsi.range || "A1",
+    majorDimension: "ROWS",
+    values: [
+      ["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)],
+      ...matriks.baris.map((b) => [String(b.urutan), b.mulai, b.selesai, b.jenis, ...b.sel]),
+    ],
+  };
+}
+
+/// Diff cermin masuk: baris lokal vs baris unduhan, kunci urutan+jenis.
+/// Konflik = sel sama-sama berubah dari dasar; berhenti untuk manusia.
+/// EN: Inbound mirror diff: local rows vs downloaded rows keyed by order+kind. A conflict is a cell changed on both sides from the base; it stops for a human.
+export function diffCerminMatriks(dasar, lokal, jauh) {
+  const peta = (baris) => new Map(baris.map((b) => [`${b[0]}|${b[3]}`, b]));
+  const [pDasar, pLokal, pJauh] = [peta(dasar), peta(lokal), peta(jauh)];
+  const hasil = { sama: 0, hanyaLokal: [], hanyaJauh: [], konflik: [] };
+  for (const kunci of new Set([...pLokal.keys(), ...pJauh.keys()])) {
+    const [b, l, j] = [pDasar.get(kunci), pLokal.get(kunci), pJauh.get(kunci)];
+    if (JSON.stringify(l) === JSON.stringify(j)) { hasil.sama++; continue; }
+    if (JSON.stringify(l) === JSON.stringify(b)) hasil.hanyaJauh.push(kunci);
+    else if (JSON.stringify(j) === JSON.stringify(b)) hasil.hanyaLokal.push(kunci);
+    else hasil.konflik.push(kunci);
+  }
+  hasil.amanDiterapkan = hasil.konflik.length === 0;
+  return hasil;
+}

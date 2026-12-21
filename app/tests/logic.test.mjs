@@ -506,3 +506,43 @@ test("Fase 6 rencana sinkron tiga arah: sama/unggah/unduh/konflik", () => {
   assert.equal(rencanaSinkronServer({ dasar: { hash: "a", revisi: 1 }, lokal: { hash: "b" }, jauh: { hash: "c", revisi: 2 } }).aksi, "konflik");
   assert.equal(rencanaSinkronServer({ dasar: null, lokal: { hash: "b" }, jauh: { hash: "c", revisi: 2 } }).aksi, "konflik");
 });
+
+// --- Fase 7 ------------------------------------------------------------------
+// EN: Phase 7.
+import {
+  diffCerminMatriks,
+  pasanganPkce,
+  payloadCerminSheets,
+  urlOtorisasiSheets,
+} from "../ui/logic.mjs";
+
+test("Fase 7 PKCE dan URL otorisasi scope drive.file", () => {
+  const { challenge, metode } = pasanganPkce("verifier-uji-725bells-verifier-uji-725bells");
+  assert.equal(metode, "S256");
+  assert.match(challenge, /^[A-Za-z0-9_-]+$/);
+  const url = new URL(urlOtorisasiSheets({
+    clientId: "contoh.apps.googleusercontent.com",
+    redirectUri: "https://contoh.org/",
+    challenge, state: "uji",
+  }));
+  assert.equal(url.searchParams.get("scope"), "https://www.googleapis.com/auth/drive.file");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.throws(() => urlOtorisasiSheets({ redirectUri: "https://contoh.org/", challenge }), /sheets\.clientIdPerlu/);
+});
+
+test("Fase 7 payload cermin dan diff konflik berhenti", () => {
+  const payload = payloadCerminSheets(data, hasil.penempatan);
+  assert.equal(payload.majorDimension, "ROWS");
+  assert.equal(payload.values[0][4], data.hari[0].nama);
+  const dasar = payload.values.slice(1);
+  const jauh = structuredClone(dasar);
+  jauh[0][4] = "Berubah di Sheets";
+  const aman = diffCerminMatriks(dasar, dasar, jauh);
+  assert.equal(aman.hanyaJauh.length, 1);
+  assert.equal(aman.amanDiterapkan, true);
+  const lokal = structuredClone(dasar);
+  lokal[0][4] = "Berubah lokal";
+  const konflik = diffCerminMatriks(dasar, lokal, jauh);
+  assert.equal(konflik.konflik.length, 1);
+  assert.equal(konflik.amanDiterapkan, false);
+});

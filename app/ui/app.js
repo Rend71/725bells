@@ -20,7 +20,11 @@ import {
   rujukanEntitas,
   uraiImporMassal,
   halamanCetak,
+  diffCerminMatriks,
   klienServer,
+  pasanganPkce,
+  payloadCerminSheets,
+  urlOtorisasiSheets,
   rencanaSinkronServer,
   pdfJadwal,
   ringkasanTeks,
@@ -2956,6 +2960,41 @@ $("#tombol-muat-server").addEventListener("click", async () => {
   } catch (e) {
     statusServer("profil.koneksiGagal", { galat: galatTampil(e) });
   }
+});
+
+
+// --- Fase 7: cermin Sheets/Excel, OAuth PKCE berhenti di persetujuan akun -----
+// EN: Phase 7 Sheets/Excel mirror: OAuth PKCE stops at the account owner's approval; inbound mirror is download, diff, human decision.
+$("#tombol-hubung-sheets").addEventListener("click", () => {
+  const clientId = $("#sheets-client-id").value.trim();
+  if (!clientId) {
+    $("#hasil-cermin").textContent = t("sheets.perluClientId");
+    return;
+  }
+  const acak = new Uint8Array(32);
+  crypto.getRandomValues(acak);
+  const verifier = [...acak].map((b) => b.toString(16).padStart(2, "0")).join("");
+  sessionStorage.setItem("725bells-pkce-verifier", verifier);
+  const { challenge } = pasanganPkce(verifier);
+  const url = urlOtorisasiSheets({
+    clientId,
+    redirectUri: location.origin + location.pathname,
+    challenge,
+    state: "725bells-sheets",
+  });
+  window.open(url, "_blank", "noopener");
+});
+$("#tombol-diff-cermin").addEventListener("click", async () => {
+  const berkas = $("#berkas-cermin").files[0];
+  if (!berkas) return;
+  const jauh = uraiCsv(await berkas.text()).slice(1);
+  const lokal = payloadCerminSheets(dataAktif(), penempatanAktif(), { label: labelEkspor }).values.slice(1);
+  const hasil = diffCerminMatriks(lokal, lokal, jauh);
+  $("#hasil-cermin").textContent =
+    t("sheets.hasilDiff", {
+      sama: hasil.sama, lokal: hasil.hanyaLokal.length,
+      jauh: hasil.hanyaJauh.length, konflik: hasil.konflik.length,
+    }) + " " + t(hasil.amanDiterapkan ? "sheets.aman" : "sheets.konflik");
 });
 
 // --- Muat awal -------------------------------------------------------------------

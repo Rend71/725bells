@@ -284,6 +284,23 @@
         <p class="catatan" data-i18n="data.eksporCatatan">Ekspor adalah tindakan sadar pengguna. Sinkronisasi lembar kerja otomatis tidak ada pada prototipe ini.</p>
       </div>
       <div class="kartu-panel">
+        <h2 data-i18n="sheets.judul">Cermin Google Sheets / Excel</h2>
+        <p class="catatan" data-i18n="sheets.catatan">Sheets adalah cermin, bukan sumber kebenaran.</p>
+        <div class="baris-form">
+          <label class="lebar"><span data-i18n="sheets.clientId">OAuth client ID milik Anda</span>
+            <input id="sheets-client-id" type="text" autocomplete="off">
+          </label>
+          <button id="tombol-hubung-sheets" class="tombol" type="button" data-i18n="sheets.hubungkan">Hubungkan Google</button>
+        </div>
+        <div class="baris-form">
+          <label><span data-i18n="sheets.dryRun">Dry-run diff cermin (CSV matriks unduhan)</span>
+            <input id="berkas-cermin" type="file" accept=".csv,text/csv">
+          </label>
+          <button id="tombol-diff-cermin" class="tombol" type="button" data-i18n="sheets.dryRun">Dry-run diff cermin</button>
+        </div>
+        <p class="catatan" id="hasil-cermin" aria-live="polite"></p>
+      </div>
+      <div class="kartu-panel">
         <h2 data-i18n="draf.judul">Draf lokal offline</h2>
         <p class="catatan" data-i18n="draf.catatan">Draf tersimpan di folder data aplikasi pada perangkat ini. Token dan kata sandi tidak pernah disimpan sebagai teks biasa.</p>
         <div class="baris-form">
