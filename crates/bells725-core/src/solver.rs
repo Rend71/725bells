@@ -10,20 +10,68 @@
 use crate::model::*;
 use crate::validasi::{ada_galat, validasi, Masalah, Tingkat};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Token pembatalan kooperatif: antarmuka memegang salinannya dan dapat
+/// meminta solver berhenti dari utas lain. Solver memeriksanya berkala
+/// selama pencarian; berhenti menghasilkan status `Dibatalkan` dan
+/// penempatan parsial berlabel diagnosis, bukan jadwal jadi.
+#[derive(Clone, Debug, Default)]
+pub struct TokenBatal {
+    bendera: Arc<AtomicBool>,
+}
+
+impl TokenBatal {
+    pub fn baru() -> Self {
+        TokenBatal::default()
+    }
+    pub fn batalkan(&self) {
+        self.bendera.store(true, Ordering::Relaxed);
+    }
+    pub fn dibatalkan(&self) -> bool {
+        self.bendera.load(Ordering::Relaxed)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct KonfigurasiSolver {
     /// Batas node pencarian; melampauinya menghasilkan status BatasNode,
     /// bukan klaim bahwa jadwal mustahil.
     pub batas_node: u64,
+    /// Batas waktu dinding pencarian. `None` berarti tanpa batas waktu
+    /// (hanya batas node dan pembatalan yang menghentikan). Antarmuka
+    /// interaktif sebaiknya selalu mengisinya.
+    pub batas_waktu: Option<Duration>,
+    /// Token pembatalan dari pemanggil, bila ada.
+    pub token_batal: Option<TokenBatal>,
+    /// Callback progres dipanggil tiap sekian node (0 = hanya awal/akhir).
+    pub interval_progres: u64,
 }
 
 impl Default for KonfigurasiSolver {
     fn default() -> Self {
         KonfigurasiSolver {
             batas_node: 200_000,
+            batas_waktu: None,
+            token_batal: None,
+            interval_progres: 1_000,
         }
     }
+}
+
+/// Potret progres pencarian untuk antarmuka. `kedalaman` adalah unit yang
+/// sedang terpasang pada jalur pencarian saat ini; `terdalam` adalah
+/// penempatan parsial terdalam yang pernah dicapai.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgresSolver {
+    pub node: u64,
+    pub backtrack: u64,
+    pub total_unit: usize,
+    pub kedalaman: usize,
+    pub terdalam: usize,
+    pub berlalu: Duration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +82,22 @@ pub enum StatusHasil {
     Gagal,
     /// Pencarian dihentikan batas node; belum terbukti mustahil.
     BatasNode,
+    /// Pencarian dihentikan batas waktu; belum terbukti mustahil.
+    BatasWaktu,
+    /// Pencarian dibatalkan pemanggil; belum terbukti mustahil.
+    Dibatalkan,
+}
+
+impl StatusHasil {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            StatusHasil::Berhasil => "berhasil",
+            StatusHasil::Gagal => "gagal",
+            StatusHasil::BatasNode => "batas_node",
+            StatusHasil::BatasWaktu => "batas_waktu",
+            StatusHasil::Dibatalkan => "dibatalkan",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,8 +111,12 @@ pub struct Pelanggaran {
 pub struct Hasil {
     pub status: StatusHasil,
     /// Penempatan lengkap bila berhasil; penempatan parsial terdalam bila
-    /// gagal/batas node (untuk diagnosis, bukan jadwal jadi).
+    /// gagal/dihentikan (untuk diagnosis, bukan jadwal jadi).
     pub penempatan: Vec<Penempatan>,
+    /// `true` bila penempatan bukan jadwal jadi yang lengkap. Antarmuka
+    /// wajib melabelinya diagnosis/parsial, tidak boleh menampilkannya
+    /// sebagai jadwal final.
+    pub penempatan_parsial: bool,
     pub pelanggaran_lunak: Vec<Pelanggaran>,
     pub total_bobot_lunak: u32,
     pub node: u64,
@@ -702,15 +770,63 @@ struct Pencari<'a> {
     kandidat: Vec<Vec<Kandidat>>,
     terpasang: Vec<Penempatan>,
     batas_node: u64,
+    batas_waktu: Option<Duration>,
+    token_batal: Option<TokenBatal>,
+    interval_progres: u64,
+    progres: &'a mut dyn FnMut(&ProgresSolver) -> bool,
+    mulai: Instant,
     node: u64,
     backtrack: u64,
-    batas_tercapai: bool,
+    pemeriksaan: u64,
+    berhenti: Option<StatusHasil>,
     terdalam: Vec<Penempatan>,
     alasan_terdalam: Vec<String>,
     kedalaman_alasan: usize,
 }
 
 impl<'a> Pencari<'a> {
+    fn potret_progres(&self) -> ProgresSolver {
+        ProgresSolver {
+            node: self.node,
+            backtrack: self.backtrack,
+            total_unit: self.units.len(),
+            kedalaman: self.terpasang.len(),
+            terdalam: self.terdalam.len().max(self.terpasang.len()),
+            berlalu: self.mulai.elapsed(),
+        }
+    }
+
+    /// Periksa token batal dan batas waktu. Mengembalikan `true` bila
+    /// pencarian harus berhenti; alasannya disimpan di `berhenti`.
+    fn cek_berhenti(&mut self) -> bool {
+        if self.berhenti.is_some() {
+            return true;
+        }
+        if self
+            .token_batal
+            .as_ref()
+            .map(|t| t.dibatalkan())
+            .unwrap_or(false)
+        {
+            self.berhenti = Some(StatusHasil::Dibatalkan);
+            return true;
+        }
+        if let Some(batas) = self.batas_waktu {
+            if self.mulai.elapsed() >= batas {
+                self.berhenti = Some(StatusHasil::BatasWaktu);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn laporkan_progres(&mut self) {
+        let potret = self.potret_progres();
+        if !(self.progres)(&potret) && self.berhenti.is_none() {
+            self.berhenti = Some(StatusHasil::Dibatalkan);
+        }
+    }
+
     fn catat_alasan(&mut self, kedalaman: usize, alasan: Vec<String>) {
         if kedalaman > self.kedalaman_alasan
             || (kedalaman == self.kedalaman_alasan && self.alasan_terdalam.is_empty())
@@ -762,13 +878,17 @@ impl<'a> Pencari<'a> {
 
     /// Pemeriksaan maju: tiap unit tersisa harus masih punya minimal satu
     /// kandidat yang tidak ditolak penempatan saat ini.
-    fn maju_masih_mungkin(&self, dari: usize) -> Option<String> {
+    fn maju_masih_mungkin(&mut self, dari: usize) -> Option<String> {
         for idx in dari..self.units.len() {
-            let unit = &self.units[idx];
+            let unit = self.units[idx].clone();
             let mut hitung: BTreeMap<String, u32> = BTreeMap::new();
             let mut ada = false;
-            for k in &self.kandidat[idx] {
-                let alasan = alasan_tolak(self.data, unit, k, &self.terpasang);
+            for k in self.kandidat[idx].clone() {
+                self.pemeriksaan += 1;
+                if self.pemeriksaan % 512 == 0 && self.cek_berhenti() {
+                    return Some("pencarian dihentikan".into());
+                }
+                let alasan = alasan_tolak(self.data, &unit, &k, &self.terpasang);
                 if alasan.is_empty() {
                     ada = true;
                     break;
@@ -798,6 +918,9 @@ impl<'a> Pencari<'a> {
     }
 
     fn cari(&mut self, idx: usize) -> bool {
+        if self.cek_berhenti() {
+            return false;
+        }
         if idx == self.units.len() {
             return true;
         }
@@ -807,12 +930,20 @@ impl<'a> Pencari<'a> {
         let unit = self.units[idx].clone();
         let mut hitung_alasan: BTreeMap<String, u32> = BTreeMap::new();
         for kandidat in self.kandidat_terurut(idx) {
-            if self.batas_tercapai {
+            if self.berhenti.is_some() {
                 return false;
             }
             self.node += 1;
             if self.node > self.batas_node {
-                self.batas_tercapai = true;
+                self.berhenti = Some(StatusHasil::BatasNode);
+                return false;
+            }
+            if self.interval_progres > 0 && self.node % self.interval_progres == 0 {
+                self.laporkan_progres();
+                if self.berhenti.is_some() {
+                    return false;
+                }
+            } else if self.node % 128 == 0 && self.cek_berhenti() {
                 return false;
             }
             let alasan = alasan_tolak(self.data, &unit, &kandidat, &self.terpasang);
@@ -825,6 +956,10 @@ impl<'a> Pencari<'a> {
             self.terpasang
                 .push(ke_penempatan(self.data, &unit, &kandidat));
             if let Some(sebab) = self.maju_masih_mungkin(idx + 1) {
+                if self.berhenti.is_some() {
+                    self.terpasang.pop();
+                    return false;
+                }
                 self.catat_alasan(idx + 1, vec![sebab]);
                 self.terpasang.pop();
                 self.backtrack += 1;
@@ -858,6 +993,17 @@ impl<'a> Pencari<'a> {
 }
 
 pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
+    selesaikan_dengan_progres(data, konfigurasi, &mut |_| true)
+}
+
+/// Seperti `selesaikan`, tetapi memanggil `progres` pada awal, tiap
+/// `interval_progres` node, dan akhir pencarian. Callback mengembalikan
+/// `false` untuk membatalkan secara kooperatif.
+pub fn selesaikan_dengan_progres(
+    data: &Data,
+    konfigurasi: &KonfigurasiSolver,
+    progres: &mut dyn FnMut(&ProgresSolver) -> bool,
+) -> Hasil {
     let masalah = validasi(data);
     if ada_galat(&masalah) {
         let alasan: Vec<String> = masalah
@@ -868,6 +1014,7 @@ pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
         return Hasil {
             status: StatusHasil::Gagal,
             penempatan: Vec::new(),
+            penempatan_parsial: true,
             pelanggaran_lunak: Vec::new(),
             total_bobot_lunak: 0,
             node: 0,
@@ -920,30 +1067,51 @@ pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
         kandidat,
         terpasang: Vec::new(),
         batas_node: konfigurasi.batas_node,
+        batas_waktu: konfigurasi.batas_waktu,
+        token_batal: konfigurasi.token_batal.clone(),
+        interval_progres: konfigurasi.interval_progres,
+        progres,
+        mulai: Instant::now(),
         node: 0,
         backtrack: 0,
-        batas_tercapai: false,
+        pemeriksaan: 0,
+        berhenti: None,
         terdalam: Vec::new(),
         alasan_terdalam: Vec::new(),
         kedalaman_alasan: 0,
     };
-    let berhasil = pencari.cari(0);
+    pencari.laporkan_progres();
+    let berhasil = pencari.berhenti.is_none() && pencari.cari(0);
+    pencari.laporkan_progres();
 
     let (status, penempatan, alasan_gagal) = if berhasil {
         let mut p = pencari.terpasang.clone();
         urutkan_penempatan(data, &mut p);
         (StatusHasil::Berhasil, p, Vec::new())
-    } else if pencari.batas_tercapai {
-        let mut p = pencari.terdalam.clone();
+    } else if let Some(status_berhenti) = pencari.berhenti {
+        // Penempatan parsial terdalam; bila pencarian berhenti saat jalur
+        // saat ini lebih dalam, pakai jalur itu sebagai diagnosis.
+        let mut p = if pencari.terpasang.len() > pencari.terdalam.len() {
+            pencari.terpasang.clone()
+        } else {
+            pencari.terdalam.clone()
+        };
         urutkan_penempatan(data, &mut p);
-        (
-            StatusHasil::BatasNode,
-            p,
-            vec![format!(
+        let alasan = match status_berhenti {
+            StatusHasil::BatasNode => format!(
                 "batas node {} tercapai; belum terbukti mustahil — naikkan batas atau longgarkan aturan keras",
                 konfigurasi.batas_node
-            )],
-        )
+            ),
+            StatusHasil::BatasWaktu => format!(
+                "batas waktu {:?} tercapai; belum terbukti mustahil",
+                konfigurasi.batas_waktu.unwrap_or_default()
+            ),
+            StatusHasil::Dibatalkan => {
+                "pencarian dibatalkan pemanggil; belum terbukti mustahil".into()
+            }
+            _ => "pencarian dihentikan; belum terbukti mustahil".into(),
+        };
+        (status_berhenti, p, vec![alasan])
     } else {
         let mut p = pencari.terdalam.clone();
         urutkan_penempatan(data, &mut p);
@@ -957,6 +1125,7 @@ pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
     let pelanggaran = pelanggaran_lunak(data, &penempatan);
     let total_bobot = pelanggaran.iter().map(|p| p.bobot).sum();
     Hasil {
+        penempatan_parsial: status != StatusHasil::Berhasil,
         status,
         penempatan,
         pelanggaran_lunak: pelanggaran,
@@ -1404,11 +1573,78 @@ mod tests {
     }
 
     #[test]
+    fn batas_waktu_dan_pembatalan_jujur() {
+        let mut d = data_dasar();
+        d.alokasi
+            .push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
+
+        let h = selesaikan(
+            &d,
+            &KonfigurasiSolver {
+                batas_waktu: Some(Duration::ZERO),
+                ..KonfigurasiSolver::default()
+            },
+        );
+        assert_eq!(h.status, StatusHasil::BatasWaktu);
+        assert!(h.penempatan_parsial);
+        assert!(h.alasan_gagal[0].contains("belum terbukti mustahil"));
+
+        let token = TokenBatal::baru();
+        token.batalkan();
+        let h = selesaikan(
+            &d,
+            &KonfigurasiSolver {
+                token_batal: Some(token),
+                ..KonfigurasiSolver::default()
+            },
+        );
+        assert_eq!(h.status, StatusHasil::Dibatalkan);
+        assert!(h.penempatan_parsial);
+    }
+
+    #[test]
+    fn progres_dilaporkan_dan_dapat_membatalkan() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi(
+            "A1",
+            "G1",
+            &["R1", "R2"],
+            3,
+            0,
+            ModeAlokasi::Terpisah,
+        ));
+        let mut panggilan = 0u32;
+        let mut total_unit = 0usize;
+        let h = selesaikan_dengan_progres(
+            &d,
+            &KonfigurasiSolver {
+                interval_progres: 1,
+                ..KonfigurasiSolver::default()
+            },
+            &mut |p| {
+                panggilan += 1;
+                total_unit = p.total_unit;
+                panggilan < 3
+            },
+        );
+        assert_eq!(h.status, StatusHasil::Dibatalkan);
+        assert!(h.penempatan_parsial);
+        assert_eq!(total_unit, 6);
+        assert!(panggilan >= 3);
+    }
+
+    #[test]
     fn batas_node_jujur() {
         let mut d = data_dasar();
         d.alokasi
             .push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
-        let h = selesaikan(&d, &KonfigurasiSolver { batas_node: 1 });
+        let h = selesaikan(
+            &d,
+            &KonfigurasiSolver {
+                batas_node: 1,
+                ..KonfigurasiSolver::default()
+            },
+        );
         assert_eq!(h.status, StatusHasil::BatasNode);
         assert!(h.alasan_gagal[0].contains("belum terbukti mustahil"));
     }

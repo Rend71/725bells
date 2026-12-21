@@ -42,11 +42,7 @@ fn baca_data(path: &str) -> Result<Data, String> {
 }
 
 fn cetak_hasil(data: &Data, hasil: &Hasil) {
-    let status = match hasil.status {
-        StatusHasil::Berhasil => "berhasil",
-        StatusHasil::Gagal => "gagal",
-        StatusHasil::BatasNode => "batas_node",
-    };
+    let status = hasil.status.as_str();
     println!(
         "Status: {status} | sesi: {} | node: {} | backtrack: {} | bobot lunak: {}",
         hasil.penempatan.len(),
@@ -155,7 +151,13 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
                     .map_err(|_| "--batas-node harus bilangan")?,
                 None => KonfigurasiSolver::default().batas_node,
             };
-            let hasil = selesaikan(&data, &KonfigurasiSolver { batas_node });
+            let hasil = selesaikan(
+                &data,
+                &KonfigurasiSolver {
+                    batas_node,
+                    ..KonfigurasiSolver::default()
+                },
+            );
             cetak_hasil(&data, &hasil);
             if let Some(keluar) = argumen_nilai(args, "--keluar") {
                 std::fs::write(&keluar, serialisasi(&hasil_ke_json(&hasil)))

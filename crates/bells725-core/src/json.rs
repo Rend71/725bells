@@ -2,7 +2,7 @@
 //! Skema versi 1 didokumentasikan di docs/arsitektur.md.
 
 use crate::model::*;
-use crate::solver::{Hasil, StatusHasil};
+use crate::solver::Hasil;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Nilai {
@@ -785,13 +785,9 @@ fn aturan_dari_json(nilai: &Nilai) -> Result<Aturan, String> {
 }
 
 pub fn hasil_ke_json(hasil: &Hasil) -> Nilai {
-    let status = match hasil.status {
-        StatusHasil::Berhasil => "berhasil",
-        StatusHasil::Gagal => "gagal",
-        StatusHasil::BatasNode => "batas_node",
-    };
     objek(vec![
-        ("status", teks_nilai(status)),
+        ("status", teks_nilai(hasil.status.as_str())),
+        ("penempatan_parsial", Nilai::Bool(hasil.penempatan_parsial)),
         ("node", Nilai::Angka(hasil.node as f64)),
         ("backtrack", Nilai::Angka(hasil.backtrack as f64)),
         (
