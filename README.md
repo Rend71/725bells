@@ -1,14 +1,18 @@
-# 725Bells — Fondasi Penjadwalan Pelajaran
+# 725Bells — Fondasi Penjadwalan
 
-**725Bells** dibaca **“Seven to Five Bells”**: bel sekolah dari jam tujuh
-sampai jam lima.
+**725Bells** dibaca **“Seven to Five Bells”**: bel dari jam tujuh sampai
+jam lima.
 
-Perangkat lunak penjadwalan pelajaran sumber terbuka, ditulis dalam Rust,
-dibangun secara **clean-room** dari kebutuhan generik penjadwalan sekolah:
-hari dan jam belajar yang dinamis, istirahat, guru, mata pelajaran, rombongan
-belajar (rombel), kelompok peserta (misalnya peminatan atau kelompok agama),
-ruang, alokasi terpisah maupun gabungan paralel lintas rombel, blok jam
-pelajaran, serta aturan keras dan lunak.
+Perangkat lunak penjadwalan sumber terbuka, ditulis dalam Rust dan dibangun
+secara **clean-room**. Nama **725Bells** adalah nama utama untuk semua
+kegunaan: sekolah, kantor, pribadi, dan keperluan lain yang membutuhkan
+jadwal beraturan tanpa bentrok. Penjadwalan pelajaran sekolah adalah kasus
+pakai pertama yang dibangun dan diuji: hari dan jam belajar yang dinamis,
+istirahat, guru, mata pelajaran, rombongan belajar (rombel), kelompok peserta
+(misalnya peminatan atau kelompok agama), ruang, alokasi terpisah maupun
+gabungan paralel lintas rombel, blok jam pelajaran, serta aturan keras dan
+lunak. Model intinya tidak dikunci hanya untuk sekolah, sehingga profil
+kantor dan pribadi dapat ditambahkan di atas fondasi yang sama.
 
 Proyek ini **bukan** produk, salinan, atau afiliasi dari merek perangkat lunak
 penjadwalan mana pun. Nama produk lain tidak dipakai sebagai nama proyek ini,

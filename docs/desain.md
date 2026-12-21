@@ -1,7 +1,9 @@
 # Desain Antarmuka Responsif 725Bells
 
 Dokumen ini merangkum arah visual clean-room untuk **725Bells**, dibaca
-“Seven to Five Bells” — bel sekolah dari jam tujuh sampai jam lima.
+“Seven to Five Bells” — bel dari jam tujuh sampai jam lima. **725Bells**
+adalah nama utama untuk penjadwalan sekolah, kantor, pribadi, dan keperluan
+lain; rancangan layar awal ini memakai kasus sekolah sebagai contoh pertama.
 Tidak ada logo, ikon, aset, atau tata letak persis produk lain yang disalin.
 
 ## Prinsip layar
