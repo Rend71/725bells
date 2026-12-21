@@ -25,6 +25,22 @@
 Inti tidak tahu apa-apa soal berkas, jaringan, atau antarmuka; CLI dan
 calon aplikasi (lihat `docs/apk.md`) adalah kulit tipis di atasnya.
 
+## Klien steril dan profil server
+
+Build publik 725Bells bersifat steril untuk Android (APK), Windows
+(EXE/MSI), dan Linux: tidak ada alamat server, kredensial, logo, nama
+organisasi, tema khas, atau data pengguna yang tertanam. Pengguna memilih
+mode lokal/offline atau membuat profil koneksi sendiri saat setup dengan
+memasukkan alamat layanan yang ia kelola, lalu masuk dengan akunnya.
+
+Sistem privat atau internal yang memakai 725Bells menyediakan layanan/API
+sendiri di depan databasenya. Klien publik tidak mengakses database mentah
+secara langsung. Koneksi memakai TLS, autentikasi, otorisasi per peran,
+audit, dan token yang disimpan di penyimpanan aman platform. Tema dan
+identitas sesudah masuk dapat berasal dari konfigurasi server pengguna;
+tema itu tidak menjadi bagian build publik. Profil dapat diganti atau
+dihapus tanpa mengubah aplikasi.
+
 ## Model
 
 - **Hari/Slot**: hari dan jam sepenuhnya dinamis. Slot berjenis `belajar`

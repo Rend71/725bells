@@ -1,7 +1,14 @@
-# Rencana Aplikasi Android (APK)
+# Rencana Aplikasi Android, Windows, dan Linux
 
-Status: rencana. Belum ada kode Android di repo ini; `bells725-core` memang
-dirancang agar dapat dipakai ulang apa adanya.
+Status: rencana. Belum ada kode aplikasi grafis di repo ini;
+`bells725-core` memang dirancang agar dapat dipakai ulang apa adanya.
+
+Sasaran distribusi publik adalah APK Android, EXE/MSI Windows, dan paket
+Linux yang steril: tanpa alamat server, kredensial, logo organisasi, tema
+khas, atau data pengguna tertanam. Saat setup pertama, pengguna memilih
+mode lokal/offline atau memasukkan alamat layanan privat/internal yang ia
+kelola sendiri, lalu masuk dengan akunnya. Layanan itu berada di depan
+database; klien publik tidak pernah mengakses database mentah langsung.
 
 ## Pilihan jalur
 
