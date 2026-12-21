@@ -3,3 +3,7 @@
 //!
 //! Implementasi clean-room dari kebutuhan generik penjadwalan sekolah.
 //! Tanpa dependensi eksternal; hanya pustaka standar Rust.
+
+pub mod hash;
+pub mod model;
+pub mod validasi;

@@ -1,0 +1,423 @@
+//! Model data penjadwalan. Semua id berupa teks bebas yang unik per jenis
+//! entitas (id peserta unik lintas rombel dan kelompok).
+
+use std::collections::BTreeSet;
+
+pub type Id = String;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hari {
+    pub id: Id,
+    pub nama: String,
+    pub urutan: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JenisSlot {
+    Belajar,
+    Istirahat,
+}
+
+impl JenisSlot {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JenisSlot::Belajar => "belajar",
+            JenisSlot::Istirahat => "istirahat",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "belajar" => Some(JenisSlot::Belajar),
+            "istirahat" => Some(JenisSlot::Istirahat),
+            _ => None,
+        }
+    }
+}
+
+/// Satu jam pada satu hari. `urutan` adalah posisi dalam hari termasuk
+/// istirahat, sehingga blok berurutan harus menempati urutan berturutan
+/// dan semuanya berjenis belajar — blok tidak melintasi istirahat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub id: Id,
+    pub hari_id: Id,
+    pub urutan: u32,
+    pub mulai: String,   // "HH:MM"
+    pub selesai: String, // "HH:MM"
+    pub jenis: JenisSlot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guru {
+    pub id: Id,
+    pub nama: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mapel {
+    pub id: Id,
+    pub nama: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rombel {
+    pub id: Id,
+    pub nama: String,
+}
+
+/// Kelompok peserta generik: peminatan, kelompok agama, pilihan, dan
+/// sejenisnya. `jenis` teks bebas agar tidak mengunci taksonomi tertentu.
+/// `rombel_ids` menyatakan rombel asal anggotanya; dua peserta bentrok bila
+/// himpunan rombel asalnya beririsan (atau id-nya sama).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kelompok {
+    pub id: Id,
+    pub nama: String,
+    pub jenis: String,
+    pub rombel_ids: Vec<Id>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ruang {
+    pub id: Id,
+    pub nama: String,
+    pub kapasitas: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeAlokasi {
+    /// Tiap peserta mendapat sesi sendiri; boleh beda waktu.
+    Terpisah,
+    /// Semua peserta bersama dalam sesi yang sama (gabungan paralel
+    /// lintas rombel/kelompok).
+    Gabungan,
+}
+
+impl ModeAlokasi {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ModeAlokasi::Terpisah => "terpisah",
+            ModeAlokasi::Gabungan => "gabungan",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "terpisah" => Some(ModeAlokasi::Terpisah),
+            "gabungan" => Some(ModeAlokasi::Gabungan),
+            _ => None,
+        }
+    }
+}
+
+/// Kebutuhan terjadwal satu mata pelajaran.
+///
+/// `blok`: 0 atau 1 berarti tanpa blok (sesi 1 JP); 2/3/4/… berarti sesi
+/// berurutan sepanjang itu. Bila `total_jp` tidak habis dibagi blok, sesi
+/// terakhir adalah sisanya (mis. 5 JP blok 2 → 2+2+1).
+/// `ruang_ids`: kandidat ruang; kosong berarti tidak butuh ruang khusus.
+/// `grup_paralel`: label pengelompok alokasi yang berjalan sejajar;
+/// penegakan "mulai bersamaan" dilakukan lewat aturan, label ini membantu
+/// pengurutan solver dan pelaporan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alokasi {
+    pub id: Id,
+    pub mapel_id: Id,
+    pub guru_ids: Vec<Id>,
+    pub peserta: Vec<Id>,
+    pub ruang_ids: Vec<Id>,
+    pub total_jp: u32,
+    pub blok: u32,
+    pub mode: ModeAlokasi,
+    pub grup_paralel: Option<String>,
+}
+
+impl Alokasi {
+    /// Panjang tiap sesi menurut blok, mis. total 5 blok 2 → [2, 2, 1].
+    pub fn panjang_sesi(&self) -> Vec<u32> {
+        let blok = if self.blok == 0 { 1 } else { self.blok };
+        let mut sisa = self.total_jp;
+        let mut hasil = Vec::new();
+        while sisa > 0 {
+            let ambil = blok.min(sisa);
+            hasil.push(ambil);
+            sisa -= ambil;
+        }
+        hasil
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kekuatan {
+    Keras,
+    Lunak,
+}
+
+impl Kekuatan {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Kekuatan::Keras => "keras",
+            Kekuatan::Lunak => "lunak",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "keras" => Some(Kekuatan::Keras),
+            "lunak" => Some(Kekuatan::Lunak),
+            _ => None,
+        }
+    }
+}
+
+/// Subjek aturan. Peserta dapat berupa id rombel atau id kelompok.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subjek {
+    Guru(Id),
+    Peserta(Id),
+    Ruang(Id),
+    Mapel(Id),
+    Alokasi(Id),
+}
+
+impl Subjek {
+    pub fn encode(&self) -> String {
+        match self {
+            Subjek::Guru(id) => format!("guru:{id}"),
+            Subjek::Peserta(id) => format!("peserta:{id}"),
+            Subjek::Ruang(id) => format!("ruang:{id}"),
+            Subjek::Mapel(id) => format!("mapel:{id}"),
+            Subjek::Alokasi(id) => format!("alokasi:{id}"),
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        let (jenis, id) = s.split_once(':')?;
+        if id.is_empty() {
+            return None;
+        }
+        match jenis {
+            "guru" => Some(Subjek::Guru(id.to_string())),
+            "peserta" => Some(Subjek::Peserta(id.to_string())),
+            "ruang" => Some(Subjek::Ruang(id.to_string())),
+            "mapel" => Some(Subjek::Mapel(id.to_string())),
+            "alokasi" => Some(Subjek::Alokasi(id.to_string())),
+            _ => None,
+        }
+    }
+    pub fn id(&self) -> &str {
+        match self {
+            Subjek::Guru(id)
+            | Subjek::Peserta(id)
+            | Subjek::Ruang(id)
+            | Subjek::Mapel(id)
+            | Subjek::Alokasi(id) => id,
+        }
+    }
+}
+
+/// Jenis aturan. Semantik tiap varian didokumentasikan di docs/arsitektur.md
+/// dan ditegakkan solver untuk kekuatan keras; kekuatan lunak dihitung
+/// sebagai pelanggaran berbobot pada hasil.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AturanJenis {
+    /// Subjek tidak boleh terjadwal pada hari dan/atau slot tertentu.
+    /// Keduanya kosong berarti larangan total (biasanya hanya masuk akal
+    /// sebagai aturan lunak).
+    Larangan {
+        subjek: Subjek,
+        hari_id: Option<Id>,
+        slot_id: Option<Id>,
+    },
+    /// Subjek hanya boleh terjadwal pada hari-hari ini.
+    BatasHari { subjek: Subjek, hari_ids: Vec<Id> },
+    /// Subjek hanya boleh terjadwal pada slot belajar dengan urutan dalam
+    /// rentang inklusif ini (batas jam).
+    BatasJam {
+        subjek: Subjek,
+        urutan_min: Option<u32>,
+        urutan_maks: Option<u32>,
+    },
+    /// Subjek lebih disukai pada hari dan/atau slot tertentu; penempatan
+    /// di luarnya adalah pelanggaran (umumnya lunak).
+    Preferensi {
+        subjek: Subjek,
+        hari_id: Option<Id>,
+        slot_id: Option<Id>,
+    },
+    /// Sesi-sesi alokasi yang disebut tidak boleh berbagi hari yang sama.
+    /// Satu alokasi berarti sesi-sesinya sendiri beda hari.
+    TidakHariSama { alokasi_ids: Vec<Id> },
+    /// Setiap sesi `sesudah` mulai tepat setelah satu sesi `sebelum`
+    /// selesai pada hari yang sama (dan sebaliknya). Jumlah sesi kedua
+    /// alokasi harus sama.
+    Berurutan { sebelum: Id, sesudah: Id },
+    /// Sesi ke-i semua alokasi yang disebut mulai pada slot yang sama.
+    MulaiBersamaan { alokasi_ids: Vec<Id> },
+    /// Satu alokasi paling banyak `maks_jp_per_hari` JP pada satu hari.
+    Distribusi {
+        alokasi_id: Id,
+        maks_jp_per_hari: u32,
+    },
+    /// Subjek paling banyak sekian JP per hari dan/atau per minggu.
+    MaksJp {
+        subjek: Subjek,
+        maks_per_hari: Option<u32>,
+        maks_per_minggu: Option<u32>,
+    },
+}
+
+impl AturanJenis {
+    pub fn nama(&self) -> &'static str {
+        match self {
+            AturanJenis::Larangan { .. } => "larangan",
+            AturanJenis::BatasHari { .. } => "batas_hari",
+            AturanJenis::BatasJam { .. } => "batas_jam",
+            AturanJenis::Preferensi { .. } => "preferensi",
+            AturanJenis::TidakHariSama { .. } => "tidak_hari_sama",
+            AturanJenis::Berurutan { .. } => "berurutan",
+            AturanJenis::MulaiBersamaan { .. } => "mulai_bersamaan",
+            AturanJenis::Distribusi { .. } => "distribusi",
+            AturanJenis::MaksJp { .. } => "maks_jp",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Aturan {
+    pub id: Id,
+    pub kekuatan: Kekuatan,
+    /// Bobot pelanggaran untuk aturan lunak (diabaikan aturan keras).
+    pub bobot: u32,
+    pub jenis: AturanJenis,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Data {
+    pub hari: Vec<Hari>,
+    pub slot: Vec<Slot>,
+    pub guru: Vec<Guru>,
+    pub mapel: Vec<Mapel>,
+    pub rombel: Vec<Rombel>,
+    pub kelompok: Vec<Kelompok>,
+    pub ruang: Vec<Ruang>,
+    pub alokasi: Vec<Alokasi>,
+    pub aturan: Vec<Aturan>,
+}
+
+impl Data {
+    pub fn hari_terurut(&self) -> Vec<&Hari> {
+        let mut v: Vec<&Hari> = self.hari.iter().collect();
+        v.sort_by(|a, b| a.urutan.cmp(&b.urutan).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    pub fn slot_hari(&self, hari_id: &str) -> Vec<&Slot> {
+        let mut v: Vec<&Slot> = self.slot.iter().filter(|s| s.hari_id == hari_id).collect();
+        v.sort_by(|a, b| a.urutan.cmp(&b.urutan).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    pub fn cari_slot(&self, id: &str) -> Option<&Slot> {
+        self.slot.iter().find(|s| s.id == id)
+    }
+
+    pub fn cari_alokasi(&self, id: &str) -> Option<&Alokasi> {
+        self.alokasi.iter().find(|a| a.id == id)
+    }
+
+    /// Himpunan rombel asal satu peserta: rombel itu sendiri, atau rombel
+    /// asal kelompoknya. Kelompok tanpa rombel asal diwakili id-nya sendiri
+    /// agar tetap bentrok dengan dirinya.
+    pub fn rombel_asal(&self, peserta_id: &str) -> BTreeSet<Id> {
+        if self.rombel.iter().any(|r| r.id == peserta_id) {
+            return BTreeSet::from([peserta_id.to_string()]);
+        }
+        if let Some(k) = self.kelompok.iter().find(|k| k.id == peserta_id) {
+            if k.rombel_ids.is_empty() {
+                return BTreeSet::from([k.id.clone()]);
+            }
+            return k.rombel_ids.iter().cloned().collect();
+        }
+        BTreeSet::from([peserta_id.to_string()])
+    }
+
+    /// Dua daftar peserta bentrok bila ada irisan rombel asal.
+    pub fn peserta_bentrok(&self, a: &[Id], b: &[Id]) -> bool {
+        let asal_a: BTreeSet<Id> = a.iter().flat_map(|p| self.rombel_asal(p)).collect();
+        b.iter()
+            .flat_map(|p| self.rombel_asal(p))
+            .any(|r| asal_a.contains(&r))
+    }
+}
+
+/// Satu sesi yang sudah ditempatkan solver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Penempatan {
+    pub alokasi_id: Id,
+    pub mapel_id: Id,
+    pub guru_ids: Vec<Id>,
+    pub peserta: Vec<Id>,
+    pub ruang_id: Option<Id>,
+    pub hari_id: Id,
+    pub slot_mulai_id: Id,
+    pub slot_ids: Vec<Id>,
+    /// Indeks sesi dalam alokasi (untuk mode terpisah: dalam peserta itu).
+    pub sesi_ke: u32,
+    pub panjang: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alokasi(total: u32, blok: u32) -> Alokasi {
+        Alokasi {
+            id: "A1".into(),
+            mapel_id: "M1".into(),
+            guru_ids: vec!["G1".into()],
+            peserta: vec!["R1".into()],
+            ruang_ids: vec![],
+            total_jp: total,
+            blok,
+            mode: ModeAlokasi::Terpisah,
+            grup_paralel: None,
+        }
+    }
+
+    #[test]
+    fn panjang_sesi_blok() {
+        assert_eq!(alokasi(4, 0).panjang_sesi(), vec![1, 1, 1, 1]);
+        assert_eq!(alokasi(4, 2).panjang_sesi(), vec![2, 2]);
+        assert_eq!(alokasi(5, 2).panjang_sesi(), vec![2, 2, 1]);
+        assert_eq!(alokasi(6, 3).panjang_sesi(), vec![3, 3]);
+        assert_eq!(alokasi(4, 4).panjang_sesi(), vec![4]);
+    }
+
+    #[test]
+    fn subjek_encode_parse() {
+        for s in [
+            Subjek::Guru("G1".into()),
+            Subjek::Peserta("K-1".into()),
+            Subjek::Ruang("LAB".into()),
+            Subjek::Mapel("M1".into()),
+            Subjek::Alokasi("A1".into()),
+        ] {
+            assert_eq!(Subjek::parse(&s.encode()), Some(s));
+        }
+        assert_eq!(Subjek::parse("asing:X"), None);
+        assert_eq!(Subjek::parse("guru:"), None);
+    }
+
+    #[test]
+    fn peserta_kelompok_bentrok_dengan_rombel_asal() {
+        let mut d = Data::default();
+        d.rombel.push(Rombel { id: "R1".into(), nama: "Rombel 1".into() });
+        d.rombel.push(Rombel { id: "R2".into(), nama: "Rombel 2".into() });
+        d.kelompok.push(Kelompok {
+            id: "K1".into(),
+            nama: "Kelompok 1".into(),
+            jenis: "peminatan".into(),
+            rombel_ids: vec!["R1".into()],
+        });
+        assert!(d.peserta_bentrok(&["K1".into()], &["R1".into()]));
+        assert!(!d.peserta_bentrok(&["K1".into()], &["R2".into()]));
+    }
+}
