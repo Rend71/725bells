@@ -45,6 +45,14 @@ Tidak ada logo, ikon, aset, atau tata letak persis produk lain yang disalin.
   sentuh minimal 44 px pada ponsel/tablet.
 - Token terang/gelap dan hasil uji kontrasnya ada di
   [palet.md](palet.md).
+- Antarmuka tersedia dalam Bahasa Indonesia dan English lewat pengalih
+  ID | EN yang selalu terjangkau. Pergantian bahasa tidak memuat ulang
+  aplikasi dan tidak mengubah isi data pengguna.
+- Tombol memakai lapisan cahaya yang hemat: highlight atas, bevel
+  bawah, contact shadow, dan halo sangat tipis pada aksi primer;
+  kontrol sekunder lebih tenang. Keadaan terpilih tetap terbaca dari
+  label dan kontras, bukan hanya glow. Sumber inspirasi dan batas
+  adaptasinya dicatat di [tauri-prototipe.md](tauri-prototipe.md).
 - Inti terbuka 725Bells dapat dipakai ulang oleh sistem internal atau
   privat dengan tema dan data sendiri. Tema, logo, identitas, dan data
   pemakai ulang tidak masuk repo publik ini.

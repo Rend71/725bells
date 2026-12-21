@@ -57,6 +57,8 @@ export function deteksiBentrok(data, penempatan) {
         hasil.push({
           indeks: [i, j],
           jenis: "guru",
+          kode: "bentrok.guru",
+          parameter: { nama: guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ") },
           pesan: `Bentrok guru ${guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ")}`,
         });
       }
@@ -64,6 +66,8 @@ export function deteksiBentrok(data, penempatan) {
         hasil.push({
           indeks: [i, j],
           jenis: "peserta",
+          kode: "bentrok.peserta",
+          parameter: { a: a.peserta.join("+"), b: b.peserta.join("+") },
           pesan: `Bentrok peserta ${a.peserta.join("+")} × ${b.peserta.join("+")}`,
         });
       }
@@ -71,6 +75,8 @@ export function deteksiBentrok(data, penempatan) {
         hasil.push({
           indeks: [i, j],
           jenis: "ruang",
+          kode: "bentrok.ruang",
+          parameter: { nama: namaRuang.get(a.ruang_id)?.nama || a.ruang_id },
           pesan: `Bentrok ruang ${namaRuang.get(a.ruang_id)?.nama || a.ruang_id}`,
         });
       }
@@ -91,13 +97,13 @@ export function indeksBentrok(bentrok) {
 export function rencanaPindah(data, kartu, hariId, urutanMulai) {
   const slot = slotHari(data, hariId);
   const mulai = slot.findIndex((s) => s.urutan === urutanMulai);
-  if (mulai < 0) return { ok: false, alasan: "Slot tujuan tidak ditemukan." };
+  if (mulai < 0) return { ok: false, kode: "pindah.slotTidakAda", alasan: "Slot tujuan tidak ditemukan." };
   const rentang = slot.slice(mulai, mulai + kartu.panjang);
   if (rentang.length < kartu.panjang) {
-    return { ok: false, alasan: "Blok keluar dari hari tujuan." };
+    return { ok: false, kode: "pindah.keluarHari", alasan: "Blok keluar dari hari tujuan." };
   }
   if (rentang.some((s) => s.jenis !== "belajar")) {
-    return { ok: false, alasan: "Blok tidak boleh melintasi istirahat." };
+    return { ok: false, kode: "pindah.lintasIstirahat", alasan: "Blok tidak boleh melintasi istirahat." };
   }
   return {
     ok: true,
@@ -131,11 +137,11 @@ export function nilaiAlamatServer(alamat) {
   const peringatan = [];
   const cocok = mentah.match(/^([a-z][a-z0-9+.-]*):\/\/([^/?#\s]+)([^?#\s]*)$/i);
   if (!cocok) {
-    return { diterima: false, galat: ["Alamat harus diawali https://"], peringatan };
+    return { diterima: false, galat: ["alamat.harusHttps"], peringatan };
   }
   const [, skema, otoritas] = cocok;
-  if (skema.toLowerCase() !== "https") galat.push("Hanya https yang diterima.");
-  if (otoritas.includes("@")) galat.push("Kredensial tertanam di URL ditolak.");
+  if (skema.toLowerCase() !== "https") galat.push("alamat.hanyaHttps");
+  if (otoritas.includes("@")) galat.push("alamat.kredensial");
   const host = otoritas.replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
   if (
     host === "localhost" ||
@@ -147,7 +153,7 @@ export function nilaiAlamatServer(alamat) {
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
     /^169\.254\./.test(host)
   ) {
-    peringatan.push("Alamat lokal/privat: pastikan ini server Anda sendiri.");
+    peringatan.push("alamat.lokal");
   }
   return { diterima: galat.length === 0, galat, peringatan, host };
 }

@@ -1,5 +1,6 @@
 /* Token Institutional terang/gelap dari docs/palet.md (uji kontras WCAG). */
 :root, html[data-theme="terang"] {
+  color-scheme:light;
   --bg:#F8F9FF; --surface:#FFFFFF; --raised:#FFFFFF; --sidebar:#EFF4FF;
   --sidebar-text:#43474D; --nav-active:#0F2942; --nav-active-text:#FFFFFF;
   --text:#0B1C30; --secondary:#43474D; --border:#6E727A; --garis:#D5DCE8;
@@ -15,6 +16,7 @@
   --bayangan:0 1px 3px rgba(11,28,48,.12);
 }
 html[data-theme="gelap"] {
+  color-scheme:dark;
   --bg:#07111F; --surface:#0B1C30; --raised:#132A44; --sidebar:#0A1828;
   --sidebar-text:#C3D2E6; --nav-active:#86F2E4; --nav-active-text:#00332E;
   --text:#EAF1FF; --secondary:#C3D2E6; --border:#7E93AC; --garis:#24405F;
@@ -36,6 +38,7 @@ body {
   background:var(--bg); color:var(--text); font-size:15px; line-height:1.45;
 }
 button,input,select { font:inherit; color:inherit; }
+button { touch-action:manipulation; }
 :focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
 .tersembunyi { display:none !important; }
 .catatan { color:var(--secondary); font-size:.9rem; }
@@ -202,4 +205,44 @@ select,input[type="text"],input[type="number"],input[type="url"],input[type="fil
   }
   .nav-bawah .nav-butir { flex:1; justify-content:center; font-size:.82rem; padding:10px 2px; }
   .kartu-jadwal { font-size:.9rem; min-height:64px; }
+}
+.pemilih-bahasa { display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; background:var(--surface); }
+.pemilih-bahasa button { border:0; background:transparent; min-width:48px; min-height:44px; padding:8px 12px; cursor:pointer; font-weight:700; color:var(--secondary); }
+.pemilih-bahasa button + button { border-left:1px solid var(--garis); }
+.pemilih-bahasa button:hover { background:var(--hover); }
+.pemilih-bahasa button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); }
+@media (max-width:760px) { .bilah-aksi { width:100%; } .pemilih-bahasa button { min-width:52px; } }
+
+/* Tombol berlapis: cahaya atas, bevel bawah, kontak, halo sangat tipis.
+   Adaptasi clean-room untuk permukaan institusi; hanya kontrol, bukan kartu grid. */
+.tombol,.pemilih-hari button,.pemilih-bahasa button,.nav-butir {
+  transition:transform .16s ease,box-shadow .16s ease,background-color .16s ease,filter .16s ease;
+}
+.tombol {
+  background:linear-gradient(180deg,color-mix(in oklab,var(--surface),white 5%),color-mix(in oklab,var(--surface),black 3%));
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--surface),white 55%),inset 0 -2px 0 color-mix(in oklab,var(--text) 12%,transparent),0 1px 2px color-mix(in oklab,var(--text) 18%,transparent),0 5px 12px -6px color-mix(in oklab,var(--text) 22%,transparent);
+}
+.tombol:hover:not(:disabled) { transform:translateY(-1px); filter:brightness(1.03); box-shadow:inset 0 1px 0 color-mix(in oklab,var(--surface),white 65%),inset 0 -2px 0 color-mix(in oklab,var(--text) 14%,transparent),0 2px 3px color-mix(in oklab,var(--text) 18%,transparent),0 8px 16px -7px color-mix(in oklab,var(--text) 26%,transparent); }
+.tombol:active:not(:disabled) { transform:translateY(1px); filter:brightness(.98); box-shadow:inset 0 2px 5px color-mix(in oklab,var(--text) 20%,transparent),inset 0 -1px 0 color-mix(in oklab,var(--surface),white 35%),0 0 0 transparent,0 1px 2px color-mix(in oklab,var(--text) 16%,transparent); }
+.tombol-utama {
+  background:linear-gradient(180deg,color-mix(in oklab,var(--primary),white 10%),color-mix(in oklab,var(--primary),black 7%));
+  border-color:color-mix(in oklab,var(--primary),black 18%);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--primary),white 42%),inset 0 0 0 1px color-mix(in oklab,var(--primary),white 12%),inset 0 -3px 0 color-mix(in oklab,var(--primary),black 34%),0 2px 4px -1px color-mix(in oklab,var(--primary),black 42%),0 9px 20px -8px color-mix(in oklab,var(--primary) 38%,transparent);
+}
+.tombol-utama:hover:not(:disabled) { background:linear-gradient(180deg,color-mix(in oklab,var(--primary),white 14%),color-mix(in oklab,var(--primary),black 4%)); filter:none; box-shadow:inset 0 1px 0 color-mix(in oklab,var(--primary),white 50%),inset 0 0 0 1px color-mix(in oklab,var(--primary),white 16%),inset 0 -3px 0 color-mix(in oklab,var(--primary),black 36%),0 3px 6px -2px color-mix(in oklab,var(--primary),black 44%),0 12px 24px -9px color-mix(in oklab,var(--primary) 46%,transparent); }
+.tombol-utama:active:not(:disabled) { transform:translateY(2px); box-shadow:inset 0 2px 6px color-mix(in oklab,var(--primary),black 38%),inset 0 0 0 1px color-mix(in oklab,var(--primary),black 12%),inset 0 -1px 0 color-mix(in oklab,var(--primary),white 18%),0 0 0 transparent,0 2px 5px -3px color-mix(in oklab,var(--primary) 30%,transparent); }
+.tombol-bahaya { background:linear-gradient(180deg,color-mix(in oklab,var(--danger-bg),white 7%),color-mix(in oklab,var(--danger-bg),black 3%)); }
+.tombol-hantu { background:transparent; box-shadow:inset 0 1px 0 color-mix(in oklab,var(--surface),white 28%),inset 0 -1px 0 color-mix(in oklab,var(--text) 8%,transparent),0 1px 2px color-mix(in oklab,var(--text) 10%,transparent),0 4px 10px -7px color-mix(in oklab,var(--text) 18%,transparent); }
+.tombol:disabled { transform:none; filter:saturate(.55); box-shadow:inset 0 1px 0 color-mix(in oklab,var(--surface),white 30%),inset 0 -1px 0 color-mix(in oklab,var(--text) 8%,transparent),0 0 0 transparent,0 1px 2px color-mix(in oklab,var(--text) 10%,transparent); }
+.pemilih-bahasa { box-shadow:inset 0 1px 3px color-mix(in oklab,var(--text) 16%,transparent),inset 0 -1px 0 color-mix(in oklab,var(--surface),white 45%),0 1px 2px color-mix(in oklab,var(--text) 12%,transparent); }
+.pemilih-bahasa button[aria-pressed="true"],.pemilih-hari button.aktif,.nav-butir.aktif {
+  background:linear-gradient(180deg,color-mix(in oklab,var(--nav-active),white 10%),color-mix(in oklab,var(--nav-active),black 7%));
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--nav-active),white 42%),inset 0 -2px 0 color-mix(in oklab,var(--nav-active),black 32%),0 2px 4px -2px color-mix(in oklab,var(--nav-active),black 38%),0 7px 16px -9px color-mix(in oklab,var(--nav-active) 42%,transparent);
+}
+.pemilih-bahasa button:hover,.pemilih-hari button:hover:not(.aktif),.nav-butir:hover:not(.aktif) { transform:translateY(-1px); }
+.pemilih-bahasa button:active,.pemilih-hari button:active,.nav-butir:active { transform:translateY(1px); }
+button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
+@media (prefers-reduced-motion:reduce) {
+  .tombol,.pemilih-hari button,.pemilih-bahasa button,.nav-butir { transition:none; }
+  .tombol:hover,.tombol:active,.pemilih-bahasa button:hover,.pemilih-bahasa button:active,.pemilih-hari button:hover,.pemilih-hari button:active,.nav-butir:hover,.nav-butir:active { transform:none; }
 }

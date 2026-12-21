@@ -17,6 +17,7 @@ app/ui/            frontend vanilla HTML/CSS/JS (tanpa dependensi npm)
   styles.css       token Institutional terang/gelap (docs/palet.md)
   app.js           keadaan antarmuka + pemanggilan perintah Tauri
   logic.mjs        logika murni: bentrok, rencana pindah, pola blok, alamat
+  i18n.mjs         kamus lokal ID/EN + pemetaan pesan Rust (tanpa pustaka)
   dummy-data.js    data dummy + hasil demo untuk mode peramban cadangan
 app/src-tauri/     crate aplikasi (workspace terpisah dari inti)
   src/main.rs      pembungkus perintah Tauri + keadaan pembatalan solver
@@ -49,7 +50,7 @@ cd app/src-tauri && cargo run --release
 # Uji
 cargo test                      # di root: inti + CLI
 cd app/src-tauri && cargo test  # layanan aplikasi
-node --test app/tests/logic.test.mjs
+node --test app/tests/logic.test.mjs app/tests/i18n.test.mjs
 ```
 
 Mode peramban cadangan (tanpa Tauri) untuk menilai tampilan saja:
@@ -83,6 +84,26 @@ tidak ada klaim solver berjalan di peramban.
 - **Grid padat**: lima hari, jalur paralel per hari agar kartu sejajar
   (mis. dua kelompok agama) tidak saling menimpa, blok merentang baris
   dan bergerak sebagai kesatuan, istirahat menjadi pemisah.
+- **Bahasa ID/EN**: pengalih ID | EN di bilah atas terlihat di desktop
+  dan ponsel, pilihan tersimpan lokal, atribut `lang` dokumen berubah,
+  dan seluruh teks antarmuka berganti seketika tanpa memuat ulang atau
+  menghilangkan pilihan kartu/filter/draf yang sedang tampil. Kamusnya
+  lokal dan ringan (`app/ui/i18n.mjs`), tanpa pustaka i18n, tanpa API
+  terjemahan jaringan. Label data dummy bawaan ikut diterjemahkan;
+  isi data pengguna tidak diterjemahkan otomatis. Pesan solver,
+  validator, impor, draf, dan alamat dari Rust dipetakan polanya di
+  frontend; teks asing yang tidak dikenal dibiarkan apa adanya.
+- **Tombol berlapis**: tombol primer memakai gradien sewarna sangat
+  lembut, highlight inset atas, bevel inset bawah, contact shadow
+  rapat, dan halo warna sendiri sangat tipis. Tombol sekunder lebih
+  tenang; pengalih bahasa dan tab terpilih memakai lapisan yang sama.
+  Hover terangkat 1 px, active turun 1–2 px dengan bayangan mengempis,
+  fokus keyboard jelas, dan `prefers-reduced-motion` mematikan gerak.
+  CSS murni tanpa gambar/pustaka, hanya pada kontrol, bukan kartu grid.
+  Inspirasi material dipelajari dari tulisan Kyle Monti tentang tombol
+  empat bayangan, Pure CSS tentang tombol taktil, dan Sean Geng tentang
+  tombol candy/hardware; CSS 725Bells ditulis sendiri dan ditahan pada
+  rasa institusional, bukan skeuomorfisme perangkat keras.
 - **Interaksi**: ketuk kartu lalu ketuk slot tujuan, seret-dan-letakkan
   HTML5, urungkan, filter peserta, detail kartu. Bentrok guru/peserta/
   ruang ditandai ikon ⚠ + label teks + daftar pesan, bukan hanya warna.
