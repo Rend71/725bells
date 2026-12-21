@@ -114,6 +114,11 @@ fn ekspor_teks(format: String, data_json: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn validasi_dokumen(data_json: String) -> Result<String, String> {
+    layanan::validasi_dokumen(&data_json)
+}
+
+#[tauri::command]
 fn simpan_draf(app: AppHandle, nama: String, data_json: String) -> Result<String, String> {
     layanan::simpan_draf(&folder_draf(&app)?, &nama, &data_json)
 }
@@ -145,6 +150,7 @@ fn main() {
             validasi_teks,
             impor_dry_run,
             ekspor_teks,
+            validasi_dokumen,
             simpan_draf,
             muat_draf,
             daftar_draf,

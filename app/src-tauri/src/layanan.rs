@@ -13,6 +13,7 @@
 use bells725_core::benchmark;
 use bells725_core::contoh;
 use bells725_core::csv;
+use bells725_core::dokumen::Dokumen;
 use bells725_core::generator::UkuranKasus;
 use bells725_core::hash::sha256_hex;
 use bells725_core::json::{self, Nilai};
@@ -66,17 +67,24 @@ pub fn ringkasan(data: &Data) -> Nilai {
 /// Data dummy generik bawaan prototipe (sama dengan contoh CLI).
 pub fn muat_dummy() -> String {
     let data = contoh::dummy();
+    let dokumen = Dokumen::baru(data.clone());
     json::serialisasi(&objek(vec![
         ("data", json::data_ke_json(&data)),
+        ("dokumen", dokumen.ke_json()),
         ("ringkasan", ringkasan(&data)),
         ("sumber", teks("dummy generik bawaan prototipe")),
     ]))
 }
 
-/// Parse teks data JSON skema inti menjadi model.
+/// Parse teks data JSON skema inti menjadi model. Dokumen kanonis
+/// juga diterima: data induknya yang diambil.
 pub fn data_dari_teks_json(teks_json: &str) -> Result<Data, String> {
-    let nilai = json::parse(teks_json)?;
-    json::data_dari_json(&nilai)
+    Ok(dokumen_dari_teks(teks_json)?.data)
+}
+
+/// Parse teks dokumen kanonis (atau data polos lama yang dimigrasikan).
+pub fn dokumen_dari_teks(teks_json: &str) -> Result<Dokumen, String> {
+    Dokumen::dari_teks(teks_json)
 }
 
 fn masalah_ke_json(data: &Data) -> (Nilai, bool) {
@@ -193,35 +201,86 @@ pub fn benchmark_satu(ukuran: &str, seed: u64) -> Result<String, String> {
 /// antarmuka meminta konfirmasi manusia bila diff tidak kosong
 /// (konflik berhenti, tidak ditimpa diam-diam).
 pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Result<String, String> {
-    let baru = parse_format(format, isi)?;
+    // Berkas JSON dapat berupa dokumen kanonis (data + penempatan)
+    // atau data induk polos; CSV selalu data induk saja.
+    let dokumen_baru = if format == "json" {
+        Some(dokumen_dari_teks(isi)?)
+    } else {
+        None
+    };
+    let baru = match &dokumen_baru {
+        Some(d) => d.data.clone(),
+        None => parse_format(format, isi)?,
+    };
     let sekarang = data_dari_teks_json(teks_json_sekarang)?;
     let diff = ringkas_diff(&sekarang, &baru);
     let (masalah, galat) = masalah_ke_json(&baru);
+    let (penempatan_baru, parsial_baru, hash_baru) = match &dokumen_baru {
+        Some(d) => (
+            Nilai::Larik(
+                d.penempatan_terurut()
+                    .iter()
+                    .map(|p| json::penempatan_ke_json(p))
+                    .collect(),
+            ),
+            Nilai::Bool(d.parsial),
+            d.hash_isi(),
+        ),
+        None => (
+            Nilai::Null,
+            Nilai::Bool(false),
+            sha256_hex(json::serialisasi(&json::data_ke_json(&baru)).as_bytes()),
+        ),
+    };
     Ok(json::serialisasi(&objek(vec![
         ("data_baru", json::data_ke_json(&baru)),
+        ("penempatan_baru", penempatan_baru),
+        ("parsial_baru", parsial_baru),
         ("diff", daftar_teks(&diff)),
         ("ada_galat", Nilai::Bool(galat)),
         ("masalah", masalah),
         ("ringkasan_baru", ringkasan(&baru)),
-        (
-            "hash_baru",
-            teks(sha256_hex(
-                json::serialisasi(&json::data_ke_json(&baru)).as_bytes(),
-            )),
-        ),
+        ("hash_baru", teks(hash_baru)),
     ])))
 }
 
-/// Ekspor eksplisit data yang sedang dibuka ke JSON/CSV.
+/// Ekspor eksplisit dokumen yang sedang dibuka.
+/// - `dokumen`: dokumen kanonis utuh (data + penempatan + revisi + hash);
+/// - `json`: data induk saja (skema inti lama);
+/// - `csv`: data induk ber-seksi.
 pub fn ekspor_teks(format: &str, teks_json: &str) -> Result<String, String> {
-    let data = data_dari_teks_json(teks_json)?;
+    let dokumen = dokumen_dari_teks(teks_json)?;
     match format {
-        "json" => Ok(json::serialisasi(&json::data_ke_json(&data))),
-        "csv" => Ok(csv::data_ke_csv(&data)),
+        "dokumen" => Ok(dokumen.ke_teks()),
+        "json" => Ok(json::serialisasi(&json::data_ke_json(&dokumen.data))),
+        "csv" => Ok(csv::data_ke_csv(&dokumen.data)),
         lain => Err(format!(
-            "format tidak dikenal: {lain} (pakai json atau csv)"
+            "format tidak dikenal: {lain} (pakai dokumen, json, atau csv)"
         )),
     }
+}
+
+/// Putusan validator independen atas penempatan dokumen, untuk status
+/// validator yang ikut tersimpan. Penempatan parsial diperiksa apa
+/// adanya; kelengkapan dilaporkan, bukan dipaksakan.
+pub fn validasi_dokumen(teks_json: &str) -> Result<String, String> {
+    let dokumen = dokumen_dari_teks(teks_json)?;
+    let laporan = periksa_penempatan(
+        &dokumen.data,
+        &dokumen.penempatan,
+        !dokumen.parsial && !dokumen.penempatan.is_empty(),
+    );
+    Ok(json::serialisasi(&objek(vec![
+        ("sah", Nilai::Bool(laporan.sah)),
+        ("lengkap", Nilai::Bool(laporan.lengkap)),
+        ("jumlah_masalah", angka(laporan.masalah.len() as u64)),
+        ("masalah", daftar_teks(&laporan.masalah)),
+        (
+            "total_bobot_lunak",
+            angka(laporan.total_bobot_lunak as u64),
+        ),
+        ("hash", teks(dokumen.hash_isi())),
+    ])))
 }
 
 // --- Draf lokal offline -------------------------------------------------
@@ -255,9 +314,13 @@ fn jalur_draf(folder: &Path, nama: &str) -> Result<PathBuf, String> {
 }
 
 pub fn simpan_draf(folder: &Path, nama: &str, teks_json: &str) -> Result<String, String> {
-    // Tolak menyimpan data yang tidak terbaca sebagai skema inti.
-    let data = data_dari_teks_json(teks_json)?;
-    if teks_json.len() as u64 > BATAS_UKURAN_DRAF {
+    // Draf adalah dokumen kanonis: data induk + penempatan + revisi.
+    // Data polos lama tetap diterima dan dimigrasikan. Yang ditulis
+    // adalah bentuk kanonis hasil parse, bukan teks mentah pemanggil,
+    // agar hash dan urutan penempatan selalu konsisten.
+    let dokumen = dokumen_dari_teks(teks_json)?;
+    let isi = dokumen.ke_teks();
+    if isi.len() as u64 > BATAS_UKURAN_DRAF {
         return Err("draf melebihi batas 10 MiB".into());
     }
     std::fs::create_dir_all(folder).map_err(|e| format!("gagal membuat folder draf: {e}"))?;
@@ -265,12 +328,14 @@ pub fn simpan_draf(folder: &Path, nama: &str, teks_json: &str) -> Result<String,
     // Tulis ke berkas sementara lalu ganti nama: draf lama tidak rusak
     // bila proses mati di tengah penulisan.
     let sementara = jalur.with_extension("json.tmp");
-    std::fs::write(&sementara, teks_json).map_err(|e| format!("gagal menulis draf: {e}"))?;
+    std::fs::write(&sementara, &isi).map_err(|e| format!("gagal menulis draf: {e}"))?;
     std::fs::rename(&sementara, &jalur).map_err(|e| format!("gagal menyimpan draf: {e}"))?;
     Ok(json::serialisasi(&objek(vec![
         ("nama", teks(nama_draf_aman(nama)?)),
-        ("ringkasan", ringkasan(&data)),
-        ("hash", teks(sha256_hex(teks_json.as_bytes()))),
+        ("ringkasan", ringkasan(&dokumen.data)),
+        ("revisi", angka(dokumen.revisi)),
+        ("jumlah_penempatan", angka(dokumen.penempatan.len() as u64)),
+        ("hash", teks(dokumen.hash_isi())),
     ])))
 }
 
@@ -282,10 +347,26 @@ pub fn muat_draf(folder: &Path, nama: &str) -> Result<String, String> {
         return Err("berkas draf melebihi batas 10 MiB".into());
     }
     let isi = std::fs::read_to_string(&jalur).map_err(|e| format!("gagal membaca draf: {e}"))?;
-    let data = data_dari_teks_json(&isi)?;
+    // Draf lama berisi data polos: dimigrasikan tanpa penempatan.
+    // Draf dokumen: penempatan ikut termuat, hash diverifikasi.
+    let dokumen = dokumen_dari_teks(&isi)?;
     Ok(json::serialisasi(&objek(vec![
-        ("data", json::data_ke_json(&data)),
-        ("ringkasan", ringkasan(&data)),
+        ("dokumen", dokumen.ke_json()),
+        ("data", json::data_ke_json(&dokumen.data)),
+        (
+            "penempatan",
+            Nilai::Larik(
+                dokumen
+                    .penempatan_terurut()
+                    .iter()
+                    .map(|p| json::penempatan_ke_json(p))
+                    .collect(),
+            ),
+        ),
+        ("revisi", angka(dokumen.revisi)),
+        ("parsial", Nilai::Bool(dokumen.parsial)),
+        ("hash", teks(dokumen.hash_isi())),
+        ("ringkasan", ringkasan(&dokumen.data)),
         ("sumber", teks(format!("draf lokal \"{}\"", nama.trim()))),
     ])))
 }
@@ -464,9 +545,12 @@ pub fn periksa_alamat_server(alamat: &str) -> String {
     ]))
 }
 
-/// Potret progres sebagai teks JSON untuk event antarmuka.
+/// Potret progres sebagai teks JSON untuk event antarmuka. Fase
+/// bernama jujur ("mencari" selama pencarian berjalan); antarmuka
+/// tidak mengubah kedalaman menjadi persen selesai.
 pub fn progres_ke_json(p: &ProgresSolver) -> String {
     json::serialisasi(&objek(vec![
+        ("fase", teks("mencari")),
         ("node", angka(p.node)),
         ("backtrack", angka(p.backtrack)),
         ("total_unit", angka(p.total_unit as u64)),
@@ -567,6 +651,64 @@ mod tests {
         assert!(simpan_draf(&folder, "../jahat", &isi).is_err());
         assert!(muat_draf(&folder, "../../etc/passwd").is_err());
         assert!(simpan_draf(&folder, "rusak", "{ bukan json").is_err());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn draf_dokumen_penempatan_ikut_tersimpan_dan_termuaat() {
+        let folder =
+            std::env::temp_dir().join(format!("725bells-draf-dokumen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        // Susun jadwal, pindah manual satu kartu, simpan sebagai draf.
+        let hasil_teks = selesaikan(&data_dummy_json(), 10, TokenBatal::baru(), |_| true).unwrap();
+        let hasil = json::parse(&hasil_teks).unwrap();
+        let penempatan = hasil
+            .get("hasil")
+            .and_then(|h| h.get("penempatan"))
+            .cloned()
+            .unwrap();
+        let mut dokumen = Dokumen::baru(contoh::dummy());
+        dokumen.penempatan = penempatan
+            .larik()
+            .unwrap()
+            .iter()
+            .map(|p| json::penempatan_dari_json(p).unwrap())
+            .collect();
+        dokumen.revisi = 7;
+        let jumlah = dokumen.penempatan.len();
+        assert!(jumlah > 0);
+        let hash = dokumen.hash_isi();
+        simpan_draf(&folder, "dengan penempatan", &dokumen.ke_teks()).unwrap();
+
+        let dimuat = json::parse(&muat_draf(&folder, "dengan penempatan").unwrap()).unwrap();
+        assert_eq!(
+            dimuat
+                .get("penempatan")
+                .and_then(|p| p.larik())
+                .map(|p| p.len()),
+            Some(jumlah),
+            "penempatan hasil solver wajib ikut termuat dari draf"
+        );
+        assert_eq!(dimuat.get("revisi"), Some(&Nilai::Angka(7.0)));
+        assert_eq!(dimuat.get("hash").and_then(|h| h.teks()), Some(hash.as_str()));
+
+        // Ekspor dokumen dan validasi dokumen atas isi yang sama.
+        let ekspor = ekspor_teks("dokumen", &dokumen.ke_teks()).unwrap();
+        assert_eq!(Dokumen::dari_teks(&ekspor).unwrap().hash_isi(), hash);
+        let validasi = json::parse(&validasi_dokumen(&dokumen.ke_teks()).unwrap()).unwrap();
+        assert_eq!(validasi.get("sah"), Some(&Nilai::Bool(true)));
+        assert_eq!(validasi.get("lengkap"), Some(&Nilai::Bool(true)));
+
+        // Impor dokumen: penempatan baru terbawa untuk konfirmasi.
+        let kering = impor_dry_run("json", &dokumen.ke_teks(), &data_dummy_json()).unwrap();
+        let kering = json::parse(&kering).unwrap();
+        assert_eq!(
+            kering
+                .get("penempatan_baru")
+                .and_then(|p| p.larik())
+                .map(|p| p.len()),
+            Some(jumlah)
+        );
         let _ = std::fs::remove_dir_all(&folder);
     }
 
