@@ -275,7 +275,7 @@ export function rencanaPindah(data, kartu, hariId, urutanMulai) {
 /// Slot terisi dapat dituju: kartu sejajar yang tidak bentrok adalah
 /// "bersih", kartu yang bentrok adalah "lunak" — tidak pernah tukar
 /// diam-diam.
-export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks = buatIndeksBentrok(data, penempatan)) {
+export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks = buatIndeksBentrok(data, penempatan), kunciTerkunci = new Set()) {
   const kartu = penempatan.find((k) => kunciUnit(k) === kunci);
   if (!kartu) {
     return { keadaan: "keras", kode: "pindah.kartuTidakAda", alasan: [{ kode: "pindah.kartuTidakAda" }], bentrok: [] };
@@ -283,6 +283,9 @@ export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks 
   const slotAsal = (data.slot || []).find((s) => s.id === kartu.slot_mulai_id);
   if (kartu.hari_id === hariId && slotAsal && slotAsal.urutan === urutan) {
     return { keadaan: "bersih", sama: true, kartu, kartuBaru: kartu, bentrok: [], alasan: [] };
+  }
+  if (kunciTerkunci.has(kunci)) {
+    return { keadaan: "keras", kode: "kunci.terkunci", kartu, alasan: [{ kode: "kunci.terkunci" }], bentrok: [] };
   }
   const rencana = rencanaPindah(data, kartu, hariId, urutan);
   if (!rencana.ok) {
@@ -300,7 +303,7 @@ export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks 
     alasan: bentrok.map((b) => ({ kode: b.kode, parameter: b.parameter })),
   };
   const kunciLain = [...new Set(bentrok.map((b) => b.kunci[1]))];
-  if (kunciLain.length === 1 && slotAsal) {
+  if (kunciLain.length === 1 && slotAsal && !kunciTerkunci.has(kunciLain[0])) {
     const lain = penempatan.find((k) => kunciUnit(k) === kunciLain[0]);
     const rencanaLain = lain && rencanaPindah(data, lain, kartu.hari_id, slotAsal.urutan);
     if (lain && rencanaLain.ok) {
@@ -370,7 +373,7 @@ export function bebanGuru(data) {
 
 // --- Dokumen kanonis ---------------------------------------------------------
 
-export const VERSI_SKEMA_DOKUMEN = 1;
+export const VERSI_SKEMA_DOKUMEN = 2;
 
 const ATURAN_MEDAN = {
   larangan: ["subjek", "hari_id", "slot_id"],
@@ -444,6 +447,8 @@ export function buatDokumen(data, penempatan = [], opsi = {}) {
     penempatan: penempatan.map(normalisasiPenempatan),
     parsial: Boolean(opsi.parsial),
     statusValidator: opsi.statusValidator ?? null,
+    // Kunci sel Fase 2: kunci unit terurut unik (dokumen v2).
+    kunci: [...new Set(opsi.kunci || [])].sort(),
   };
 }
 
@@ -530,6 +535,7 @@ export function sha256Hex(teks) {
 export function hashDokumen(dokumen) {
   const isi = {
     data: normalisasiData(dokumen.data),
+    kunci: [...new Set(dokumen.kunci || [])].sort(),
     parsial: Boolean(dokumen.parsial),
     penempatan: [...dokumen.penempatan]
       .map(normalisasiPenempatan)
@@ -548,6 +554,7 @@ export function dokumenKeTeks(dokumen) {
       versi_skema_dokumen: VERSI_SKEMA_DOKUMEN,
       revisi: dokumen.revisi,
       parsial: Boolean(dokumen.parsial),
+      kunci: [...new Set(dokumen.kunci || [])].sort(),
       status_validator: dokumen.statusValidator
         ? {
             sah: Boolean(dokumen.statusValidator.sah),
@@ -574,6 +581,7 @@ export function dokumenDariTeks(teks) {
   }
   if (
     nilai.versi_skema_dokumen !== undefined &&
+    nilai.versi_skema_dokumen !== 1 &&
     nilai.versi_skema_dokumen !== VERSI_SKEMA_DOKUMEN
   ) {
     throw new Error("dokumen.versiTidakDidukung");
@@ -585,9 +593,14 @@ export function dokumenDariTeks(teks) {
     if (terlihat.has(kunci)) throw new Error("dokumen.unitDuplikat");
     terlihat.add(kunci);
   }
+  const kunciSel = [...new Set(nilai.kunci || [])].sort();
+  for (const k of kunciSel) {
+    if (!terlihat.has(k)) throw new Error("dokumen.kunciAsing");
+  }
   const dokumen = buatDokumen(nilai.data, penempatan, {
     revisi: nilai.revisi ?? 0,
     parsial: nilai.parsial,
+    kunci: kunciSel,
     statusValidator: nilai.status_validator
       ? {
           sah: Boolean(nilai.status_validator.sah),
@@ -685,10 +698,52 @@ function gantiKartu(penempatan, kunci, kartuBaru) {
 /// {ok:false, kode} tanpa mengubah dokumen bila ditolak keras.
 /// Bentrok lunak tidak ditolak di sini: konfirmasi adalah urusan
 /// lapisan interaksi sebelum perintah dibuat.
+
+/// Penempatan yang masih sah terhadap data (baru): unitnya diharapkan,
+/// panjang/mapel/guru cocok dengan alokasi, ruang masih kandidat.
+/// Dipakai sesudah sunting data induk agar kartu basi tidak bertahan
+/// diam-diam; jumlah yang dibuang dilaporkan ke pengguna.
+export function saringPenempatanSah(data, penempatan) {
+  const diharapkan = new Map(unitDiharapkan(data).map((u) => [u.kunci, u]));
+  const alokasi = petaId(data.alokasi);
+  const sah = [];
+  let dibuang = 0;
+  for (const kartu of penempatan) {
+    const unit = diharapkan.get(kunciUnit(kartu));
+    const a = alokasi.get(kartu.alokasi_id);
+    const ruangSah = a && (a.ruang_ids.length === 0
+      ? kartu.ruang_id == null
+      : a.ruang_ids.includes(kartu.ruang_id));
+    if (
+      unit && a && unit.panjang === kartu.panjang &&
+      kartu.mapel_id === a.mapel_id &&
+      JSON.stringify(kartu.guru_ids) === JSON.stringify(a.guru_ids) &&
+      ruangSah
+    ) {
+      sah.push(normalisasiPenempatan(kartu));
+    } else {
+      dibuang++;
+    }
+  }
+  return { penempatan: sah, dibuang };
+}
+
+function potretDokumen(dokumen) {
+  return {
+    data: dokumen.data,
+    penempatan: dokumen.penempatan,
+    parsial: dokumen.parsial,
+    kunci: [...(dokumen.kunci || [])],
+  };
+}
+
 export function terapkanPerintah(mesin, perintah) {
   const dokumen = mesin.dokumen;
   let catatan = null;
   if (perintah.jenis === "pindah") {
+    if ((dokumen.kunci || []).includes(perintah.kunci)) {
+      return { ok: false, kode: "kunci.terkunci" };
+    }
     const kartu = dokumen.penempatan.find((k) => kunciUnit(k) === perintah.kunci);
     if (!kartu) return { ok: false, kode: "pindah.kartuTidakAda" };
     const rencana = rencanaPindah(dokumen.data, kartu, perintah.hari_id, perintah.urutan);
@@ -702,6 +757,10 @@ export function terapkanPerintah(mesin, perintah) {
       penempatan: gantiKartu(dokumen.penempatan, perintah.kunci, rencana.kartuBaru),
     };
   } else if (perintah.jenis === "tukar") {
+    if ((dokumen.kunci || []).includes(perintah.kunci) ||
+        (dokumen.kunci || []).includes(perintah.kunciLain)) {
+      return { ok: false, kode: "kunci.terkunci" };
+    }
     const a = dokumen.penempatan.find((k) => kunciUnit(k) === perintah.kunci);
     const b = dokumen.penempatan.find((k) => kunciUnit(k) === perintah.kunciLain);
     if (!a || !b) return { ok: false, kode: "pindah.kartuTidakAda" };
@@ -720,25 +779,63 @@ export function terapkanPerintah(mesin, perintah) {
         rencanaB.kartuBaru,
       ),
     };
-  } else if (perintah.jenis === "terapkan-penempatan") {
+  } else if (perintah.jenis === "kunci") {
+    // Kunci/buka kunci satu sel; hanya unit terpasang yang dapat dikunci.
+    if (!dokumen.penempatan.some((k) => kunciUnit(k) === perintah.kunci)) {
+      return { ok: false, kode: "pindah.kartuTidakAda" };
+    }
+    const kunciBaru = new Set(dokumen.kunci || []);
+    if (perintah.terkunci) kunciBaru.add(perintah.kunci);
+    else kunciBaru.delete(perintah.kunci);
     catatan = {
       perintah,
-      sebelum: { penempatan: dokumen.penempatan, parsial: dokumen.parsial },
+      sebelum: potretDokumen(dokumen),
+      sesudah: { ...potretDokumen(dokumen), kunci: [...kunciBaru].sort() },
+    };
+    mesin.dokumen = { ...dokumen, kunci: catatan.sesudah.kunci };
+  } else if (perintah.jenis === "terapkan-penempatan") {
+    const penempatanBaru = perintah.penempatan.map(normalisasiPenempatan);
+    const unitAda = new Set(penempatanBaru.map(kunciUnit));
+    catatan = {
+      perintah,
+      sebelum: potretDokumen(dokumen),
       sesudah: {
-        penempatan: perintah.penempatan.map(normalisasiPenempatan),
+        ...potretDokumen(dokumen),
+        penempatan: penempatanBaru,
         parsial: Boolean(perintah.parsial),
+        // Kunci hanya bertahan untuk unit yang masih terpasang.
+        kunci: (dokumen.kunci || []).filter((k) => unitAda.has(k)),
       },
     };
     mesin.dokumen = { ...dokumen, ...catatan.sesudah };
-  } else if (perintah.jenis === "ganti-data") {
+  } else if (perintah.jenis === "ganti-data" || perintah.jenis === "sunting-data") {
+    // ganti-data: impor/muat draf (penempatan dari berkas).
+    // sunting-data: editor/impor massal; penempatan lama disaring
+    // terhadap data baru dan yang gugur dihitung untuk dilaporkan.
+    const dataBaru = normalisasiData(perintah.data);
+    let penempatanBaru;
+    let dibuang = 0;
+    if (perintah.jenis === "sunting-data") {
+      const saring = saringPenempatanSah(dataBaru, dokumen.penempatan);
+      penempatanBaru = saring.penempatan;
+      dibuang = saring.dibuang;
+    } else {
+      penempatanBaru = (perintah.penempatan || []).map(normalisasiPenempatan);
+    }
+    const unitAda = new Set(penempatanBaru.map(kunciUnit));
+    const kunciSumber = perintah.kunci ?? dokumen.kunci ?? [];
     catatan = {
       perintah,
-      sebelum: { data: dokumen.data, penempatan: dokumen.penempatan, parsial: dokumen.parsial },
+      sebelum: potretDokumen(dokumen),
       sesudah: {
-        data: normalisasiData(perintah.data),
-        penempatan: (perintah.penempatan || []).map(normalisasiPenempatan),
-        parsial: Boolean(perintah.parsial),
+        data: dataBaru,
+        penempatan: penempatanBaru,
+        parsial: perintah.jenis === "sunting-data"
+          ? Boolean(dokumen.parsial || dibuang > 0)
+          : Boolean(perintah.parsial),
+        kunci: [...new Set(kunciSumber)].filter((k) => unitAda.has(k)).sort(),
       },
+      dibuang,
     };
     mesin.dokumen = { ...dokumen, ...catatan.sesudah };
   } else {
@@ -752,7 +849,7 @@ export function terapkanPerintah(mesin, perintah) {
   mesin.tumpukanUrung.push(catatan);
   if (mesin.tumpukanUrung.length > 100) mesin.tumpukanUrung.shift();
   mesin.tumpukanUlang = [];
-  return { ok: true, perintah };
+  return { ok: true, perintah, dibuang: catatan.dibuang || 0 };
 }
 
 function jalankanCatatan(mesin, catatan, arah) {
@@ -870,6 +967,7 @@ export function proyeksiTampilan(data, penempatan, opsi = {}) {
         sesi_ke: k.sesi_ke,
         jalur,
         gabungan: alokasi.get(k.alokasi_id)?.mode === "gabungan",
+        terkunci: Boolean(opsi.kunciSet?.has(kunciUnit(k))),
         bentrok: rusak.has(kunciUnit(k)),
         mulai: slotMulai?.mulai || "",
         selesai: slotAkhir?.selesai || "",
@@ -972,4 +1070,543 @@ export function buatKasusBesarSintetis(jumlahRombel = 50) {
     kelompok: [], ruang, alokasi, aturan: [], pengecualian: [],
   };
   return { data, penempatan };
+}
+
+// --- Fase 2: editor data induk, kelayakan, matriks, impor massal -----------
+//
+// Semua fungsi murni tanpa DOM. Pemeriksaan kelayakan adalah cermin
+// bells725-core kelayakan.rs (kode temuan sama persis) untuk umpan
+// balik seketika; putusan Rust tetap yang berwenang di layanan.
+
+export function kapasitasSlot(data) {
+  return (data.slot || []).filter((s) => s.jenis === "belajar").length;
+}
+
+function rentangBelajarTerpanjang(data) {
+  let terbaik = 0;
+  for (const hari of data.hari || []) {
+    let jalan = 0;
+    let sebelum = null;
+    for (const slot of slotHari(data, hari.id)) {
+      if (slot.jenis === "belajar" && (sebelum === null || slot.urutan === sebelum + 1)) jalan++;
+      else if (slot.jenis === "belajar") jalan = 1;
+      else jalan = 0;
+      sebelum = slot.urutan;
+      terbaik = Math.max(terbaik, jalan);
+    }
+  }
+  return terbaik;
+}
+
+export function kebutuhanPeserta(data) {
+  const kebutuhan = new Map();
+  for (const a of data.alokasi || []) {
+    for (const p of a.peserta) kebutuhan.set(p, (kebutuhan.get(p) || 0) + a.total_jp);
+  }
+  return kebutuhan;
+}
+
+function ketersediaanGuru(data, guruId) {
+  let tersedia = (data.slot || []).filter((s) => s.jenis === "belajar");
+  let maksMinggu = null;
+  for (const aturan of data.aturan || []) {
+    if (aturan.kekuatan !== "keras") continue;
+    if (aturan.jenis === "larangan" && aturan.subjek === `guru:${guruId}`) {
+      tersedia = tersedia.filter((s) =>
+        !((!aturan.hari_id || aturan.hari_id === s.hari_id) &&
+          (!aturan.slot_id || aturan.slot_id === s.id)));
+    } else if (aturan.jenis === "batas_hari" && aturan.subjek === `guru:${guruId}`) {
+      tersedia = tersedia.filter((s) => aturan.hari_ids.includes(s.hari_id));
+    } else if (aturan.jenis === "batas_jam" && aturan.subjek === `guru:${guruId}`) {
+      tersedia = tersedia.filter((s) =>
+        (aturan.urutan_min == null || s.urutan >= aturan.urutan_min) &&
+        (aturan.urutan_maks == null || s.urutan <= aturan.urutan_maks));
+    } else if (aturan.jenis === "maks_jp" && aturan.subjek === `guru:${guruId}` &&
+        aturan.maks_per_minggu != null) {
+      maksMinggu = maksMinggu === null ? aturan.maks_per_minggu
+        : Math.min(maksMinggu, aturan.maks_per_minggu);
+    }
+  }
+  return maksMinggu === null ? tersedia.length : Math.min(tersedia.length, maksMinggu);
+}
+
+function jumlahPesertaSatuan(data, id) {
+  const r = (data.rombel || []).find((x) => x.id === id);
+  if (r) return r.jumlah_peserta ?? null;
+  const k = (data.kelompok || []).find((x) => x.id === id);
+  return k ? (k.jumlah_peserta ?? null) : null;
+}
+
+/// Temuan kelayakan {tingkat: mustahil|peringatan, kode, subjek,
+/// kebutuhan, kapasitas}. Syarat perlu saja: tanpa temuan mustahil
+/// bukan jaminan jadwal ada.
+export function periksaKelayakan(data) {
+  const hasil = [];
+  const kapasitas = kapasitasSlot(data);
+  const rentang = rentangBelajarTerpanjang(data);
+  const ruangPeta = petaId(data.ruang);
+  for (const a of data.alokasi || []) {
+    const blok = !a.blok || a.blok < 1 ? 1 : a.blok;
+    const sesiTerpanjang = Math.min(blok, a.total_jp);
+    if (sesiTerpanjang > rentang) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.blokTidakMuat", subjek: a.id, kebutuhan: sesiTerpanjang, kapasitas: rentang });
+    }
+    if (a.ruang_ids.length) {
+      const jumlah = a.peserta.reduce((n, p) => {
+        const j = jumlahPesertaSatuan(data, p);
+        return n === null || j === null ? null : n + j;
+      }, 0);
+      if (jumlah !== null) {
+        const muat = a.ruang_ids.some((r) => {
+          const ruang = ruangPeta.get(r);
+          return ruang && (ruang.kapasitas == null || ruang.kapasitas >= jumlah);
+        });
+        if (!muat) {
+          const terbesar = Math.max(0, ...a.ruang_ids.map((r) => ruangPeta.get(r)?.kapasitas || 0));
+          hasil.push({ tingkat: "mustahil", kode: "kelayakan.ruangKecil", subjek: a.id, kebutuhan: jumlah, kapasitas: terbesar });
+        }
+      } else if (a.ruang_ids.some((r) => ruangPeta.get(r)?.kapasitas != null)) {
+        hasil.push({ tingkat: "peringatan", kode: "kelayakan.jumlahPesertaBelumDiisi", subjek: a.id, kebutuhan: 0, kapasitas: 0 });
+      }
+    }
+  }
+  for (const [peserta, kebutuhan] of kebutuhanPeserta(data)) {
+    if (kebutuhan > kapasitas) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.pesertaPenuh", subjek: peserta, kebutuhan, kapasitas });
+    }
+  }
+  const beban = bebanGuru(data);
+  for (const guru of data.guru || []) {
+    const b = beban.get(guru.id) || 0;
+    const tersedia = ketersediaanGuru(data, guru.id);
+    if (b > tersedia) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.guruPenuh", subjek: guru.id, kebutuhan: b, kapasitas: tersedia });
+    }
+  }
+  const kebutuhanRuang = new Map();
+  for (const a of data.alokasi || []) {
+    if (a.ruang_ids.length === 1) {
+      const kali = a.mode === "gabungan" ? 1 : Math.max(1, a.peserta.length);
+      kebutuhanRuang.set(a.ruang_ids[0], (kebutuhanRuang.get(a.ruang_ids[0]) || 0) + a.total_jp * kali);
+    }
+  }
+  for (const [ruangId, kebutuhan] of kebutuhanRuang) {
+    if (kebutuhan > kapasitas) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.ruangPenuh", subjek: ruangId, kebutuhan, kapasitas });
+    }
+  }
+  return hasil;
+}
+
+/// Matriks beban guru × peserta (JP/minggu) + total baris/kolom.
+/// Gabungan: tiap peserta menghadiri total_jp, guru mengajar sekali —
+/// sel guru×peserta tetap total_jp (kehadiran), total guru dari
+/// bebanGuru yang menghitung gabungan sekali.
+export function matriksBeban(data) {
+  const peserta = [...(data.rombel || []), ...(data.kelompok || [])];
+  const sel = new Map();
+  for (const a of data.alokasi || []) {
+    for (const g of a.guru_ids) {
+      for (const p of a.peserta) {
+        const kunci = `${g}\u0001${p}`;
+        sel.set(kunci, (sel.get(kunci) || 0) + a.total_jp);
+      }
+    }
+  }
+  const beban = bebanGuru(data);
+  const kebutuhan = kebutuhanPeserta(data);
+  return {
+    guru: (data.guru || []).map((g) => ({ id: g.id, nama: g.nama, total: beban.get(g.id) || 0 })),
+    peserta: peserta.map((p) => ({ id: p.id, nama: p.nama, total: kebutuhan.get(p.id) || 0 })),
+    sel: (guruId, pesertaId) => sel.get(`${guruId}\u0001${pesertaId}`) || 0,
+    kapasitas: kapasitasSlot(data),
+  };
+}
+
+/// Unit yang diharapkan tetapi belum terpasang, untuk daftar
+/// "belum terpasang" (nama diselesaikan lapisan tampilan).
+export function daftarBelumTerpasang(data, penempatan) {
+  const terpasang = new Set(penempatan.map(kunciUnit));
+  const alokasi = petaId(data.alokasi);
+  return unitDiharapkan(data)
+    .filter((u) => !terpasang.has(u.kunci))
+    .map((u) => ({ ...u, mapel_id: alokasi.get(u.alokasi_id)?.mapel_id || null }));
+}
+
+/// Rujukan ke satu entitas yang menghalangi penghapusan: daftar
+/// {jenis, id} alokasi/aturan/kelompok yang menyebutnya. Editor
+/// menolak hapus berujukan dengan alasan, tidak menghapus diam-diam.
+export function rujukanEntitas(data, jenis, id) {
+  const hasil = [];
+  const subjek = { guru: "guru", ruang: "ruang", mapel: "mapel", rombel: "peserta", kelompok: "peserta", alokasi: "alokasi" }[jenis];
+  for (const a of data.alokasi || []) {
+    if (jenis === "alokasi" && a.id === id) continue;
+    const kena =
+      (jenis === "guru" && a.guru_ids.includes(id)) ||
+      (jenis === "mapel" && a.mapel_id === id) ||
+      ((jenis === "rombel" || jenis === "kelompok") && a.peserta.includes(id)) ||
+      (jenis === "ruang" && a.ruang_ids.includes(id));
+    if (kena) hasil.push({ jenis: "alokasi", id: a.id });
+  }
+  if (jenis === "rombel") {
+    for (const k of data.kelompok || []) {
+      if (k.rombel_ids.includes(id)) hasil.push({ jenis: "kelompok", id: k.id });
+    }
+  }
+  for (const aturan of data.aturan || []) {
+    const kena =
+      (subjek && aturan.subjek === `${subjek}:${id}`) ||
+      (jenis === "alokasi" && (
+        (aturan.alokasi_ids || []).includes(id) ||
+        aturan.alokasi_id === id || aturan.sebelum === id || aturan.sesudah === id));
+    if (kena) hasil.push({ jenis: "aturan", id: aturan.id });
+  }
+  for (const p of data.pengecualian || []) {
+    if (subjek && p.subjek === `${subjek}:${id}`) hasil.push({ jenis: "pengecualian", id: p.id });
+  }
+  return hasil;
+}
+
+/// Id baru yang belum dipakai di semua daftar entitas.
+export function idBaru(data, awalan) {
+  const dipakai = new Set();
+  for (const daftar of [data.hari, data.slot, data.guru, data.mapel, data.rombel, data.kelompok, data.ruang, data.alokasi, data.aturan]) {
+    for (const x of daftar || []) dipakai.add(x.id);
+  }
+  let n = 1;
+  while (dipakai.has(`${awalan}${n}`)) n++;
+  return `${awalan}${n}`;
+}
+
+// --- CSV umum + impor massal per entitas -------------------------------------
+
+/// Parser CSV RFC 4180 sederhana (kutip, koma, baris baru dalam kutip).
+export function uraiCsv(teks) {
+  const baris = [];
+  let sel = "";
+  let barisIni = [];
+  let dalamKutip = false;
+  const s = String(teks ?? "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (dalamKutip) {
+      if (c === '"') {
+        if (s[i + 1] === '"') { sel += '"'; i++; }
+        else dalamKutip = false;
+      } else sel += c;
+    } else if (c === '"' && sel === "") {
+      dalamKutip = true;
+    } else if (c === ",") {
+      barisIni.push(sel); sel = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      barisIni.push(sel); sel = "";
+      if (barisIni.length > 1 || barisIni[0].trim() !== "") baris.push(barisIni);
+      barisIni = [];
+    } else sel += c;
+  }
+  if (dalamKutip) throw new Error("impor.csvKutip");
+  barisIni.push(sel);
+  if (barisIni.length > 1 || barisIni[0].trim() !== "") baris.push(barisIni);
+  return baris;
+}
+
+export const KOLOM_IMPOR_MASSAL = {
+  guru: ["id", "nama"],
+  mapel: ["id", "nama"],
+  rombel: ["id", "nama", "jumlah_peserta"],
+  kelompok: ["id", "nama", "jenis", "rombel_ids", "jumlah_peserta"],
+  ruang: ["id", "nama", "kapasitas"],
+  alokasi: ["id", "mapel_id", "guru_ids", "peserta", "ruang_ids", "total_jp", "blok", "mode", "grup_paralel"],
+};
+
+const pisahDaftar = (teks) =>
+  String(teks ?? "").split(";").map((x) => x.trim()).filter(Boolean);
+const angkaOpsional = (teks) => {
+  const t = String(teks ?? "").trim();
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+};
+
+function entitasDariBaris(jenis, nilai) {
+  const galat = [];
+  const id = String(nilai.id ?? "").trim();
+  if (!id) galat.push("impor.idKosong");
+  if (jenis === "guru" || jenis === "mapel") {
+    const nama = String(nilai.nama ?? "").trim();
+    if (!nama) galat.push("impor.namaKosong");
+    return { entitas: galat.length ? null : { id, nama }, galat };
+  }
+  if (jenis === "rombel") {
+    const nama = String(nilai.nama ?? "").trim();
+    if (!nama) galat.push("impor.namaKosong");
+    const jumlah = angkaOpsional(nilai.jumlah_peserta);
+    if (jumlah === undefined) galat.push("impor.angkaTidakSah");
+    return { entitas: galat.length ? null : { id, nama, jumlah_peserta: jumlah }, galat };
+  }
+  if (jenis === "ruang") {
+    const nama = String(nilai.nama ?? "").trim();
+    if (!nama) galat.push("impor.namaKosong");
+    const kapasitas = angkaOpsional(nilai.kapasitas);
+    if (kapasitas === undefined) galat.push("impor.angkaTidakSah");
+    return { entitas: galat.length ? null : { id, nama, kapasitas }, galat };
+  }
+  if (jenis === "kelompok") {
+    const nama = String(nilai.nama ?? "").trim();
+    const jenisKelompok = String(nilai.jenis ?? "").trim();
+    if (!nama) galat.push("impor.namaKosong");
+    if (!jenisKelompok) galat.push("impor.jenisKosong");
+    const jumlah = angkaOpsional(nilai.jumlah_peserta);
+    if (jumlah === undefined) galat.push("impor.angkaTidakSah");
+    return {
+      entitas: galat.length ? null : {
+        id, nama, jenis: jenisKelompok,
+        rombel_ids: Array.isArray(nilai.rombel_ids) ? nilai.rombel_ids : pisahDaftar(nilai.rombel_ids),
+        jumlah_peserta: jumlah,
+      },
+      galat,
+    };
+  }
+  if (jenis === "alokasi") {
+    const total = angkaOpsional(nilai.total_jp);
+    const blok = angkaOpsional(nilai.blok ?? 0);
+    if (!total) galat.push("impor.totalJp");
+    if (blok === undefined) galat.push("impor.angkaTidakSah");
+    const mode = String(nilai.mode ?? "terpisah").trim();
+    if (mode !== "terpisah" && mode !== "gabungan") galat.push("impor.modeTidakSah");
+    const daftar = (v) => (Array.isArray(v) ? v.map(String) : pisahDaftar(v));
+    const guruIds = daftar(nilai.guru_ids);
+    const peserta = daftar(nilai.peserta);
+    if (!guruIds.length) galat.push("impor.tanpaGuru");
+    if (!peserta.length) galat.push("impor.tanpaPeserta");
+    if (!String(nilai.mapel_id ?? "").trim()) galat.push("impor.tanpaMapel");
+    return {
+      entitas: galat.length ? null : {
+        id, mapel_id: String(nilai.mapel_id).trim(), guru_ids: guruIds,
+        peserta, ruang_ids: daftar(nilai.ruang_ids),
+        total_jp: total, blok: blok ?? 0, mode,
+        grup_paralel: String(nilai.grup_paralel ?? "").trim() || null,
+      },
+      galat,
+    };
+  }
+  return { entitas: null, galat: ["impor.jenisTidakDikenal"] };
+}
+
+/// Urai impor massal satu entitas dari CSV (baris kepala wajib sama
+/// dengan KOLOM_IMPOR_MASSAL) atau JSON (larik objek). Hasil per baris
+/// {nomor, entitas|null, galat:[kode]} — dry-run, belum diterapkan.
+export function uraiImporMassal(jenis, format, teks) {
+  const kolom = KOLOM_IMPOR_MASSAL[jenis];
+  if (!kolom) throw new Error("impor.jenisTidakDikenal");
+  let daftarNilai;
+  if (format === "json") {
+    const nilai = JSON.parse(teks);
+    if (!Array.isArray(nilai)) throw new Error("impor.jsonHarusLarik");
+    daftarNilai = nilai.map((objek, i) => ({ nomor: i + 1, nilai: objek || {} }));
+  } else {
+    const baris = uraiCsv(teks);
+    if (!baris.length) throw new Error("impor.kosong");
+    const kepala = baris[0].map((k) => k.trim());
+    if (JSON.stringify(kepala) !== JSON.stringify(kolom)) {
+      throw new Error("impor.kepalaTidakCocok");
+    }
+    daftarNilai = baris.slice(1).map((sel, i) => ({
+      nomor: i + 2,
+      nilai: Object.fromEntries(kolom.map((k, j) => [k, sel[j] ?? ""])),
+    }));
+  }
+  const terlihat = new Set();
+  return daftarNilai.map(({ nomor, nilai }) => {
+    const { entitas, galat } = entitasDariBaris(jenis, nilai);
+    if (entitas) {
+      if (terlihat.has(entitas.id)) galat.push("impor.idDuplikat");
+      terlihat.add(entitas.id);
+    }
+    return { nomor, entitas: galat.length ? null : entitas, galat };
+  });
+}
+
+/// Rencana impor massal (dry-run diff): tiap baris sah ditandai
+/// tambah/ubah/tetap terhadap data sekarang; dataBaru adalah hasil
+/// bila diterapkan. Baris galat tidak masuk dataBaru dan menghalangi
+/// penerapan di antarmuka sampai diperbaiki manusia.
+export function rencanaImporMassal(data, jenis, barisHasil) {
+  const sekarang = petaId(data[jenis]);
+  const diff = [];
+  const daftarBaru = [...(data[jenis] || [])];
+  for (const baris of barisHasil) {
+    if (!baris.entitas) {
+      diff.push({ nomor: baris.nomor, aksi: "galat", id: null, galat: baris.galat });
+      continue;
+    }
+    const lama = sekarang.get(baris.entitas.id);
+    if (!lama) {
+      diff.push({ nomor: baris.nomor, aksi: "tambah", id: baris.entitas.id });
+      daftarBaru.push(baris.entitas);
+    } else if (JSON.stringify(normalisasiData({ [jenis]: [lama] })[jenis][0]) ===
+        JSON.stringify(normalisasiData({ [jenis]: [baris.entitas] })[jenis][0])) {
+      diff.push({ nomor: baris.nomor, aksi: "tetap", id: baris.entitas.id });
+    } else {
+      diff.push({ nomor: baris.nomor, aksi: "ubah", id: baris.entitas.id });
+      daftarBaru[daftarBaru.findIndex((x) => x.id === baris.entitas.id)] = baris.entitas;
+    }
+  }
+  return {
+    diff,
+    dataBaru: normalisasiData({ ...data, [jenis]: daftarBaru }),
+    adaGalat: diff.some((d) => d.aksi === "galat"),
+  };
+}
+
+// --- Matriks jadwal bersama: cetak / CSV / XLSX ------------------------------
+//
+// Satu matriks dari proyeksi yang sama dengan grid. Teks sel persis
+// sama dengan bells725-core csv::matriks_ke_csv.
+
+export function matriksJadwal(data, penempatan) {
+  const proyeksi = proyeksiTampilan(data, penempatan);
+  const urutanMaks = Math.max(0, ...(data.slot || []).map((s) => s.urutan));
+  const baris = [];
+  for (let urutan = 1; urutan <= urutanMaks; urutan++) {
+    let acuan = null;
+    const sel = proyeksi.hari.map((hari) => {
+      const slot = hari.slot.find((s) => s.urutan === urutan);
+      if (slot && !acuan) acuan = slot;
+      if (!slot || slot.jenis !== "belajar") return "";
+      return hari.kartu
+        .filter((k) => k.urutanMulai === urutan)
+        .map((k) => {
+          const bagian = [k.pesertaNama.join(" + "), k.guruNama.join(", ")];
+          if (k.ruangNama) bagian.push(k.ruangNama);
+          return `${k.mapelNama} (${bagian.join("; ")})`;
+        })
+        .sort()
+        .join(" | ");
+    });
+    baris.push({
+      urutan,
+      mulai: acuan?.mulai || "",
+      selesai: acuan?.selesai || "",
+      jenis: acuan?.jenis || "",
+      sel,
+    });
+  }
+  return { hari: proyeksi.hari.map((h) => ({ id: h.id, nama: h.nama, tanggal: h.tanggal })), baris };
+}
+
+const selCsv = (nilai) => {
+  const teks = String(nilai ?? "");
+  return /[",\n]/.test(teks) ? `"${teks.replaceAll('"', '""')}"` : teks;
+};
+
+export function csvMatriks(data, penempatan) {
+  const matriks = matriksJadwal(data, penempatan);
+  const baris = [["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)]];
+  for (const b of matriks.baris) {
+    baris.push([b.urutan, b.mulai, b.selesai, b.jenis, ...b.sel]);
+  }
+  return baris.map((r) => r.map(selCsv).join(",")).join("\n") + "\n";
+}
+
+/// Urai balik CSV penempatan (ekspor csvPenempatan) untuk uji
+/// kesetaraan ekspor→impor: himpunan baris terstruktur.
+export function uraiCsvPenempatan(teks) {
+  const baris = uraiCsv(teks);
+  const kepala = baris[0];
+  return baris.slice(1).map((sel) =>
+    Object.fromEntries(kepala.map((k, i) => [k, sel[i] ?? ""])));
+}
+
+// XLSX minimal tanpa pustaka: ZIP metode simpan (tanpa kompresi) +
+// XML SpreadsheetML. Cukup untuk matriks teks; dibaca Excel/LibreOffice.
+const TABEL_CRC32 = (() => {
+  const tabel = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    tabel[n] = c >>> 0;
+  }
+  return tabel;
+})();
+function crc32(byte) {
+  let c = 0xffffffff;
+  for (const b of byte) c = TABEL_CRC32[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zipSimpan(berkas) {
+  // berkas: [{nama, isi: Uint8Array}]
+  const enkoder = new TextEncoder();
+  const bagian = [];
+  const direktori = [];
+  let offset = 0;
+  for (const { nama, isi } of berkas) {
+    const namaByte = enkoder.encode(nama);
+    const crc = crc32(isi);
+    const kepala = new DataView(new ArrayBuffer(30));
+    kepala.setUint32(0, 0x04034b50, true);
+    kepala.setUint16(4, 20, true);
+    kepala.setUint16(8, 0, true); // metode simpan
+    kepala.setUint32(14, crc, true);
+    kepala.setUint32(18, isi.length, true);
+    kepala.setUint32(22, isi.length, true);
+    kepala.setUint16(26, namaByte.length, true);
+    bagian.push(new Uint8Array(kepala.buffer), namaByte, isi);
+    const entri = new DataView(new ArrayBuffer(46));
+    entri.setUint32(0, 0x02014b50, true);
+    entri.setUint16(4, 20, true);
+    entri.setUint16(6, 20, true);
+    entri.setUint32(16, crc, true);
+    entri.setUint32(20, isi.length, true);
+    entri.setUint32(24, isi.length, true);
+    entri.setUint16(28, namaByte.length, true);
+    entri.setUint32(42, offset, true);
+    direktori.push(new Uint8Array(entri.buffer), namaByte);
+    offset += 30 + namaByte.length + isi.length;
+  }
+  const ukuranDirektori = direktori.reduce((n, b) => n + b.length, 0);
+  const akhir = new DataView(new ArrayBuffer(22));
+  akhir.setUint32(0, 0x06054b50, true);
+  akhir.setUint16(8, berkas.length, true);
+  akhir.setUint16(10, berkas.length, true);
+  akhir.setUint32(12, ukuranDirektori, true);
+  akhir.setUint32(16, offset, true);
+  const semua = [...bagian, ...direktori, new Uint8Array(akhir.buffer)];
+  const hasil = new Uint8Array(semua.reduce((n, b) => n + b.length, 0));
+  let posisi = 0;
+  for (const b of semua) { hasil.set(b, posisi); posisi += b.length; }
+  return hasil;
+}
+
+const lolosXml = (teks) => String(teks ?? "")
+  .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  .replaceAll('"', "&quot;");
+const kolomHuruf = (indeks) => {
+  let hasil = "";
+  let n = indeks + 1;
+  while (n > 0) { const sisa = (n - 1) % 26; hasil = String.fromCharCode(65 + sisa) + hasil; n = Math.floor((n - 1) / 26); }
+  return hasil;
+};
+
+/// XLSX matriks jadwal dari proyeksi yang sama (sel teks inline).
+export function xlsxMatriks(data, penempatan, namaLembar = "Jadwal") {
+  const matriks = matriksJadwal(data, penempatan);
+  const barisTeks = [
+    ["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)],
+    ...matriks.baris.map((b) => [String(b.urutan), b.mulai, b.selesai, b.jenis, ...b.sel]),
+  ];
+  const barisXml = barisTeks.map((sel, r) =>
+    `<row r="${r + 1}">` + sel.map((nilai, c) =>
+      nilai === "" ? "" : `<c r="${kolomHuruf(c)}${r + 1}" t="inlineStr"><is><t xml:space="preserve">${lolosXml(nilai)}</t></is></c>`,
+    ).join("") + "</row>").join("");
+  const enkoder = new TextEncoder();
+  const berkas = [
+    { nama: "[Content_Types].xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`) },
+    { nama: "_rels/.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`) },
+    { nama: "xl/workbook.xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${lolosXml(namaLembar)}" sheetId="1" r:id="rId1"/></sheets></workbook>`) },
+    { nama: "xl/_rels/workbook.xml.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`) },
+    { nama: "xl/worksheets/sheet1.xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${barisXml}</sheetData></worksheet>`) },
+  ];
+  return zipSimpan(berkas);
 }

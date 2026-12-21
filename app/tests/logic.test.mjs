@@ -104,11 +104,11 @@ test("dokumen: penempatan tersimpan dan termuat, hash cocok dengan Rust", () => 
   // Vektor bersama dengan bells725-core dokumen.rs atas dummy yang sama.
   assert.equal(
     hashDokumen(dokumen),
-    "33162d5cfc06660ce587037f661bf9966f00bacebf4eff1c2bba3a4d950858c0",
+    "f137d57c5f66b952ca2f6dbc47743365a86cc495b9ad41d3c3ee242c44ba8244",
   );
   assert.equal(
     hashDokumen(buatDokumen(data, [])),
-    "b378942b43ae88e9a0220e3413914ed825914471da52b3312d9c70268d77cf59",
+    "6218db89eb5d916e4e2b8db063a511e5587ca84068ebae2548ef253df0925136",
   );
   const dimuat = dokumenDariTeks(dokumenKeTeks(dokumen));
   assert.equal(dimuat.penempatan.length, hasil.penempatan.length);
@@ -216,4 +216,133 @@ test("indeks bentrok grid besar sintetis menemukan bentrok yang sama", () => {
     const [a, c] = [besar.penempatan[b.indeks[0]], besar.penempatan[b.indeks[1]]];
     assert.ok(a.slot_ids.some((s) => c.slot_ids.includes(s)));
   }
+});
+
+// --- Fase 2 ------------------------------------------------------------------
+import {
+  csvMatriks,
+  daftarBelumTerpasang,
+  matriksBeban,
+  matriksJadwal,
+  periksaKelayakan,
+  rencanaImporMassal,
+  rujukanEntitas,
+  uraiCsv,
+  uraiCsvPenempatan,
+  uraiImporMassal,
+  xlsxMatriks,
+} from "../ui/logic.mjs";
+
+test("kunci sel: perintah kunci, pindah ditolak, undo/redo, tersimpan", () => {
+  const mesin = buatMesinPerintah(buatDokumen(data, hasil.penempatan));
+  const kunci = kunciUnit(hasil.penempatan[0]);
+  assert.equal(terapkanPerintah(mesin, { jenis: "kunci", kunci, terkunci: true }).ok, true);
+  assert.deepEqual(mesin.dokumen.kunci, [kunci]);
+  const kartu = mesin.dokumen.penempatan[0];
+  const hariLain = data.hari.find((h) => h.id !== kartu.hari_id);
+  const pindah = terapkanPerintah(mesin, { jenis: "pindah", kunci, hari_id: hariLain.id, urutan: 1 });
+  assert.equal(pindah.ok, false);
+  assert.equal(pindah.kode, "kunci.terkunci");
+  const pratinjau = pratinjauPindah(data, mesin.dokumen.penempatan, kunci, hariLain.id, 1,
+    buatIndeksBentrok(data, mesin.dokumen.penempatan), new Set([kunci]));
+  assert.equal(pratinjau.keadaan, "keras");
+  assert.equal(pratinjau.kode, "kunci.terkunci");
+  // Tersimpan di dokumen v2 dan termuat utuh.
+  const dimuat = dokumenDariTeks(dokumenKeTeks(mesin.dokumen));
+  assert.deepEqual(dimuat.kunci, [kunci]);
+  assert.equal(hashDokumen(dimuat), hashDokumen(mesin.dokumen));
+  // Undo membuka kunci, redo mengunci lagi.
+  assert.equal(urungkanPerintah(mesin).ok, true);
+  assert.deepEqual(mesin.dokumen.kunci, []);
+  assert.equal(ulangiPerintah(mesin).ok, true);
+  assert.deepEqual(mesin.dokumen.kunci, [kunci]);
+});
+
+test("sunting-data: ganti nama mempertahankan kartu, ubah alokasi menggugurkan", () => {
+  const mesin = buatMesinPerintah(buatDokumen(data, hasil.penempatan));
+  const dataBaru = structuredClone(data);
+  dataBaru.guru[0].nama = "Guru Contoh Baru";
+  const r1 = terapkanPerintah(mesin, { jenis: "sunting-data", data: dataBaru });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.dibuang, 0);
+  assert.equal(mesin.dokumen.penempatan.length, hasil.penempatan.length);
+  // Ubah total JP satu alokasi: sesi berlebih gugur dan dilaporkan.
+  const dataBaru2 = structuredClone(mesin.dokumen.data);
+  const alokasi = dataBaru2.alokasi[0];
+  alokasi.total_jp = Math.max(1, alokasi.total_jp - 1);
+  const r2 = terapkanPerintah(mesin, { jenis: "sunting-data", data: dataBaru2 });
+  assert.equal(r2.ok, true);
+  assert.ok(r2.dibuang >= 1, `dibuang=${r2.dibuang}`);
+  assert.equal(mesin.dokumen.parsial, true);
+  assert.equal(urungkanPerintah(mesin).ok, true);
+  assert.equal(mesin.dokumen.penempatan.length, hasil.penempatan.length);
+});
+
+test("kelayakan cermin: dummy layak, beban berlebih mustahil", () => {
+  assert.ok(periksaKelayakan(data).every((t) => t.tingkat !== "mustahil"));
+  const rusak = structuredClone(data);
+  rusak.alokasi[0].total_jp = 999;
+  rusak.alokasi[0].blok = 1;
+  const temuan = periksaKelayakan(rusak);
+  assert.ok(temuan.some((t) => t.kode === "kelayakan.guruPenuh" && t.kebutuhan > t.kapasitas));
+  assert.ok(temuan.some((t) => t.kode === "kelayakan.pesertaPenuh"));
+});
+
+test("matriks beban, belum terpasang, dan rujukan hapus", () => {
+  const matriks = matriksBeban(data);
+  assert.equal(matriks.guru.length, data.guru.length);
+  assert.ok(matriks.kapasitas > 0);
+  const totalSel = matriks.guru.reduce(
+    (n, g) => n + matriks.peserta.reduce((m, p) => m + matriks.sel(g.id, p.id), 0), 0);
+  assert.ok(totalSel > 0);
+  assert.deepEqual(daftarBelumTerpasang(data, hasil.penempatan), []);
+  const kurang = daftarBelumTerpasang(data, hasil.penempatan.slice(1));
+  assert.equal(kurang.length, 1);
+  assert.ok(rujukanEntitas(data, "guru", data.alokasi[0].guru_ids[0]).length >= 1);
+  assert.deepEqual(rujukanEntitas(data, "guru", "G-TIDAK-ADA"), []);
+});
+
+test("impor massal CSV/JSON: dry-run diff tambah/ubah/tetap/galat", () => {
+  const csv = "id,nama\nG-BARU,Guru Baru\n" +
+    `${data.guru[0].id},${data.guru[0].nama}\n` +
+    `${data.guru[1].id},Nama Berubah\n` +
+    ",Tanpa Id\n";
+  const baris = uraiImporMassal("guru", "csv", csv);
+  const rencana = rencanaImporMassal(data, "guru", baris);
+  assert.deepEqual(rencana.diff.map((d) => d.aksi), ["tambah", "tetap", "ubah", "galat"]);
+  assert.equal(rencana.adaGalat, true);
+  assert.equal(rencana.dataBaru.guru.length, data.guru.length + 1);
+  const json = uraiImporMassal("alokasi", "json", JSON.stringify([{
+    id: "A-BARU", mapel_id: data.mapel[0].id, guru_ids: [data.guru[0].id],
+    peserta: [data.rombel[0].id], ruang_ids: [], total_jp: 4, blok: 2,
+    mode: "gabungan", grup_paralel: null,
+  }]));
+  assert.equal(json[0].galat.length, 0);
+  assert.equal(json[0].entitas.mode, "gabungan");
+  assert.throws(() => uraiImporMassal("guru", "csv", "nama,id\nX,Y\n"), /kepalaTidakCocok/);
+});
+
+test("ekspor setara: CSV matriks, XLSX sel per sel, CSV penempatan bolak-balik", () => {
+  const matriks = matriksJadwal(data, hasil.penempatan);
+  const csv = csvMatriks(data, hasil.penempatan);
+  const barisCsv = uraiCsv(csv);
+  assert.equal(barisCsv[0][4], matriks.hari[0].nama);
+  assert.equal(barisCsv.length, matriks.baris.length + 1);
+  for (let i = 0; i < matriks.baris.length; i++) {
+    assert.deepEqual(barisCsv[i + 1].slice(4), matriks.baris[i].sel);
+  }
+  // XLSX: baca ZIP simpan + XML lembar, bandingkan sel per sel.
+  const xlsx = xlsxMatriks(data, hasil.penempatan);
+  assert.equal(String.fromCharCode(xlsx[0], xlsx[1]), "PK");
+  const teksZip = new TextDecoder("utf-8", { fatal: false }).decode(xlsx);
+  const lembar = teksZip.slice(teksZip.indexOf("<sheetData>"), teksZip.indexOf("</sheetData>"));
+  const selXlsx = [...lembar.matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((m) => m[1]
+    .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
+  const selCsvDatar = barisCsv.flat().filter((s) => s !== "");
+  assert.deepEqual(selXlsx, selCsvDatar);
+  // CSV penempatan ekspor -> urai balik: jumlah dan isi sama.
+  const proyeksi = proyeksiTampilan(data, hasil.penempatan);
+  const balik = uraiCsvPenempatan(csvPenempatan(proyeksi));
+  assert.equal(balik.length, hasil.penempatan.length);
+  assert.ok(balik.every((b) => b.mapel && b.hari && b.urutan_mulai));
 });
