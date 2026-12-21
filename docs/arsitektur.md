@@ -1,5 +1,7 @@
 # Arsitektur
 
+**Bahasa Indonesia** | [English](arsitektur.en.md)
+
 ## Prinsip
 
 - **Clean-room**: dibangun dari kebutuhan generik penjadwalan sekolah,

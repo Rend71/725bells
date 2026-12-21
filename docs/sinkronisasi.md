@@ -1,5 +1,7 @@
 # Desain Sinkronisasi Excel / Google Sheets yang Aman
 
+**Bahasa Indonesia** | [English](sinkronisasi.en.md)
+
 Status: **desain + tipe/fungsi perencana teruji** (`bells725-core::sinkron`).
 Belum ada koneksi akun, jaringan, atau kredensial apa pun di repo ini.
 Dokumen ini adalah syarat yang harus dipenuhi implementasi berikutnya.

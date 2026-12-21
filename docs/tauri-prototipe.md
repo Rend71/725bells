@@ -1,5 +1,7 @@
 # Prototipe Tauri 725Bells
 
+**Bahasa Indonesia** | [English](tauri-prototipe.en.md)
+
 Status: prototipe kulit aplikasi lintas platform untuk membuktikan Tauri
 sebagai antarmuka 725Bells di atas `bells725-core`. Fase 0+1 (dokumen
 kanonis, interaksi satu perintah) dan Fase 2 (editor data induk +

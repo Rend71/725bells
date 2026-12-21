@@ -1,5 +1,7 @@
 # Changelog
 
+**Bahasa Indonesia** | [English](CHANGELOG.en.md)
+
 ## Belum dirilis — Fase 2: editor data induk + alokasi, kunci sel, cetak/ekspor
 
 - Editor CRUD guru/mapel/rombel/kelompok peserta/ruang/alokasi di tab

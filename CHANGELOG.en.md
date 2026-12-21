@@ -1,0 +1,114 @@
+# Changelog
+
+[Bahasa Indonesia](CHANGELOG.md) | **English**
+
+## Unreleased — Phase 2: master-data and allocation editor, cell locks, print/export
+
+- CRUD editor for teachers/subjects/class groups/participant groups/
+  rooms/allocations in the Editor tab: separate vs. combined parallel
+  allocations, numeric blocks with a live session pattern, deleting a
+  referenced entity is refused with a reason, and cards that no longer
+  fit the new data drop out counted and reported. Every edit is a
+  `sunting-data` command on the same command engine (shared undo/redo
+  with move/swap/solver/import).
+- Bulk CSV/JSON import per data kind: dry-run diff of
+  added/changed/unchanged/error per row, applied only on human
+  confirmation; error rows block applying.
+- Teacher × participant load matrix and participant load against slot
+  capacity; necessary-condition feasibility checks (slot capacity vs.
+  lesson hours, teachers impossible to schedule after hard bans/limits,
+  full/too-small rooms, blocks that do not fit) in
+  `bells725-core::kelayakan` with a UI mirror using the same codes;
+  unplaced list in the Schedule tab.
+- Cell locks: the canonical document moves to schema v2 carrying a list
+  of unit locks (v1 still readable); the solver narrows a locked unit's
+  candidates to exactly its position and refuses foreign locks with a
+  reason; manual move/drag/keyboard/dialog respect locks; locks travel
+  with drafts/exports/imports.
+- Debounced autosave of the canonical document draft after user
+  commands (the initial dummy load does not overwrite an older
+  autosave; an autosave is offered for loading, never loaded silently).
+- Multi-path print/share/export from the same projection: HTML matrix
+  printing (the print dialog is the PDF path), matrix CSV, Excel .xlsx
+  SpreadsheetML without libraries, placement CSV, document JSON, and
+  the platform share sheet with a file-download fallback. Cell-by-cell
+  equivalence tests CSV↔XLSX↔matrix and export→parse-back; the XLSX was
+  also read by LibreOffice and compared cell by cell with no
+  differences. A real device's share sheet, APK, Windows, and Poco X6
+  are not yet verified.
+
+## Unreleased — Phase 0+1: document foundation and one-command interaction
+
+- Schema-versioned canonical document in `bells725-core::dokumen`:
+  master data + placements + revision + partial label + validator
+  status + SHA-256 content hash over a canonical serialization that is
+  byte-identical with the UI (shared test vectors). Stable unit keys of
+  allocation+participant+session replace array indices. Drafts, exports,
+  and JSON imports carry solver placements and manual moves; old plain
+  data files remain readable.
+- One view projection for grid/detail/tooltip/placement CSV export;
+  teacher/participant/room conflict bucket index per slot.
+- One command engine for Pointer Events dragging (380 ms touch
+  press-and-hold), tap-to-move, full keyboard, the "Move to…" dialog,
+  explicit swap, applying solver results, and applying imports — with
+  command undo/redo. Custom ghost, snap along the block, three-state
+  conflict preview with pattern + reasoned text label, hover/focus/peek
+  tooltip, toast with Undo, transform/opacity animation +
+  reduced-motion, phone-reachable theme.
+- Named-phase solver progress without fake percentages; solver results
+  as an Apply/Discard preview. Synthetic grid benchmark of 1,200/2,016
+  cards measured on the development machine (docs/benchmark.en.md);
+  APK, Windows, and Poco X6 not yet verified.
+
+## Unreleased — local Tauri prototype
+
+- Tauri 2 app shell in `app/`: vanilla frontend with no npm
+  dependencies, separate app crate so the core stays at zero
+  dependencies.
+- Responsive five-day light/dark schedule grid for desktop/tablet/
+  phone, parallel card lanes, blocks as a unit, tap-to-move and
+  drag-and-drop, undo, conflict marking with icon + text label.
+- Solver and benchmark run on-device through Tauri commands (worker
+  thread, progress, time limit, cancellation, independent validator).
+- Offline local drafts, JSON/CSV import with dry-run diff and human
+  confirmation, explicit export.
+- Safe dummy server-profile setup: HTTPS only, warnings for
+  local/private addresses, identity confirmation screen before any
+  credentials; no network connection or login yet.
+
+## Unreleased — solver proof stage
+
+- Room capacity enforced as a hard rule from class/participant group
+  sizes; an unknown count is not assumed to fit.
+- Days can carry a concrete date, and dated exceptions declare
+  holidays/subject unavailability on that date. Optional additions to
+  the JSON/CSV v1 schema; old files remain readable.
+- Solver: time limit, cooperative cancellation token, progress
+  callback, `batas_waktu`/`dibatalkan` statuses, partial results
+  labeled as diagnosis.
+- Independent validator for solver results and a deterministic dummy
+  generator/benchmark (small, medium, large, heavily constrained,
+  impossible) via the CLI `benchmark` command.
+- JSON/CSV parsers: payload/depth/length limits, duplicate and
+  non-finite number rejection, deterministic random-mutation tests.
+
+## 0.1.0 — clean-room foundation
+
+- Model: dynamic days/slots (lesson/break), teachers, subjects, class
+  groups, generic typed participant groups (same-kind partitions are
+  disjoint), rooms, separate vs. combined parallel allocations across
+  class groups, blocks of 0/2/3/4/… that never cross a break.
+- Hard/soft rules: bans, day limits, period limits, preferences,
+  not-same-day, sequencing, simultaneous start, distribution, maximum
+  lesson hours.
+- Deterministic backtracking solver + forward checking, soft-violation
+  reporting and honest failure reasons, explicit node limit.
+- JSON schema v1 and sectioned CSV import/export (hand-written
+  parser/serializer, round-trip tested), flat placement CSV export,
+  dummy examples.
+- Three-way synchronization planner (hand-written SHA-256, ETag/
+  revision, conflicts never overwritten, dry-run/diff, secret-free
+  audit); no account/network/credential connection yet.
+- `725bells` CLI: demo, contoh-json/csv, validasi, solve, konversi,
+  hash, diff, sinkron-rencana.
+- No external dependencies; MIT license.

@@ -1,5 +1,7 @@
 # Benchmark Solver
 
+**Bahasa Indonesia** | [English](benchmark.en.md)
+
 Suite benchmark membuktikan solver pada data dummy generik yang
 deterministik, sebelum jaringan dan antarmuka grafis dibangun. Seed dan
 ukuran yang sama selalu menghasilkan data yang sama persis.

@@ -1,5 +1,7 @@
 # 725Bells — Fondasi Penjadwalan
 
+**Bahasa Indonesia** | [English](README.en.md)
+
 **725Bells** dibaca **“Seven to Five Bells”**: bel dari jam tujuh sampai
 jam lima.
 

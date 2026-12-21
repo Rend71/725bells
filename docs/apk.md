@@ -1,5 +1,7 @@
 # Rencana Aplikasi Android, Windows, dan Linux
 
+**Bahasa Indonesia** | [English](apk.en.md)
+
 Status: prototipe Tauri lokal ada di `app/` (lihat
 `docs/tauri-prototipe.md`); rilis Android/Windows/Linux bertanda tangan
 masih rencana. `bells725-core` dipakai ulang apa adanya oleh prototipe.

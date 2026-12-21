@@ -1,5 +1,7 @@
 # Palet 725Bells — Institutional Terang dan Gelap
 
+**Bahasa Indonesia** | [English](palet.en.md)
+
 725Bells adalah inti penjadwalan terbuka untuk sekolah, kantor, pribadi, dan keperluan lain. Inti terbuka ini dapat dipakai ulang oleh sistem internal atau privat dengan tema dan data sendiri; tema dan data pemakai ulang tidak menjadi bagian repo ini.
 
 Bahasa visual bawaan: Plus Jakarta Sans, sidebar pucat pada mode terang, permukaan dongker pekat pada mode gelap, menu aktif berupa blok kontras, kartu radius 12px, kontrol radius 8px, garis halus, bayangan hemat, grid padat, ikon garis, badge pil, dan status yang selalu memakai ikon plus label teks.
