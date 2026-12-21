@@ -19,7 +19,10 @@ import {
   rencanaImporMassal,
   rujukanEntitas,
   uraiImporMassal,
-  xlsxMatriks,
+  halamanCetak,
+  pdfJadwal,
+  ringkasanTeks,
+  xlsxJadwal,
   buatDokumen,
   buatIndeksBentrok,
   buatMesinPerintah,
@@ -341,6 +344,7 @@ function terapkanBahasa(bahasa, simpan = true) {
   renderStatusAutosave();
   renderHasilAlamat();
   segarkanDaftarDraf();
+  if (keadaan.mesin) segarkanOpsiCetak();
 }
 $$("[data-bahasa]").forEach((b) => b.addEventListener("click", () => terapkanBahasa(b.dataset.bahasa)));
 keadaan.bahasa = bahasaSah((() => {
@@ -2553,44 +2557,143 @@ async function ekspor(format) {
 $("#ekspor-csv-matriks").addEventListener("click", () => {
   unduhTeks(namaBerkas("725bells-matriks.csv", "725bells-matrix.csv"), csvMatriks(dataAktif(), penempatanAktif(), { label: labelEkspor }), "text/csv");
 });
-$("#ekspor-xlsx").addEventListener("click", () => {
-  const byte = xlsxMatriks(dataAktif(), penempatanAktif(), t("cetak.judul"), { label: labelEkspor });
-  const url = URL.createObjectURL(new Blob([byte], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  }));
-  const a = document.createElement("a");
-  a.href = url; a.download = namaBerkas("725bells-jadwal.xlsx", "725bells-timetable.xlsx"); a.click();
-  URL.revokeObjectURL(url);
-});
-function renderAreaCetak() {
-  const matriks = matriksJadwal(dataAktif(), penempatanAktif(), { label: labelEkspor });
+// --- Fase 4: print / share / ekspor multi-jalur ------------------------------
+// EN: Phase 4 print/share/export: preview, print dialog, PDF download, copy summary, and share sheet all read the same print-page model from logic.mjs.
+function opsiCetak() {
+  const mode = $("#cetak-mode").value;
+  const target = $("#cetak-target").value;
+  const hariIds = [...document.querySelectorAll("#cetak-hari input:checked")].map((i) => i.value);
   const dok = dokumen();
-  $("#area-cetak").innerHTML = `
-    <h1>${lolosHtml(t("cetak.judul"))}</h1>
-    <p class="cetak-meta">${lolosHtml(t("cetak.revisiHash", {
-      revisi: dok.revisi, hash: hashDokumenCache(dok).slice(0, 12),
-    }))} · ${lolosHtml(new Date().toLocaleDateString(keadaan.bahasa === "en" ? "en-GB" : "id-ID"))}</p>
-    ${dok.parsial ? `<p class="cetak-parsial">${lolosHtml(t("cetak.parsial"))}</p>` : ""}
-    <table><thead><tr><th>${lolosHtml(t("jadwal.jam"))}</th>${matriks.hari.map((h) =>
-      `<th>${lolosHtml(namaTampil(h.nama))}${h.tanggal ? ` · ${lolosHtml(h.tanggal)}` : ""}</th>`).join("")}</tr></thead>
-    <tbody>${matriks.baris.map((b) => `<tr class="${b.jenis === "istirahat" ? "istirahat" : ""}">
-      <td><strong>${b.jenis === "istirahat" ? "—" : b.urutan}</strong> ${lolosHtml(b.mulai)}–${lolosHtml(b.selesai)}</td>
-      ${b.sel.map((sel) => `<td>${lolosHtml(sel)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return {
+    mode,
+    targetIds: target ? [target] : [],
+    hariIds: hariIds.length ? hariIds : undefined,
+    kertas: $("#cetak-kertas").value,
+    orientasi: $("#cetak-orientasi").value,
+    hitamPutih: $("#cetak-hitam-putih").checked,
+    judul: $("#cetak-kop").value.trim() || t("cetak.judul"),
+    meta: `${t("cetak.revisiHash", { revisi: dok.revisi, hash: hashDokumenCache(dok).slice(0, 12) })} · ${new Date().toLocaleDateString(keadaan.bahasa === "en" ? "en-GB" : "id-ID")}`,
+    parsial: dok.parsial,
+    label: labelEkspor,
+    teks: { parsial: t("cetak.parsial"), halaman: t("cetak.halamanKata"), jam: t("jadwal.jam") },
+  };
 }
+function segarkanOpsiCetak() {
+  const data = dataAktif();
+  const mode = $("#cetak-mode").value;
+  const target = $("#cetak-target");
+  const nilaiLama = target.value;
+  const daftar = mode === "guru" ? data.guru
+    : mode === "kelompok" ? [...data.rombel, ...data.kelompok] : [];
+  target.innerHTML = `<option value="">${lolosHtml(t("cetak.targetSemua"))}</option>` +
+    daftar.map((d) => `<option value="${lolosHtml(d.id)}">${lolosHtml(namaTampil(d.nama))}</option>`).join("");
+  target.disabled = mode === "semua";
+  if (daftar.some((d) => d.id === nilaiLama)) target.value = nilaiLama;
+  const wadahHari = $("#cetak-hari");
+  const tercentang = new Set([...wadahHari.querySelectorAll("input:checked")].map((i) => i.value));
+  wadahHari.innerHTML = hariTerurut(data).map((h) =>
+    `<label><input type="checkbox" value="${lolosHtml(h.id)}"${!tercentang.size || tercentang.has(h.id) ? " checked" : ""}> ${lolosHtml(namaTampil(h.nama))}</label>`).join("");
+  if (!$("#cetak-kop").value) $("#cetak-kop").placeholder = t("cetak.judul");
+}
+function htmlHalamanCetak() {
+  const opsi = opsiCetak();
+  const halaman = halamanCetak(dataAktif(), penempatanAktif(), opsi);
+  return halaman.map((hal, i) => `
+  <div class="cetak-halaman${opsi.hitamPutih ? "" : " berwarna"}">
+    <h1>${lolosHtml(opsi.judul)}</h1>
+    ${hal.judul && hal.judul !== opsi.judul ? `<h2>${lolosHtml(namaTampil(hal.judul))}</h2>` : ""}
+    <p class="cetak-meta">${lolosHtml(opsi.meta)}</p>
+    ${opsi.parsial ? `<p class="cetak-parsial">${lolosHtml(t("cetak.parsial"))}</p>` : ""}
+    <table><thead><tr><th>${lolosHtml(t("jadwal.jam"))}</th>${hal.hari.map((h) =>
+      `<th>${lolosHtml(namaTampil(h.nama))}${h.tanggal ? ` · ${lolosHtml(h.tanggal)}` : ""}</th>`).join("")}</tr></thead>
+    <tbody>${hal.baris.map((b) => `<tr class="${b.jenis === "istirahat" ? "istirahat" : ""}">
+      <td><strong>${b.jenis === "istirahat" ? "—" : b.urutan}</strong> ${lolosHtml(b.mulai)}–${lolosHtml(b.selesai)}</td>
+      ${b.sel.map((sel) => `<td>${lolosHtml(sel)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    <div class="cetak-kaki"><span>725Bells</span><span>${lolosHtml(t("cetak.halaman", { kini: i + 1, total: halaman.length }))}</span></div>
+  </div>`).join("");
+}
+function renderAreaCetak() {
+  $("#area-cetak").innerHTML = htmlHalamanCetak();
+}
+$("#cetak-mode").addEventListener("change", segarkanOpsiCetak);
+$("#tombol-pratinjau-cetak").addEventListener("click", () => {
+  const el = $("#pratinjau-cetak");
+  el.innerHTML = htmlHalamanCetak();
+  el.classList.remove("tersembunyi");
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 $("#tombol-cetak").addEventListener("click", () => {
+  const opsi = opsiCetak();
+  let gaya = document.querySelector("#gaya-halaman-cetak");
+  if (!gaya) {
+    gaya = document.createElement("style");
+    gaya.id = "gaya-halaman-cetak";
+    document.head.append(gaya);
+  }
+  gaya.textContent = `@media print { @page { size:${opsi.kertas} ${opsi.orientasi}; margin:12mm; } }`;
   renderAreaCetak();
   window.print();
 });
+function unduhByte(nama, byte, jenisMime) {
+  const url = URL.createObjectURL(new Blob([byte], { type: jenisMime }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nama; a.click();
+  URL.revokeObjectURL(url);
+}
+const bytePdf = () => pdfJadwal(dataAktif(), penempatanAktif(), opsiCetak());
+const byteXlsx = () => xlsxJadwal(dataAktif(), penempatanAktif(), {
+  label: labelEkspor,
+  namaLembar: {
+    matriks: t("data.lembarMatriks"),
+    perGuru: t("data.lembarPerGuru"),
+    penempatan: t("data.lembarPenempatan"),
+  },
+});
+$("#tombol-unduh-pdf").addEventListener("click", () => {
+  unduhByte(namaBerkas("725bells-jadwal.pdf", "725bells-timetable.pdf"), bytePdf(), "application/pdf");
+});
+$("#ekspor-xlsx").addEventListener("click", () => {
+  unduhByte(namaBerkas("725bells-jadwal.xlsx", "725bells-timetable.xlsx"), byteXlsx(),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+});
+$("#tombol-salin-ringkasan").addEventListener("click", async () => {
+  const opsi = opsiCetak();
+  const teks = ringkasanTeks(dataAktif(), penempatanAktif(), {
+    ...opsi,
+    teks: { parsial: t("cetak.parsial"), totalSesi: t("ringkasan.totalSesi") },
+  });
+  try {
+    await navigator.clipboard.writeText(teks);
+    toast("info", "data.ringkasanDisalin");
+  } catch (e) {
+    toast("bahaya", "data.salinGagal", { galat: galatTampil(e) });
+  }
+});
 $("#tombol-bagikan").addEventListener("click", async () => {
-  const isi = dokumenKeTeks(dokumen());
-  const berkas = new File([isi], namaBerkas("725bells-dokumen.json", "725bells-document.json"), { type: "application/json" });
+  const format = $("#bagikan-format").value;
+  const berkas = format === "xlsx"
+    ? new File([byteXlsx()], namaBerkas("725bells-jadwal.xlsx", "725bells-timetable.xlsx"),
+      { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+    : format === "pdf"
+      ? new File([bytePdf()], namaBerkas("725bells-jadwal.pdf", "725bells-timetable.pdf"), { type: "application/pdf" })
+      : format === "csv-penempatan"
+        ? new File([csvPenempatan(proyeksiTampilan(dataAktif(), penempatanAktif()), { label: labelEkspor })],
+          namaBerkas("725bells-penempatan.csv", "725bells-placements.csv"), { type: "text/csv" })
+        : new File([dokumenKeTeks(dokumen())],
+          namaBerkas("725bells-dokumen.json", "725bells-document.json"), { type: "application/json" });
   try {
     if (navigator.canShare?.({ files: [berkas] })) {
       await navigator.share({ files: [berkas], title: "725Bells" });
     } else if (navigator.share) {
-      await navigator.share({ title: "725Bells", text: isi });
+      const opsi = opsiCetak();
+      await navigator.share({
+        title: "725Bells",
+        text: ringkasanTeks(dataAktif(), penempatanAktif(), {
+          ...opsi, teks: { parsial: t("cetak.parsial"), totalSesi: t("ringkasan.totalSesi") },
+        }),
+      });
     } else {
-      unduhTeks(namaBerkas("725bells-dokumen.json", "725bells-document.json"), isi, "application/json");
+      unduhByte(berkas.name, berkas, berkas.type);
       toast("info", "data.bagikanTidakAda");
     }
   } catch (e) {
@@ -2786,7 +2889,7 @@ async function muatAwal() {
         kunci: "sumber.ringkasanDummy",
         parameter: { sumber: t("sumber.dummy"), alokasi: hasil.ringkasan.alokasi, unit: hasil.ringkasan.unit },
       };
-      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat();
+      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat(); segarkanOpsiCetak();
       segarkanStatusValidator();
       await segarkanDaftarDraf();
       await jalankanSolver({ terapkanLangsung: true });
@@ -2797,7 +2900,7 @@ async function muatAwal() {
       );
       keadaan.dataDummy = true;
       keadaan.sumber = { kunci: "sumber.modePeramban", parameter: {} };
-      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat();
+      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat(); segarkanOpsiCetak();
       segarkanStatusValidator();
       await segarkanDaftarDraf();
       await cekAutosave();

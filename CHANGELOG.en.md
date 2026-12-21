@@ -2,6 +2,27 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Phase 4: multi-path print/share/export
+
+- Pure print-page model in logic.mjs: all, per participant group,
+  or per teacher, with day selection and single-target picking.
+  HTML preview, print dialog, and downloadable PDF draw exactly
+  the same pages.
+- Print: free title header, revision/hash meta, partial warning,
+  page-number footer, ink-saving black-and-white (default) or
+  colour, A4/F4 paper, landscape/portrait.
+- Downloadable PDF without a library (built-in Helvetica, ruled
+  table) as a backup path to the print dialog.
+- Share: platform share sheet for JSON/XLSX/PDF/CSV files, copy
+  text summary, download fallback when no share sheet exists. No
+  server, no data leaves silently.
+- Styled three-sheet XLSX export (Matrix, By Teacher, Placements):
+  bold header, borders, wrap, freeze pane, column widths,
+  landscape fit-to-page print setup, page-number footer. Verified
+  by opening and converting it in LibreOffice.
+- Matrix/placement CSV and document JSON still come from the same
+  projection; document hash round-trip is unchanged.
+
 ## Unreleased — Phase 3: solver and render performance
 
 - Solver: indexed hot path with incremental counters, aggregate

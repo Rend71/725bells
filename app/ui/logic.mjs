@@ -1654,16 +1654,23 @@ export function rencanaImporMassal(data, jenis, barisHasil) {
 export function matriksJadwal(data, penempatan, opsi = {}) {
   const label = opsi.label || ((x) => x);
   const proyeksi = proyeksiTampilan(data, penempatan);
+  const hariDipilih = opsi.hariIds?.length
+    ? proyeksi.hari.filter((h) => opsi.hariIds.includes(h.id))
+    : proyeksi.hari;
+  const cocok = (k) =>
+    (!opsi.pesertaId || k.peserta.includes(opsi.pesertaId) ||
+      pesertaBentrok(data, k.peserta, [opsi.pesertaId])) &&
+    (!opsi.guruId || k.guru_ids.includes(opsi.guruId));
   const urutanMaks = Math.max(0, ...(data.slot || []).map((s) => s.urutan));
   const baris = [];
   for (let urutan = 1; urutan <= urutanMaks; urutan++) {
     let acuan = null;
-    const sel = proyeksi.hari.map((hari) => {
+    const sel = hariDipilih.map((hari) => {
       const slot = hari.slot.find((s) => s.urutan === urutan);
       if (slot && !acuan) acuan = slot;
       if (!slot || slot.jenis !== "belajar") return "";
       return hari.kartu
-        .filter((k) => k.urutanMulai === urutan)
+        .filter((k) => k.urutanMulai === urutan && cocok(k))
         .map((k) => {
           const bagian = [k.pesertaNama.map(label).join(" + "), k.guruNama.map(label).join(", ")];
           if (k.ruangNama) bagian.push(label(k.ruangNama));
@@ -1680,7 +1687,7 @@ export function matriksJadwal(data, penempatan, opsi = {}) {
       sel,
     });
   }
-  return { hari: proyeksi.hari.map((h) => ({ id: h.id, nama: label(h.nama), tanggal: h.tanggal })), baris };
+  return { hari: hariDipilih.map((h) => ({ id: h.id, nama: label(h.nama), tanggal: h.tanggal })), baris };
 }
 
 const selCsv = (nilai) => {
@@ -1800,4 +1807,246 @@ export function xlsxMatriks(data, penempatan, namaLembar = "Jadwal", opsi = {}) 
     { nama: "xl/worksheets/sheet1.xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${barisXml}</sheetData></worksheet>`) },
   ];
   return zipSimpan(berkas);
+}
+
+// --- Fase 4: print / share / ekspor multi-jalur ----------------------------
+//
+// Semua jalur membaca proyeksi yang sama. Halaman cetak adalah model
+// murni (tanpa DOM): pratinjau HTML, dialog cetak, dan PDF unduhan
+// menggambar halaman yang sama persis, jadi isinya tidak menyimpang.
+// EN: Phase 4 print/share/export: every path reads the same projection. Print pages are a pure model (no DOM): HTML preview, print dialog, and downloadable PDF draw exactly the same pages, so content cannot diverge.
+
+/// Halaman cetak: mode "semua" satu matriks utuh, "kelompok" satu
+/// halaman per peserta terpilih (atau semua peserta), "guru" satu
+/// halaman per guru terpilih (atau semua guru). hariIds membatasi kolom.
+/// EN: Print pages: "semua" one full matrix, "kelompok" one page per selected participant (or all), "guru" one page per selected teacher (or all). hariIds limits columns.
+export function halamanCetak(data, penempatan, opsi = {}) {
+  const label = opsi.label || ((x) => x);
+  const mode = opsi.mode || "semua";
+  const dasar = { label, hariIds: opsi.hariIds };
+  if (mode === "kelompok") {
+    const daftar = [...(data.rombel || []), ...(data.kelompok || [])]
+      .filter((p) => !opsi.targetIds?.length || opsi.targetIds.includes(p.id));
+    return daftar.map((p) => ({
+      judul: label(p.nama),
+      ...matriksJadwal(data, penempatan, { ...dasar, pesertaId: p.id }),
+    }));
+  }
+  if (mode === "guru") {
+    const daftar = (data.guru || [])
+      .filter((g) => !opsi.targetIds?.length || opsi.targetIds.includes(g.id));
+    return daftar.map((g) => ({
+      judul: label(g.nama),
+      ...matriksJadwal(data, penempatan, { ...dasar, guruId: g.id }),
+    }));
+  }
+  return [{ judul: opsi.judul || "", ...matriksJadwal(data, penempatan, dasar) }];
+}
+
+/// Ringkasan teks untuk disalin/dibagikan: judul, revisi/hash, status,
+/// hitungan sesi per hari. Tanpa tautan server; teks berdiri sendiri.
+/// EN: Text summary to copy/share: title, revision/hash, status, session counts per day. No server link; the text stands alone.
+export function ringkasanTeks(data, penempatan, opsi = {}) {
+  const label = opsi.label || ((x) => x);
+  const teks = opsi.teks || {};
+  const proyeksi = proyeksiTampilan(data, penempatan);
+  const baris = [opsi.judul || "725Bells"];
+  if (opsi.meta) baris.push(opsi.meta);
+  if (opsi.parsial) baris.push(teks.parsial || "Partial placement (diagnosis).");
+  baris.push(`${teks.totalSesi || "Sessions"}: ${penempatan.length}`);
+  for (const hari of proyeksi.hari) {
+    if (opsi.hariIds?.length && !opsi.hariIds.includes(hari.id)) continue;
+    const daftar = hari.kartu
+      .map((k) => `${k.mulai} ${label(k.mapelNama)} (${k.pesertaNama.map(label).join(" + ")})`)
+      .join("; ");
+    baris.push(`${label(hari.nama)}: ${hari.kartu.length}${daftar ? ` — ${daftar}` : ""}`);
+  }
+  return baris.join("\n") + "\n";
+}
+
+// XLSX bergaya multi-lembar tanpa library: styles.xml (header tebal,
+// border, wrap), freeze pane, lebar kolom, print setup landscape
+// fit-to-page, dan footer nomor halaman di tiap lembar.
+// EN: Styled multi-sheet XLSX without a library: styles.xml (bold header, borders, wrap), freeze pane, column widths, landscape fit-to-page print setup, and a page-number footer on every sheet.
+function lembarXml(barisTeks, lebarKolom) {
+  const cols = lebarKolom.map((w, i) =>
+    `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+  const rows = barisTeks.map((sel, r) =>
+    `<row r="${r + 1}"${r === 0 ? ' ht="30" customHeight="1"' : ""}>` + sel.map((nilai, c) =>
+      nilai === "" || nilai == null ? "" :
+      `<c r="${kolomHuruf(c)}${r + 1}" t="inlineStr" s="${r === 0 ? 1 : 2}"><is><t xml:space="preserve">${lolosXml(nilai)}</t></is></c>`,
+    ).join("") + "</row>").join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>` +
+    `<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>` +
+    `<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>` +
+    `<headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter>` +
+    `<cols>${cols}</cols>` +
+    `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+    `<sheetData>${rows}</sheetData></worksheet>`;
+}
+
+const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+  `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+  `<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font>` +
+  `<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>` +
+  `<fills count="3"><fill><patternFill patternType="none"/></fill>` +
+  `<fill><patternFill patternType="gray125"/></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF334155"/></patternFill></fill></fills>` +
+  `<borders count="2"><border/>` +
+  `<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom></border></borders>` +
+  `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+  `<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+  `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>`;
+
+/// XLSX jadwal lengkap: lembar matriks, matriks per guru, dan
+/// penempatan mentah — tiga jalur dari proyeksi yang sama.
+/// EN: Full timetable XLSX: matrix sheet, per-teacher matrix, and raw placements — three paths from the same projection.
+export function xlsxJadwal(data, penempatan, opsi = {}) {
+  const label = opsi.label || ((x) => x);
+  const nama = opsi.namaLembar || {};
+  const matriks = matriksJadwal(data, penempatan, opsi);
+  const lembarMatriks = [
+    ["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)],
+    ...matriks.baris.map((b) => [String(b.urutan), b.mulai, b.selesai, b.jenis, ...b.sel]),
+  ];
+  const halamanGuru = halamanCetak(data, penempatan, { ...opsi, mode: "guru" });
+  const lembarGuru = [["guru", "urutan", "mulai", "selesai", ...matriks.hari.map((h) => h.nama)]];
+  for (const h of halamanGuru) {
+    for (const b of h.baris) {
+      if (b.sel.some((s) => s !== "")) {
+        lembarGuru.push([h.judul, String(b.urutan), b.mulai, b.selesai, ...b.sel]);
+      }
+    }
+  }
+  const proyeksi = proyeksiTampilan(data, penempatan);
+  const lembarPenempatan = uraiCsv(csvPenempatan(proyeksi, { label }));
+  const lembar = [
+    { nama: nama.matriks || "Matriks", baris: lembarMatriks, lebar: [8, 9, 9, 11, ...matriks.hari.map(() => 34)] },
+    { nama: nama.perGuru || "Per Guru", baris: lembarGuru, lebar: [22, 8, 9, 9, ...matriks.hari.map(() => 34)] },
+    { nama: nama.penempatan || "Penempatan", baris: lembarPenempatan, lebar: [12, 12, 9, 9, 9, 22, 26, 22, 14, 16, 9] },
+  ];
+  const enkoder = new TextEncoder();
+  const namaAman = (n) => String(n).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet";
+  const berkas = [
+    { nama: "[Content_Types].xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${lembar.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`) },
+    { nama: "_rels/.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`) },
+    { nama: "xl/workbook.xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${lembar.map((l, i) => `<sheet name="${lolosXml(namaAman(l.nama))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`) },
+    { nama: "xl/_rels/workbook.xml.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${lembar.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`) },
+    { nama: "xl/styles.xml", isi: enkoder.encode(STYLES_XML) },
+    ...lembar.map((l, i) => ({ nama: `xl/worksheets/sheet${i + 1}.xml`, isi: enkoder.encode(lembarXml(l.baris, l.lebar)) })),
+  ];
+  return zipSimpan(berkas);
+}
+
+// PDF minimal tanpa library: Helvetica bawaan, tabel bergaris,
+// kop judul, meta revisi/hash, footer nomor halaman. Hitam-putih
+// hemat tinta adalah bawaan; warna hanya header tabel.
+// EN: Minimal PDF without a library: built-in Helvetica, ruled table, title header, revision/hash meta, page-number footer. Ink-saving black-and-white is the default; colour only tints the table header.
+export const UKURAN_KERTAS = {
+  A4: [595.28, 841.89],
+  F4: [609.45, 935.43],
+};
+
+const lolosPdf = (teks) => String(teks ?? "")
+  .replace(/[^\x20-\x7E\xA0-\xFF]/g, "?")
+  .replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+
+function bungkusTeks(teks, maksKarakter) {
+  const kata = String(teks ?? "").split(/\s+/).filter(Boolean);
+  const baris = [];
+  let kini = "";
+  for (const k of kata) {
+    if (kini && (kini + " " + k).length > maksKarakter) { baris.push(kini); kini = k; }
+    else kini = kini ? kini + " " + k : k;
+    while (kini.length > maksKarakter) { baris.push(kini.slice(0, maksKarakter)); kini = kini.slice(maksKarakter); }
+  }
+  if (kini) baris.push(kini);
+  return baris.length ? baris : [""];
+}
+
+/// PDF jadwal dari halaman cetak yang sama dengan pratinjau.
+/// opsi: kertas "A4"|"F4", orientasi "landscape"|"portrait",
+/// hitamPutih (bawaan true), judul, meta, parsial, teks{halaman,parsial,jam}.
+/// EN: Timetable PDF from the same print pages as the preview. Options: paper, orientation, black-and-white (default), title, meta, partial flag, and footer/header labels.
+export function pdfJadwal(data, penempatan, opsi = {}) {
+  const halaman = halamanCetak(data, penempatan, opsi);
+  const [lebarKertas, tinggiKertas] = UKURAN_KERTAS[opsi.kertas] || UKURAN_KERTAS.A4;
+  const landscape = opsi.orientasi !== "portrait";
+  const W = landscape ? tinggiKertas : lebarKertas;
+  const H = landscape ? lebarKertas : tinggiKertas;
+  const margin = 36;
+  const hitamPutih = opsi.hitamPutih !== false;
+  const teks = opsi.teks || {};
+  const aliran = halaman.map((hal, indeksHalaman) => {
+    const perintah = [];
+    const tulis = (x, y, ukuran, isi, tebal = false) =>
+      perintah.push(`BT /${tebal ? "F2" : "F1"} ${ukuran} Tf ${x.toFixed(1)} ${(H - y).toFixed(1)} Td (${lolosPdf(isi)}) Tj ET`);
+    const kotak = (x, y, w, h, isiWarna) => {
+      if (isiWarna) perintah.push(`${isiWarna} ${x.toFixed(1)} ${(H - y - h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f 0 g`);
+      perintah.push(`0.6 w 0 G ${x.toFixed(1)} ${(H - y - h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+    };
+    let y = margin;
+    tulis(margin, y + 14, 15, opsi.judul || "725Bells", true);
+    y += 22;
+    if (hal.judul && hal.judul !== opsi.judul) { tulis(margin, y + 11, 11, hal.judul, true); y += 16; }
+    if (opsi.meta) { tulis(margin, y + 9, 8.5, opsi.meta); y += 13; }
+    if (opsi.parsial) {
+      kotak(margin, y, W - margin * 2, 18, hitamPutih ? null : "0.98 0.85 0.85 rg");
+      tulis(margin + 6, y + 12.5, 9, teks.parsial || "Partial placement (diagnosis), not a finished timetable.", true);
+      y += 24;
+    }
+    const kolomJam = 74;
+    const kolomHari = hal.hari.length ? (W - margin * 2 - kolomJam) / hal.hari.length : 0;
+    const maksKarakter = Math.max(8, Math.floor(kolomHari / 4.4));
+    const gambarBaris = (sel, tinggi, tebal, warna) => {
+      let x = margin;
+      sel.forEach((isi, i) => {
+        const w = i === 0 ? kolomJam : kolomHari;
+        kotak(x, y, w, tinggi, warna);
+        bungkusTeks(isi, i === 0 ? 16 : maksKarakter).slice(0, Math.max(1, Math.floor(tinggi / 10)))
+          .forEach((b, j) => tulis(x + 4, y + 11 + j * 10, 8, b, tebal));
+        x += w;
+      });
+      y += tinggi;
+    };
+    gambarBaris([teks.jam || "Time", ...hal.hari.map((h) => h.nama + (h.tanggal ? ` ${h.tanggal}` : ""))],
+      20, true, hitamPutih ? "0.92 g" : "0.85 0.90 0.96 rg");
+    for (const b of hal.baris) {
+      const isiSel = [`${b.jenis === "istirahat" ? "-" : b.urutan} ${b.mulai}-${b.selesai}`, ...b.sel];
+      const jumlahBaris = Math.max(1, ...isiSel.slice(1).map((s) => bungkusTeks(s, maksKarakter).length));
+      const tinggi = Math.min(64, Math.max(16, jumlahBaris * 10 + 6));
+      if (y + tinggi > H - margin - 14) break;
+      gambarBaris(isiSel, tinggi, false, b.jenis === "istirahat" ? "0.96 g" : null);
+    }
+    const footer = `${teks.halaman || "Page"} ${indeksHalaman + 1} / ${halaman.length}`;
+    tulis(W - margin - footer.length * 4.6, H - margin + 12, 8.5, footer);
+    tulis(margin, H - margin + 12, 8.5, "725Bells");
+    return perintah.join("\n");
+  });
+  const objek = [];
+  const tambah = (isi) => { objek.push(isi); return objek.length; };
+  const idKatalog = tambah("");
+  const idHalamanInduk = tambah("");
+  const idFont = tambah("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const idFontTebal = tambah("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const idHalaman = aliran.map((isi) => {
+    const idIsi = tambah(`<< /Length ${isi.length} >>\nstream\n${isi}\nendstream`);
+    return tambah(`<< /Type /Page /Parent ${idHalamanInduk} 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 ${idFont} 0 R /F2 ${idFontTebal} 0 R >> >> /Contents ${idIsi} 0 R >>`);
+  });
+  objek[idKatalog - 1] = `<< /Type /Catalog /Pages ${idHalamanInduk} 0 R >>`;
+  objek[idHalamanInduk - 1] = `<< /Type /Pages /Kids [${idHalaman.map((id) => `${id} 0 R`).join(" ")}] /Count ${idHalaman.length} >>`;
+  let pdf = "%PDF-1.4\n";
+  const offset = [];
+  objek.forEach((isi, i) => {
+    offset.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${isi}\nendobj\n`;
+  });
+  const awalXref = pdf.length;
+  pdf += `xref\n0 ${objek.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offset) pdf += `${String(o).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objek.length + 1} /Root ${idKatalog} 0 R >>\nstartxref\n${awalXref}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
 }

@@ -2,6 +2,27 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — Fase 4: print/share/ekspor multi-jalur
+
+- Model halaman cetak murni di logic.mjs: semua, per kelompok
+  peserta, atau per guru, dengan pilihan hari dan target tunggal.
+  Pratinjau HTML, dialog cetak, dan PDF unduhan menggambar halaman
+  yang sama persis.
+- Print: kop judul bebas, meta revisi/hash, peringatan parsial,
+  footer nomor halaman, hitam-putih hemat tinta (bawaan) atau
+  berwarna, kertas A4/F4, landscape/portrait.
+- PDF unduhan tanpa library (Helvetica bawaan, tabel bergaris)
+  sebagai jalur cadangan dialog cetak.
+- Share: lembar bagikan platform untuk file JSON/XLSX/PDF/CSV,
+  salin ringkasan teks, cadangan unduh file bila lembar bagikan
+  tidak tersedia. Tanpa server, tidak ada data keluar diam-diam.
+- Ekspor XLSX bergaya tiga lembar (Matriks, Per Guru, Penempatan):
+  header tebal, border, wrap, freeze pane, lebar kolom, print
+  setup landscape fit-to-page, footer nomor halaman. Terverifikasi
+  LibreOffice membuka dan mengonversinya.
+- CSV matriks/penempatan dan JSON dokumen tetap dari proyeksi yang
+  sama; round-trip hash dokumen tidak berubah.
+
 ## Belum dirilis — Fase 3: performa solver dan render
 
 - Solver: jalur panas berbasis indeks dan penghitung bertahap,

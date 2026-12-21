@@ -455,6 +455,19 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
 .diff-tabel td.aksi-ubah { color:var(--warning); font-weight:800; }
 .diff-tabel td.aksi-galat { color:var(--danger); font-weight:800; }
 #area-cetak { display:none; }
+.pratinjau-cetak { margin-top:14px; display:flex; flex-direction:column; gap:18px; }
+.pratinjau-cetak.tersembunyi { display:none; }
+.cetak-halaman { background:#fff; color:#000; border:1px solid var(--border); border-radius:6px; padding:18px; overflow:auto; }
+.cetak-halaman h1 { font-size:1.25rem; margin:0 0 2px; }
+.cetak-halaman h2 { font-size:1rem; margin:0 0 4px; }
+.cetak-halaman .cetak-meta { font-size:.8rem; margin:0 0 10px; }
+.cetak-halaman .cetak-parsial { font-weight:700; border:1.5px solid #000; padding:6px 8px; margin-bottom:10px; }
+.cetak-halaman table { border-collapse:collapse; width:100%; font-size:.78rem; }
+.cetak-halaman th,.cetak-halaman td { border:.75px solid #000; padding:4px 5px; vertical-align:top; text-align:left; }
+.cetak-halaman th { background:#e8e8e8; }
+.cetak-halaman.berwarna th { background:#dbe7f5; }
+.cetak-halaman tr.istirahat td { background:#f2f2f2; font-style:italic; }
+.cetak-halaman .cetak-kaki { display:flex; justify-content:space-between; font-size:.78rem; margin-top:10px; }
 @media (max-width:760px) {
   .form-kisi { grid-template-columns:1fr; }
   .segmen button { flex:1 1 30%; }
@@ -471,6 +484,10 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
   body { background:#fff; color:#000; }
   .kerangka,.toast-wadah,.tooltip,#dialog-pindah { display:none !important; }
   #area-cetak { display:block; font-family:var(--font); color:#000; }
+  #area-cetak .cetak-halaman { border:none; border-radius:0; padding:0; overflow:visible; page-break-after:always; }
+  #area-cetak .cetak-halaman:last-child { page-break-after:auto; }
+  #area-cetak .cetak-halaman h2 { font-size:13pt; margin:0 0 4pt; }
+  #area-cetak .cetak-kaki { display:flex; justify-content:space-between; font-size:8.5pt; margin-top:8pt; }
   #area-cetak h1 { font-size:18pt; margin:0 0 4pt; }
   #area-cetak .cetak-meta { font-size:9pt; margin:0 0 10pt; }
   #area-cetak .cetak-parsial { font-weight:700; border:1.5pt solid #000; padding:6pt 8pt; margin-bottom:10pt; }

@@ -410,3 +410,68 @@ test("performa Fase 3: serialisasi/SHA/kunci/proyeksi setara jalur lama", () => 
   unit.length = 0;
   assert.equal(unitDiharapkan(data).length, jumlahUnit);
 });
+
+// --- Fase 4 ------------------------------------------------------------------
+// EN: Phase 4.
+import {
+  halamanCetak,
+  pdfJadwal,
+  ringkasanTeks,
+  xlsxJadwal,
+} from "../ui/logic.mjs";
+
+test("Fase 4 halaman cetak: semua/kelompok/guru, pilihan hari, target tunggal", () => {
+  const semua = halamanCetak(data, hasil.penempatan);
+  assert.equal(semua.length, 1);
+  assert.equal(semua[0].hari.length, data.hari.length);
+  const guru = halamanCetak(data, hasil.penempatan, { mode: "guru" });
+  assert.equal(guru.length, data.guru.length);
+  const satuGuru = halamanCetak(data, hasil.penempatan, {
+    mode: "guru", targetIds: [data.guru[0].id], hariIds: [data.hari[0].id],
+  });
+  assert.equal(satuGuru.length, 1);
+  assert.equal(satuGuru[0].hari.length, 1);
+  assert.equal(satuGuru[0].judul, data.guru[0].nama);
+  const kelompok = halamanCetak(data, hasil.penempatan, { mode: "kelompok" });
+  assert.equal(kelompok.length, data.rombel.length + data.kelompok.length);
+  // Sel halaman guru hanya memuat sesi guru itu.
+  // EN: Teacher-page cells only contain that teacher's sessions.
+  const namaGuruLain = data.guru[1].nama;
+  assert.ok(!satuGuru[0].baris.some((b) => b.sel.join(" ").includes(namaGuruLain)));
+});
+
+test("Fase 4 ringkasan teks dan XLSX multi-lembar bergaya", () => {
+  const ringkasan = ringkasanTeks(data, hasil.penempatan, {
+    judul: "Jadwal pelajaran", meta: "Revisi 1 · hash abc",
+    teks: { totalSesi: "Total sesi" },
+  });
+  assert.ok(ringkasan.startsWith("Jadwal pelajaran\nRevisi 1"));
+  assert.ok(ringkasan.includes(`Total sesi: ${hasil.penempatan.length}`));
+  const xlsx = xlsxJadwal(data, hasil.penempatan);
+  assert.equal(String.fromCharCode(xlsx[0], xlsx[1]), "PK");
+  const teksZip = new TextDecoder("utf-8", { fatal: false }).decode(xlsx);
+  for (const wajib of ["xl/styles.xml", "sheet1.xml", "sheet2.xml", "sheet3.xml",
+    "fitToPage", "frozen", "&amp;C&amp;P / &amp;N", "Matriks", "Per Guru", "Penempatan"]) {
+    assert.ok(teksZip.includes(wajib), wajib);
+  }
+});
+
+test("Fase 4 PDF: kop, footer halaman, A4/F4, hitam-putih dan warna", () => {
+  const pdf = pdfJadwal(data, hasil.penempatan, {
+    judul: "Jadwal pelajaran", meta: "Revisi 1 · hash abc",
+    teks: { halaman: "Halaman", jam: "Jam" },
+  });
+  const teksPdf = new TextDecoder("latin1").decode(pdf);
+  assert.ok(teksPdf.startsWith("%PDF-1.4"));
+  assert.ok(teksPdf.includes("(Jadwal pelajaran)"));
+  assert.ok(teksPdf.includes("(Halaman 1 / 1)"));
+  assert.ok(teksPdf.includes("/MediaBox [0 0 841.89 595.28]"));
+  const pdfGuru = pdfJadwal(data, hasil.penempatan, {
+    mode: "guru", kertas: "F4", orientasi: "portrait", hitamPutih: false,
+    judul: "Jadwal per guru", teks: { halaman: "Page", jam: "Time" },
+  });
+  const teksGuru = new TextDecoder("latin1").decode(pdfGuru);
+  assert.ok(teksGuru.includes(`/Count ${data.guru.length}`));
+  assert.ok(teksGuru.includes("/MediaBox [0 0 609.45 935.43]"));
+  assert.ok(teksGuru.includes(`(Page ${data.guru.length} / ${data.guru.length})`));
+});

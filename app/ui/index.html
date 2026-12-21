@@ -236,6 +236,50 @@
           <button id="tombol-cetak" class="tombol" type="button" data-i18n="cetak.tombol">Cetak / PDF</button>
           <button id="tombol-bagikan" class="tombol" type="button" data-i18n="data.bagikan">Bagikan dokumen</button>
         </div>
+        <div class="baris-form" id="opsi-cetak">
+          <label><span data-i18n="cetak.mode">Cetak per</span>
+            <select id="cetak-mode">
+              <option value="semua" data-i18n="cetak.modeSemua">Semua (satu matriks)</option>
+              <option value="kelompok" data-i18n="cetak.modeKelompok">Kelompok peserta</option>
+              <option value="guru" data-i18n="cetak.modeGuru">Guru</option>
+            </select>
+          </label>
+          <label><span data-i18n="cetak.target">Pilihan</span>
+            <select id="cetak-target"></select>
+          </label>
+          <label><span data-i18n="cetak.kertas">Kertas</span>
+            <select id="cetak-kertas"><option value="A4">A4</option><option value="F4">F4</option></select>
+          </label>
+          <label><span data-i18n="cetak.orientasi">Orientasi</span>
+            <select id="cetak-orientasi">
+              <option value="landscape" data-i18n="cetak.landscape">Landscape</option>
+              <option value="portrait" data-i18n="cetak.portrait">Portrait</option>
+            </select>
+          </label>
+          <label><span data-i18n="cetak.kop">Kop judul</span>
+            <input id="cetak-kop" type="text" maxlength="80">
+          </label>
+          <label class="centang"><input id="cetak-hitam-putih" type="checkbox" checked>
+            <span data-i18n="cetak.hitamPutih">Hitam-putih hemat tinta</span></label>
+        </div>
+        <fieldset class="pilih-banyak">
+          <legend data-i18n="cetak.hari">Hari</legend>
+          <div class="daftar-centang" id="cetak-hari"></div>
+        </fieldset>
+        <div class="baris-form">
+          <button id="tombol-pratinjau-cetak" class="tombol" type="button" data-i18n="cetak.pratinjau">Pratinjau cetak</button>
+          <button id="tombol-unduh-pdf" class="tombol" type="button" data-i18n="cetak.unduhPdf">Unduh PDF</button>
+          <button id="tombol-salin-ringkasan" class="tombol" type="button" data-i18n="data.salinRingkasan">Salin ringkasan teks</button>
+          <label><span data-i18n="data.bagikanFormat">File yang dibagikan</span>
+            <select id="bagikan-format">
+              <option value="dokumen">JSON</option>
+              <option value="xlsx">Excel (.xlsx)</option>
+              <option value="pdf">PDF</option>
+              <option value="csv-penempatan">CSV</option>
+            </select>
+          </label>
+        </div>
+        <div id="pratinjau-cetak" class="pratinjau-cetak tersembunyi"></div>
         <p class="catatan" data-i18n="cetak.catatan">Cetak memakai proyeksi yang sama dengan grid.</p>
         <p class="catatan" data-i18n="data.eksporCatatan">Ekspor adalah tindakan sadar pengguna. Sinkronisasi lembar kerja otomatis tidak ada pada prototipe ini.</p>
       </div>
