@@ -1,0 +1,74 @@
+# Jadwal — Fondasi Penjadwalan Pelajaran
+
+Perangkat lunak penjadwalan pelajaran sumber terbuka, ditulis dalam Rust,
+dibangun secara **clean-room** dari kebutuhan generik penjadwalan sekolah:
+hari dan jam belajar yang dinamis, istirahat, guru, mata pelajaran, rombongan
+belajar (rombel), kelompok peserta (misalnya peminatan atau kelompok agama),
+ruang, alokasi terpisah maupun gabungan paralel lintas rombel, blok jam
+pelajaran, serta aturan keras dan lunak.
+
+Proyek ini **bukan** produk, salinan, atau afiliasi dari merek perangkat lunak
+penjadwalan mana pun. Nama produk lain tidak dipakai sebagai nama proyek ini,
+dan repo ini hanya memuat data dummy generik — bukan data sekolah nyata.
+
+## Status
+
+Fondasi awal (versi 0.1.0): model data, validasi, solver deterministik
+(backtracking dengan heuristik), impor/ekspor JSON dan CSV, contoh dummy,
+serta desain sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe,
+fungsi perencana, dan dokumen — belum menghubungkan akun apa pun).
+
+## Struktur
+
+```
+crates/jadwal-core/   model + validasi + solver + JSON/CSV + sinkronisasi
+crates/jadwal-cli/    biner `jadwal`
+contoh/               data dummy generik (JSON dan CSV)
+docs/                 arsitektur, sinkronisasi, dan rencana APK
+```
+
+Tanpa dependensi eksternal: hanya pustaka standar Rust, sehingga build
+berjalan offline dan audit lisensi tetap sederhana.
+
+## Menjalankan
+
+```sh
+cargo test
+cargo run -p jadwal-cli -- demo
+cargo run -p jadwal-cli -- validasi contoh/dummy.json
+cargo run -p jadwal-cli -- solve contoh/dummy.json
+cargo run -p jadwal-cli -- konversi contoh/dummy.json contoh/dummy.csv
+cargo run -p jadwal-cli -- hash contoh/dummy.json
+```
+
+## Model ringkas
+
+- **Slot** adalah jam pada satu hari; jenisnya `belajar` atau `istirahat`.
+  Blok pelajaran tidak pernah melintasi istirahat.
+- **Alokasi** menyatakan kebutuhan satu mata pelajaran: guru, peserta
+  (rombel dan/atau kelompok), kandidat ruang, total JP, dan ukuran blok
+  (`0` atau `1` = tanpa blok; `2`, `3`, `4`, … = sesi berurutan sepanjang itu;
+  sisa JP menjadi sesi terakhir yang lebih pendek).
+- Mode **gabungan**: semua peserta belajar bersama dalam sesi yang sama
+  (paralel lintas rombel). Mode **terpisah**: tiap peserta mendapat sesinya
+  sendiri dan boleh berada pada waktu berbeda.
+- **Aturan** berkekuatan `keras` (wajib) atau `lunak` (pelanggaran dilaporkan
+  beserta bobotnya): larangan, batas hari, batas jam, preferensi,
+  tidak hari sama, berurutan, mulai bersamaan, distribusi, dan maks JP.
+
+## Sinkronisasi
+
+Data induk dan berkas Excel versi jadi adalah dua hal terpisah. Sinkronisasi
+yang dirancang memakai OAuth akun pemilik dengan scope seminimal mungkin,
+token tidak pernah masuk repo/chat/log, versi dikenali lewat hash SHA-256
+dan ETag/revisi, konflik terdeteksi tiga arah dan tidak pernah ditimpa
+diam-diam, serta selalu ada dry-run/diff dan audit log tanpa rahasia.
+Rincian: [docs/sinkronisasi.md](docs/sinkronisasi.md).
+
+## Lisensi
+
+MIT — dipilih karena sederhana, permisif, dan mudah diaudit; cocok untuk
+fondasi yang ingin dipakai ulang seluas mungkin. Kekurangannya dibanding
+Apache-2.0 adalah tidak adanya pemberian hak paten yang eksplisit; bila
+kebutuhan itu muncul, lisensi ganda MIT/Apache-2.0 dapat dipertimbangkan
+sebelum rilis publik pertama. Lihat [LICENSE](LICENSE).

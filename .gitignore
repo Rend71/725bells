@@ -1,0 +1,36 @@
+# Hasil build Rust
+/target/
+**/target/
+Cargo.lock.orig
+
+# Rahasia dan kredensial — tidak pernah masuk repo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+*token*.json
+*secret*
+service-account*.json
+
+# Data nyata dan hasil ekspor lokal — repo hanya memuat data dummy generik
+/data-nyata/
+/ekspor/
+*.xlsx
+*.xls
+*.ods
+*.db
+*.sqlite
+*.sqlite3
+
+# Perkakas dan sistem operasi
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
