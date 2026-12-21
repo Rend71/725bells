@@ -50,8 +50,8 @@ pub fn konfigurasi_benchmark(ukuran: UkuranKasus) -> KonfigurasiSolver {
     let (batas_node, detik) = match ukuran {
         UkuranKasus::Kecil => (200_000, 10),
         UkuranKasus::Menengah => (1_000_000, 30),
-        UkuranKasus::Besar => (5_000_000, 120),
-        UkuranKasus::SangatTerkendala => (5_000_000, 120),
+        UkuranKasus::Besar => (5_000_000, 60),
+        UkuranKasus::SangatTerkendala => (5_000_000, 30),
         UkuranKasus::Mustahil => (1_000_000, 30),
     };
     KonfigurasiSolver {

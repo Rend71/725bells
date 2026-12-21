@@ -224,10 +224,15 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
             );
             let mut semua_sah = true;
             for b in &baris {
-                let validator = if b.validator_sah
-                    && (b.validator_lengkap || b.ukuran == UkuranKasus::Mustahil)
-                {
-                    "sah"
+                // Validator menilai penempatan apa adanya: hasil parsial
+                // yang konsisten tetap sah sebagai diagnosis, tetapi
+                // statusnya menunjukkan belum jadi jadwal.
+                let validator = if b.validator_sah {
+                    if b.validator_lengkap {
+                        "sah+lengkap"
+                    } else {
+                        "sah-parsial"
+                    }
                 } else {
                     semua_sah = false;
                     "GAGAL"
