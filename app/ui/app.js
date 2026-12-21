@@ -72,6 +72,13 @@ const keadaan = {
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const dokumen = () => keadaan.mesin.dokumen;
+// Hash dokumen di-cache per objek dokumen: pada grid 1.200 kartu
+// hitung ulang penuh terukur ±50 ms, terlalu mahal untuk tiap render.
+const cacheHash = new WeakMap();
+function hashDokumenCache(dok) {
+  if (!cacheHash.has(dok)) cacheHash.set(dok, hashDokumen(dok));
+  return cacheHash.get(dok);
+}
 const dataAktif = () => dokumen().data;
 const penempatanAktif = () => dokumen().penempatan;
 
@@ -106,7 +113,7 @@ function renderSumber() {
   if (keadaan.mesin) {
     teks += ` · ${t("detail.revisiHash", {
       revisi: dokumen().revisi,
-      hash: hashDokumen(dokumen()).slice(0, 8),
+      hash: hashDokumenCache(dokumen()).slice(0, 8),
     })}`;
   }
   $("#sumber-data").textContent = teks;
@@ -278,7 +285,7 @@ function segarkanStatusValidator() {
     .then((hasilTeks) => {
       if (generasi !== keadaan.generasiValidasi) return;
       const hasil = JSON.parse(hasilTeks);
-      if (hasil.hash !== hashDokumen(dokumen())) return;
+      if (hasil.hash !== hashDokumenCache(dokumen())) return;
       dokumen().statusValidator = {
         sah: hasil.sah, lengkap: hasil.lengkap,
         jumlah_masalah: hasil.jumlah_masalah, sumber: "rust",
@@ -1233,8 +1240,8 @@ function renderProgres() {
   }
   // Batang kedalaman pencarian saat ini vs terdalam — bukan persen selesai.
   const total = Math.max(1, p.total_unit || 1);
-  $("#progres-isi").style.width = `${Math.min(100, ((p.kedalaman || 0) / total) * 100)}%`;
-  $("#progres-terdalam").style.width = `${Math.min(100, ((p.terdalam || 0) / total) * 100)}%`;
+  $("#progres-isi").style.transform = `scaleX(${Math.min(1, (p.kedalaman || 0) / total)})`;
+  $("#progres-terdalam").style.transform = `scaleX(${Math.min(1, (p.terdalam || 0) / total)})`;
   $("#progres-teks").textContent = t("susun.progresRinci", {
     node: p.node, backtrack: p.backtrack,
     kedalaman: p.kedalaman, total: p.total_unit, terdalam: p.terdalam,
@@ -1272,8 +1279,8 @@ async function jalankanSolver(opsi = {}) {
   $("#tombol-batal").disabled = false;
   $("#progres-solver").classList.remove("tersembunyi");
   keadaan.progres = { fase: "menyiapkan", kunci: "susun.menyiapkan" };
-  $("#progres-isi").style.width = "0%";
-  $("#progres-terdalam").style.width = "0%";
+  $("#progres-isi").style.transform = "scaleX(0)";
+  $("#progres-terdalam").style.transform = "scaleX(0)";
   renderProgres();
   try {
     const teks = await invoke("selesaikan", {

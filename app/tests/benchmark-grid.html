@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Benchmark grid 725Bells</title>
+<link rel="stylesheet" href="../ui/styles.css">
+</head>
+<body>
+<main class="utama">
+  <h1>Benchmark grid besar sintetis</h1>
+  <p class="catatan">Harness pengukuran DOM: proyeksi + render kartu seperti
+  aplikasi, deteksi bentrok terindeks, pilih, dan pindah+render ulang.
+  Angka mesin ini saja; bukan Poco X6.</p>
+  <pre id="hasil">mengukur…</pre>
+  <div class="grid-bungkus"><div class="grid-jadwal" id="grid"></div></div>
+</main>
+<script type="module">
+import {
+  buatDokumen, buatIndeksBentrok, buatKasusBesarSintetis, buatMesinPerintah,
+  deteksiBentrok, kunciUnit, proyeksiTampilan, terapkanPerintah,
+} from "../ui/logic.mjs";
+
+const { data, penempatan } = buatKasusBesarSintetis(50); // 1.200 kartu
+const grid = document.querySelector("#grid");
+const baris = [];
+const ukur = (nama, fn) => {
+  const mulai = performance.now();
+  const hasil = fn();
+  const ms = performance.now() - mulai;
+  baris.push(`${nama}: ${ms.toFixed(1)} ms`);
+  return hasil;
+};
+
+function render(proyeksi) {
+  const kolomAwal = new Map();
+  let kolom = 2;
+  for (const hari of proyeksi.hari) { kolomAwal.set(hari.id, kolom); kolom += hari.jumlahJalur; }
+  const totalJalur = proyeksi.hari.reduce((n, h) => n + h.jumlahJalur, 0);
+  grid.style.gridTemplateColumns = `64px repeat(${totalJalur}, minmax(104px, 1fr))`;
+  grid.style.gridTemplateRows = `auto repeat(11, minmax(64px, auto))`;
+  const fragmen = document.createDocumentFragment();
+  for (const hari of proyeksi.hari) {
+    for (const slot of hari.slot) {
+      const el = document.createElement("div");
+      el.className = "sel-slot tujuan";
+      el.style.gridColumn = `${kolomAwal.get(hari.id)} / span ${hari.jumlahJalur}`;
+      el.style.gridRow = String(slot.urutan + 1);
+      fragmen.append(el);
+    }
+    for (const kartu of hari.kartu) {
+      const el = document.createElement("article");
+      el.className = "kartu-jadwal tint-1" + (kartu.bentrok ? " bentrok" : "");
+      el.style.gridColumn = String(kolomAwal.get(hari.id) + kartu.jalur);
+      el.style.gridRow = `${kartu.urutanMulai + 1} / span ${kartu.panjang}`;
+      el.dataset.kunci = kartu.kunci;
+      el.innerHTML = `<span class="mapel">${kartu.mapelNama}</span>
+        <span class="meta">${kartu.pesertaNama.join(" + ")}</span>
+        <span class="meta">${kartu.guruNama.join(", ")}</span>`;
+      fragmen.append(el);
+    }
+  }
+  grid.replaceChildren(fragmen);
+  void grid.offsetHeight; // paksa layout agar terukur
+}
+
+const indeks = ukur("indeks bentrok", () => buatIndeksBentrok(data, penempatan));
+const bentrok = ukur("deteksi bentrok", () => deteksiBentrok(data, penempatan, indeks));
+baris.push(`kartu: ${penempatan.length}, bentrok: ${bentrok.length}`);
+const proyeksi = ukur("proyeksi", () => proyeksiTampilan(data, penempatan));
+ukur("render DOM 1.200 kartu", () => render(proyeksi));
+ukur("pilih kartu (kelas + fokus)", () => {
+  const el = grid.querySelector(".kartu-jadwal");
+  el.classList.add("terpilih");
+  el.tabIndex = 0;
+  el.focus();
+  void el.offsetHeight;
+});
+const mesin = buatMesinPerintah(buatDokumen(data, penempatan));
+const kunci = kunciUnit(penempatan[0]);
+ukur("pindah + proyeksi + render ulang", () => {
+  terapkanPerintah(mesin, { jenis: "pindah", kunci, hari_id: "H3", urutan: 6 });
+  render(proyeksiTampilan(mesin.dokumen.data, mesin.dokumen.penempatan));
+});
+document.querySelector("#hasil").textContent = baris.join("\n");
+document.title = "benchmark-selesai";
+</script>
+</body>
+</html>
