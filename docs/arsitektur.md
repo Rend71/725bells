@@ -41,6 +41,23 @@ identitas sesudah masuk dapat berasal dari konfigurasi server pengguna;
 tema itu tidak menjadi bagian build publik. Profil dapat diganti atau
 dihapus tanpa mengubah aplikasi.
 
+Setup profil harus aman: hanya HTTPS, endpoint identitas dan versi API
+diverifikasi sebelum kredensial dikirim, nama layanan dan sidik
+konfigurasi ditampilkan untuk dikonfirmasi pengguna, alamat lokal/privat
+diberi peringatan, dan galat TLS tidak boleh dilewati. Tema dari server
+hanya berupa token dan aset yang divalidasi, bukan CSS atau JavaScript
+bebas. Sesi memakai token akses pendek dan refresh token berotasi yang
+dapat dicabut per perangkat; otorisasi peran selalu ditegakkan server.
+
+Backend referensi pertama yang dirancang adalah API tipis di Cloudflare
+Workers dengan D1 untuk data relasional, R2 untuk ekspor/backup, KV hanya
+untuk konfigurasi yang boleh berubah terlambat, Queues untuk pekerjaan
+latar, dan Pages/Static Assets untuk web/unduhan. Ini bukan kunci mati:
+API, skema, dan ekspor JSON/CSV/SQL harus tetap portabel ke Postgres atau
+VPS. Paket gratis Workers hanya untuk prototipe; login produksi dengan
+hash kata sandi yang layak tidak dirancang bergantung pada batas CPU
+gratis. Solver utama tetap berjalan di perangkat.
+
 ## Model
 
 - **Hari/Slot**: hari dan jam sepenuhnya dinamis. Slot berjenis `belajar`
@@ -97,6 +114,15 @@ kapasitas ruang dan ketersediaan rinci per tanggal belum dimodelkan.
 Jalur naik kelas yang wajar: heuristik perbaikan lokal (min-conflicts /
 simulated annealing deterministik ber-seed tetap) di atas penempatan
 awal, tanpa mengubah model.
+
+Sebelum jaringan dan sinkronisasi otomatis dibangun, solver wajib
+dibuktikan dengan generator dummy deterministik berjenjang: kecil,
+menengah, besar, sangat terkendala, dan mustahil. Benchmark mencatat
+status, waktu, node, backtrack, memori, bobot lunak, dan hasil validator
+independen. Kapasitas ruang, ketersediaan per tanggal, batas waktu,
+pembatalan, dan progres solver adalah pekerjaan tahap pertama. CP-SAT
+dipakai sebagai pembanding desktop/server lebih dulu, bukan langsung
+ditanam ke aplikasi ponsel.
 
 ## Format data
 
