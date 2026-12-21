@@ -4,8 +4,10 @@
 //! Implementasi clean-room dari kebutuhan generik penjadwalan sekolah.
 //! Tanpa dependensi eksternal; hanya pustaka standar Rust.
 
+pub mod benchmark;
 pub mod contoh;
 pub mod csv;
+pub mod generator;
 pub mod hash;
 pub mod json;
 pub mod model;

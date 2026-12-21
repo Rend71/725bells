@@ -1,8 +1,10 @@
 //! CLI `725bells`: demo, validasi, solve, konversi JSON/CSV, hash versi,
 //! diff dry-run, dan perencana sinkronisasi (tanpa jaringan/kredensial).
 
+use bells725_core::benchmark::jalankan_semua;
 use bells725_core::contoh::dummy;
 use bells725_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
+use bells725_core::generator::UkuranKasus;
 use bells725_core::hash::sha256_hex;
 use bells725_core::json::{data_dari_json, data_ke_json, hasil_ke_json, parse, serialisasi};
 use bells725_core::model::Data;
@@ -19,7 +21,10 @@ Pemakaian:
   725bells contoh-json                  cetak contoh dummy sebagai JSON
   725bells contoh-csv                   cetak contoh dummy sebagai CSV ber-seksi
   725bells validasi <berkas.json|.csv>  periksa struktur data
-  725bells solve <berkas> [--keluar hasil.json] [--csv hasil.csv] [--batas-node N]
+  725bells solve <berkas> [--keluar hasil.json] [--csv hasil.csv]
+                        [--batas-node N] [--batas-waktu-detik N]
+  725bells benchmark [--seed N] [--ukuran kecil|menengah|besar|sangat_terkendala|mustahil]
+                        jalankan suite benchmark dummy deterministik
   725bells konversi <masuk> <keluar>    JSON <-> CSV menurut ekstensi
   725bells hash <berkas>                hash SHA-256 isi berkas (versi dokumen)
   725bells diff <lama> <baru>           ringkasan perbedaan data (dry-run)
@@ -31,6 +36,12 @@ Kode keluar: 0 berhasil, 1 data tidak valid / jadwal gagal, 2 galat pemakaian/IO
 ";
 
 fn baca_data(path: &str) -> Result<Data, String> {
+    let ukuran = std::fs::metadata(path)
+        .map_err(|e| format!("membaca {path}: {e}"))?
+        .len();
+    if ukuran > 10 * 1024 * 1024 {
+        return Err(format!("{path}: berkas melebihi batas 10 MiB"));
+    }
     let isi = std::fs::read_to_string(path).map_err(|e| format!("membaca {path}: {e}"))?;
     if path.ends_with(".json") {
         data_dari_json(&parse(&isi)?)
@@ -151,10 +162,18 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
                     .map_err(|_| "--batas-node harus bilangan")?,
                 None => KonfigurasiSolver::default().batas_node,
             };
+            let batas_waktu = match argumen_nilai(args, "--batas-waktu-detik") {
+                Some(n) => Some(std::time::Duration::from_secs(
+                    n.parse::<u64>()
+                        .map_err(|_| "--batas-waktu-detik harus bilangan")?,
+                )),
+                None => None,
+            };
             let hasil = selesaikan(
                 &data,
                 &KonfigurasiSolver {
                     batas_node,
+                    batas_waktu,
                     ..KonfigurasiSolver::default()
                 },
             );
@@ -174,6 +193,66 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
             } else {
                 1
             })
+        }
+        "benchmark" => {
+            let seed = match argumen_nilai(args, "--seed") {
+                Some(n) => n.parse::<u64>().map_err(|_| "--seed harus bilangan")?,
+                None => 725,
+            };
+            let baris = match argumen_nilai(args, "--ukuran") {
+                Some(nama) => {
+                    let ukuran = UkuranKasus::parse(&nama)
+                        .ok_or_else(|| format!("ukuran '{nama}' tidak dikenal"))?;
+                    vec![bells725_core::benchmark::jalankan(ukuran, seed)]
+                }
+                None => jalankan_semua(seed),
+            };
+            println!(
+                "{:<18} {:>6} {:>6} {:>8} {:>6} {:>7} {:<16} {:>9} {:>10} {:>6} {:>10} {:<9}",
+                "ukuran",
+                "rombel",
+                "guru",
+                "alokasi",
+                "unit",
+                "totalJP",
+                "status",
+                "node",
+                "backtrack",
+                "bobot",
+                "waktu_ms",
+                "validator"
+            );
+            let mut semua_sah = true;
+            for b in &baris {
+                let validator = if b.validator_sah
+                    && (b.validator_lengkap || b.ukuran == UkuranKasus::Mustahil)
+                {
+                    "sah"
+                } else {
+                    semua_sah = false;
+                    "GAGAL"
+                };
+                println!(
+                    "{:<18} {:>6} {:>6} {:>8} {:>6} {:>7} {:<16} {:>9} {:>10} {:>6} {:>10.1} {:<9}",
+                    b.ukuran.as_str(),
+                    b.rombel,
+                    b.guru,
+                    b.alokasi,
+                    b.unit,
+                    b.total_jp,
+                    b.status.as_str(),
+                    b.node,
+                    b.backtrack,
+                    b.bobot_lunak,
+                    b.waktu.as_secs_f64() * 1000.0,
+                    validator
+                );
+                for masalah in &b.masalah_validator {
+                    println!("  validator: {masalah}");
+                }
+            }
+            println!("seed: {seed} (data dummy generik, deterministik)");
+            Ok(if semua_sah { 0 } else { 1 })
         }
         "konversi" => {
             let masuk = args.get(1).ok_or("konversi butuh <masuk> <keluar>")?;
