@@ -6,6 +6,7 @@
 
 pub mod benchmark;
 pub mod contoh;
+pub mod dokumen;
 pub mod csv;
 pub mod generator;
 pub mod hash;

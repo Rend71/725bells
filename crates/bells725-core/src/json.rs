@@ -389,6 +389,57 @@ pub fn serialisasi(nilai: &Nilai) -> String {
     keluar
 }
 
+/// Serialisasi kanonis untuk hash isi dokumen: kompak tanpa spasi,
+/// kunci objek terurut menaik, pelolosan teks sama persis dengan
+/// `tulis_teks`, bilangan bulat tanpa pecahan. Bentuk ini adalah
+/// kontrak lintas bahasa: implementasi antarmuka (logic.mjs) wajib
+/// menghasilkan byte yang sama untuk nilai yang sama, dibuktikan
+/// vektor uji bersama pada dokumen dummy.
+pub fn serialisasi_kanonis(nilai: &Nilai) -> String {
+    let mut keluar = String::new();
+    tulis_kanonis(nilai, &mut keluar);
+    keluar
+}
+
+fn tulis_kanonis(nilai: &Nilai, keluar: &mut String) {
+    match nilai {
+        Nilai::Null => keluar.push_str("null"),
+        Nilai::Bool(b) => keluar.push_str(if *b { "true" } else { "false" }),
+        Nilai::Angka(n) => {
+            if n.fract() == 0.0 && n.abs() < 1e15 {
+                keluar.push_str(&format!("{}", *n as i64));
+            } else {
+                keluar.push_str(&format!("{n}"));
+            }
+        }
+        Nilai::Teks(s) => tulis_teks(s, keluar),
+        Nilai::Larik(isi) => {
+            keluar.push('[');
+            for (i, item) in isi.iter().enumerate() {
+                if i > 0 {
+                    keluar.push(',');
+                }
+                tulis_kanonis(item, keluar);
+            }
+            keluar.push(']');
+        }
+        Nilai::Objek(pasangan) => {
+            let mut terurut: Vec<&(String, Nilai)> = pasangan.iter().collect();
+            terurut.sort_by(|a, b| a.0.cmp(&b.0));
+            keluar.push('{');
+            for (i, (kunci, nilai)) in terurut.iter().enumerate() {
+                if i > 0 {
+                    keluar.push(',');
+                }
+                tulis_teks(kunci, keluar);
+                keluar.push(':');
+                tulis_kanonis(nilai, keluar);
+            }
+            keluar.push('}');
+        }
+    }
+}
+
 // ---------- Pemetaan model ----------
 
 fn teks_nilai(s: &str) -> Nilai {
@@ -885,6 +936,51 @@ fn aturan_dari_json(nilai: &Nilai) -> Result<Aturan, String> {
     })
 }
 
+/// Satu penempatan sebagai nilai JSON. Medan dan urutannya adalah
+/// kontrak skema dokumen (lihat dokumen.rs); antarmuka menulis bentuk
+/// yang sama persis.
+pub fn penempatan_ke_json(p: &Penempatan) -> Nilai {
+    objek(vec![
+        ("alokasi_id", teks_nilai(&p.alokasi_id)),
+        ("mapel_id", teks_nilai(&p.mapel_id)),
+        ("guru_ids", daftar_teks(&p.guru_ids)),
+        ("peserta", daftar_teks(&p.peserta)),
+        ("ruang_id", opt_teks(&p.ruang_id)),
+        ("hari_id", teks_nilai(&p.hari_id)),
+        ("slot_mulai_id", teks_nilai(&p.slot_mulai_id)),
+        ("slot_ids", daftar_teks(&p.slot_ids)),
+        ("sesi_ke", Nilai::Angka(p.sesi_ke as f64)),
+        ("panjang", Nilai::Angka(p.panjang as f64)),
+    ])
+}
+
+/// Baca satu penempatan dari JSON dengan pemeriksaan bentuk yang ketat.
+/// Kesesuaian terhadap data induk (alokasi dikenal, blok berurutan,
+/// bentrok) adalah tugas validator independen, bukan parser ini.
+pub fn penempatan_dari_json(nilai: &Nilai) -> Result<Penempatan, String> {
+    let konteks = "penempatan";
+    let slot_ids = wajib_daftar_teks(nilai, "slot_ids", konteks)?;
+    if slot_ids.is_empty() {
+        return Err("penempatan: 'slot_ids' tidak boleh kosong".into());
+    }
+    let panjang = wajib_u32(nilai, "panjang", konteks)?;
+    if panjang == 0 {
+        return Err("penempatan: 'panjang' harus >= 1".into());
+    }
+    Ok(Penempatan {
+        alokasi_id: wajib_teks(nilai, "alokasi_id", konteks)?,
+        mapel_id: wajib_teks(nilai, "mapel_id", konteks)?,
+        guru_ids: wajib_daftar_teks(nilai, "guru_ids", konteks)?,
+        peserta: wajib_daftar_teks(nilai, "peserta", konteks)?,
+        ruang_id: opsional_teks(nilai, "ruang_id")?,
+        hari_id: wajib_teks(nilai, "hari_id", konteks)?,
+        slot_mulai_id: wajib_teks(nilai, "slot_mulai_id", konteks)?,
+        slot_ids,
+        sesi_ke: wajib_u32(nilai, "sesi_ke", konteks)?,
+        panjang,
+    })
+}
+
 pub fn hasil_ke_json(hasil: &Hasil) -> Nilai {
     objek(vec![
         ("status", teks_nilai(hasil.status.as_str())),
@@ -897,26 +993,7 @@ pub fn hasil_ke_json(hasil: &Hasil) -> Nilai {
         ),
         (
             "penempatan",
-            Nilai::Larik(
-                hasil
-                    .penempatan
-                    .iter()
-                    .map(|p| {
-                        objek(vec![
-                            ("alokasi_id", teks_nilai(&p.alokasi_id)),
-                            ("mapel_id", teks_nilai(&p.mapel_id)),
-                            ("guru_ids", daftar_teks(&p.guru_ids)),
-                            ("peserta", daftar_teks(&p.peserta)),
-                            ("ruang_id", opt_teks(&p.ruang_id)),
-                            ("hari_id", teks_nilai(&p.hari_id)),
-                            ("slot_mulai_id", teks_nilai(&p.slot_mulai_id)),
-                            ("slot_ids", daftar_teks(&p.slot_ids)),
-                            ("sesi_ke", Nilai::Angka(p.sesi_ke as f64)),
-                            ("panjang", Nilai::Angka(p.panjang as f64)),
-                        ])
-                    })
-                    .collect(),
-            ),
+            Nilai::Larik(hasil.penempatan.iter().map(penempatan_ke_json).collect()),
         ),
         (
             "pelanggaran_lunak",
