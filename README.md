@@ -14,9 +14,14 @@ gabungan paralel lintas rombel, blok jam pelajaran, serta aturan keras dan
 lunak. Model intinya tidak dikunci hanya untuk sekolah, sehingga profil
 kantor dan pribadi dapat ditambahkan di atas fondasi yang sama.
 
+725Bells adalah kontribusi terbuka untuk komunitas. Inti generiknya dapat
+dipakai ulang oleh sistem privat atau internal dengan data, tema, dan
+identitasnya sendiri; hal-hal privat itu tidak menjadi bagian repo ini.
+
 Proyek ini **bukan** produk, salinan, atau afiliasi dari merek perangkat lunak
 penjadwalan mana pun. Nama produk lain tidak dipakai sebagai nama proyek ini,
-dan repo ini hanya memuat data dummy generik — bukan data sekolah nyata.
+dan repo ini hanya memuat data dummy generik — bukan data nyata milik
+pengguna mana pun.
 
 ## Status
 
