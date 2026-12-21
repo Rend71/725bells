@@ -1,0 +1,1080 @@
+//! Solver deterministik: backtracking dengan pengurutan unit paling
+//! terkendala lebih dulu, pengurutan kandidat menurut pelanggaran lunak,
+//! dan pemeriksaan maju (forward checking) sederhana.
+//!
+//! Deterministik berarti data yang sama selalu menghasilkan penempatan
+//! yang sama: semua pengurutan punya kunci pemutus seri yang tetap dan
+//! tidak ada keacakan. Kegagalan dilaporkan jujur beserta alasan penolakan
+//! yang paling sering muncul pada kedalaman terdalam yang dicapai.
+
+use crate::model::*;
+use crate::validasi::{ada_galat, validasi, Masalah, Tingkat};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug)]
+pub struct KonfigurasiSolver {
+    /// Batas node pencarian; melampauinya menghasilkan status BatasNode,
+    /// bukan klaim bahwa jadwal mustahil.
+    pub batas_node: u64,
+}
+
+impl Default for KonfigurasiSolver {
+    fn default() -> Self {
+        KonfigurasiSolver { batas_node: 200_000 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusHasil {
+    Berhasil,
+    /// Terbukti tidak ada penempatan yang memenuhi semua aturan keras
+    /// (dalam ruang pencarian yang didefinisikan model).
+    Gagal,
+    /// Pencarian dihentikan batas node; belum terbukti mustahil.
+    BatasNode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pelanggaran {
+    pub aturan_id: Id,
+    pub bobot: u32,
+    pub pesan: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Hasil {
+    pub status: StatusHasil,
+    /// Penempatan lengkap bila berhasil; penempatan parsial terdalam bila
+    /// gagal/batas node (untuk diagnosis, bukan jadwal jadi).
+    pub penempatan: Vec<Penempatan>,
+    pub pelanggaran_lunak: Vec<Pelanggaran>,
+    pub total_bobot_lunak: u32,
+    pub node: u64,
+    pub backtrack: u64,
+    pub alasan_gagal: Vec<String>,
+    pub masalah_validasi: Vec<Masalah>,
+}
+
+#[derive(Clone, Debug)]
+struct Unit {
+    alokasi_idx: usize,
+    peserta: Vec<Id>,
+    sesi_ke: u32,
+    panjang: u32,
+}
+
+#[derive(Clone, Debug)]
+struct Kandidat {
+    hari_id: Id,
+    hari_urutan: u32,
+    slot_mulai_id: Id,
+    slot_ids: Vec<Id>,
+    urutan_mulai: u32,
+    urutan_selesai: u32,
+    ruang_id: Option<Id>,
+}
+
+fn kembangkan_unit(data: &Data) -> Vec<Unit> {
+    let mut units = Vec::new();
+    for (idx, a) in data.alokasi.iter().enumerate() {
+        match a.mode {
+            ModeAlokasi::Gabungan => {
+                for (sesi_ke, panjang) in a.panjang_sesi().into_iter().enumerate() {
+                    units.push(Unit {
+                        alokasi_idx: idx,
+                        peserta: a.peserta.clone(),
+                        sesi_ke: sesi_ke as u32,
+                        panjang,
+                    });
+                }
+            }
+            ModeAlokasi::Terpisah => {
+                for peserta in &a.peserta {
+                    for (sesi_ke, panjang) in a.panjang_sesi().into_iter().enumerate() {
+                        units.push(Unit {
+                            alokasi_idx: idx,
+                            peserta: vec![peserta.clone()],
+                            sesi_ke: sesi_ke as u32,
+                            panjang,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    units
+}
+
+fn kandidat_unit(data: &Data, unit: &Unit) -> Vec<Kandidat> {
+    let alokasi = &data.alokasi[unit.alokasi_idx];
+    let ruang_pilihan: Vec<Option<Id>> = if alokasi.ruang_ids.is_empty() {
+        vec![None]
+    } else {
+        alokasi.ruang_ids.iter().cloned().map(Some).collect()
+    };
+    let mut hasil = Vec::new();
+    for hari in data.hari_terurut() {
+        let slots = data.slot_hari(&hari.id);
+        for mulai_idx in 0..slots.len() {
+            let mulai = slots[mulai_idx];
+            if mulai.jenis != JenisSlot::Belajar {
+                continue;
+            }
+            // Blok: urutan berturutan, semuanya belajar. Istirahat di
+            // tengah memutus rentang sehingga blok tidak melintasinya.
+            let mut slot_ids = Vec::new();
+            let mut valid = true;
+            for k in 0..unit.panjang {
+                match slots.get(mulai_idx + k as usize) {
+                    Some(s)
+                        if s.jenis == JenisSlot::Belajar
+                            && s.urutan == mulai.urutan + k =>
+                    {
+                        slot_ids.push(s.id.clone());
+                    }
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if !valid {
+                continue;
+            }
+            for ruang_id in &ruang_pilihan {
+                hasil.push(Kandidat {
+                    hari_id: hari.id.clone(),
+                    hari_urutan: hari.urutan,
+                    slot_mulai_id: mulai.id.clone(),
+                    slot_ids: slot_ids.clone(),
+                    urutan_mulai: mulai.urutan,
+                    urutan_selesai: mulai.urutan + unit.panjang - 1,
+                    ruang_id: ruang_id.clone(),
+                });
+            }
+        }
+    }
+    hasil
+}
+
+fn subjek_cocok(
+    data: &Data,
+    subjek: &Subjek,
+    alokasi: &Alokasi,
+    peserta: &[Id],
+    ruang_id: &Option<Id>,
+) -> bool {
+    match subjek {
+        Subjek::Guru(id) => alokasi.guru_ids.iter().any(|g| g == id),
+        Subjek::Peserta(id) => {
+            peserta.iter().any(|p| p == id) || data.peserta_bentrok(peserta, std::slice::from_ref(id))
+        }
+        Subjek::Ruang(id) => ruang_id.as_deref() == Some(id.as_str()),
+        Subjek::Mapel(id) => &alokasi.mapel_id == id,
+        Subjek::Alokasi(id) => &alokasi.id == id,
+    }
+}
+
+fn subjek_cocok_penempatan(data: &Data, subjek: &Subjek, p: &Penempatan) -> bool {
+    match data.cari_alokasi(&p.alokasi_id) {
+        Some(a) => subjek_cocok(data, subjek, a, &p.peserta, &p.ruang_id),
+        None => false,
+    }
+}
+
+fn urutan_penempatan(data: &Data, p: &Penempatan) -> Option<(u32, u32)> {
+    let mulai = data.cari_slot(&p.slot_mulai_id)?;
+    Some((mulai.urutan, mulai.urutan + p.panjang - 1))
+}
+
+/// Alasan penolakan aturan keras + bentrok sumber daya untuk satu kandidat.
+/// Kosong berarti kandidat boleh ditempatkan di atas `terpasang`.
+fn alasan_tolak(
+    data: &Data,
+    unit: &Unit,
+    kandidat: &Kandidat,
+    terpasang: &[Penempatan],
+) -> Vec<String> {
+    let alokasi = &data.alokasi[unit.alokasi_idx];
+    let mut alasan = Vec::new();
+
+    for p in terpasang {
+        let tumpang = p.slot_ids.iter().any(|s| kandidat.slot_ids.contains(s));
+        if !tumpang {
+            continue;
+        }
+        for g in &alokasi.guru_ids {
+            if p.guru_ids.contains(g) {
+                alasan.push(format!("bentrok guru {g} dengan alokasi {}", p.alokasi_id));
+            }
+        }
+        if data.peserta_bentrok(&unit.peserta, &p.peserta) {
+            alasan.push(format!(
+                "bentrok peserta {} dengan alokasi {}",
+                unit.peserta.join("+"),
+                p.alokasi_id
+            ));
+        }
+        if let (Some(r), Some(rp)) = (&kandidat.ruang_id, &p.ruang_id) {
+            if r == rp {
+                alasan.push(format!("bentrok ruang {r} dengan alokasi {}", p.alokasi_id));
+            }
+        }
+    }
+
+    for aturan in data.aturan.iter().filter(|a| a.kekuatan == Kekuatan::Keras) {
+        match &aturan.jenis {
+            AturanJenis::Larangan { subjek, hari_id, slot_id } => {
+                if subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id)
+                    && hari_id.as_deref().map(|h| h == kandidat.hari_id).unwrap_or(true)
+                    && slot_id
+                        .as_deref()
+                        .map(|s| kandidat.slot_ids.iter().any(|x| x == s))
+                        .unwrap_or(true)
+                {
+                    alasan.push(format!("aturan {} (larangan {})", aturan.id, subjek.encode()));
+                }
+            }
+            AturanJenis::BatasHari { subjek, hari_ids } => {
+                if subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id)
+                    && !hari_ids.contains(&kandidat.hari_id)
+                {
+                    alasan.push(format!("aturan {} (batas_hari {})", aturan.id, subjek.encode()));
+                }
+            }
+            AturanJenis::BatasJam { subjek, urutan_min, urutan_maks } => {
+                if subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id)
+                    && (urutan_min.map(|m| kandidat.urutan_mulai < m).unwrap_or(false)
+                        || urutan_maks.map(|m| kandidat.urutan_selesai > m).unwrap_or(false))
+                {
+                    alasan.push(format!("aturan {} (batas_jam {})", aturan.id, subjek.encode()));
+                }
+            }
+            AturanJenis::Preferensi { subjek, hari_id, slot_id } => {
+                if subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id)
+                    && !(hari_id.as_deref().map(|h| h == kandidat.hari_id).unwrap_or(true)
+                        && slot_id
+                            .as_deref()
+                            .map(|s| s == kandidat.slot_mulai_id)
+                            .unwrap_or(true))
+                {
+                    alasan.push(format!(
+                        "aturan {} (preferensi keras {})",
+                        aturan.id,
+                        subjek.encode()
+                    ));
+                }
+            }
+            AturanJenis::TidakHariSama { alokasi_ids } => {
+                if alokasi_ids.contains(&alokasi.id)
+                    && terpasang.iter().any(|p| {
+                        alokasi_ids.contains(&p.alokasi_id) && p.hari_id == kandidat.hari_id
+                    })
+                {
+                    alasan.push(format!("aturan {} (tidak_hari_sama)", aturan.id));
+                }
+            }
+            AturanJenis::Berurutan { sebelum, sesudah } => {
+                if &alokasi.id == sesudah {
+                    if let Some(p) = terpasang
+                        .iter()
+                        .find(|p| &p.alokasi_id == sebelum && p.sesi_ke == unit.sesi_ke)
+                    {
+                        let pas = urutan_penempatan(data, p)
+                            .map(|(_, selesai)| {
+                                p.hari_id == kandidat.hari_id
+                                    && selesai + 1 == kandidat.urutan_mulai
+                            })
+                            .unwrap_or(false);
+                        if !pas {
+                            alasan.push(format!("aturan {} (berurutan)", aturan.id));
+                        }
+                    }
+                }
+                if &alokasi.id == sebelum {
+                    if let Some(p) = terpasang
+                        .iter()
+                        .find(|p| &p.alokasi_id == sesudah && p.sesi_ke == unit.sesi_ke)
+                    {
+                        let pas = urutan_penempatan(data, p)
+                            .map(|(mulai, _)| {
+                                p.hari_id == kandidat.hari_id
+                                    && kandidat.urutan_selesai + 1 == mulai
+                            })
+                            .unwrap_or(false);
+                        if !pas {
+                            alasan.push(format!("aturan {} (berurutan)", aturan.id));
+                        }
+                    }
+                }
+            }
+            AturanJenis::MulaiBersamaan { alokasi_ids } => {
+                if alokasi_ids.contains(&alokasi.id) {
+                    let beda = terpasang.iter().any(|p| {
+                        alokasi_ids.contains(&p.alokasi_id)
+                            && p.alokasi_id != alokasi.id
+                            && p.sesi_ke == unit.sesi_ke
+                            && (p.hari_id != kandidat.hari_id
+                                || p.slot_mulai_id != kandidat.slot_mulai_id)
+                    });
+                    if beda {
+                        alasan.push(format!("aturan {} (mulai_bersamaan)", aturan.id));
+                    }
+                }
+            }
+            AturanJenis::Distribusi { alokasi_id, maks_jp_per_hari } => {
+                if alokasi_id == &alokasi.id {
+                    let sudah: u32 = terpasang
+                        .iter()
+                        .filter(|p| {
+                            &p.alokasi_id == alokasi_id
+                                && p.peserta == unit.peserta
+                                && p.hari_id == kandidat.hari_id
+                        })
+                        .map(|p| p.panjang)
+                        .sum();
+                    if sudah + unit.panjang > *maks_jp_per_hari {
+                        alasan.push(format!("aturan {} (distribusi)", aturan.id));
+                    }
+                }
+            }
+            AturanJenis::MaksJp { subjek, maks_per_hari, maks_per_minggu } => {
+                if subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id) {
+                    let jp_hari: u32 = terpasang
+                        .iter()
+                        .filter(|p| {
+                            p.hari_id == kandidat.hari_id
+                                && subjek_cocok_penempatan(data, subjek, p)
+                        })
+                        .map(|p| p.panjang)
+                        .sum();
+                    let jp_minggu: u32 = terpasang
+                        .iter()
+                        .filter(|p| subjek_cocok_penempatan(data, subjek, p))
+                        .map(|p| p.panjang)
+                        .sum();
+                    if maks_per_hari.map(|m| jp_hari + unit.panjang > m).unwrap_or(false)
+                        || maks_per_minggu
+                            .map(|m| jp_minggu + unit.panjang > m)
+                            .unwrap_or(false)
+                    {
+                        alasan.push(format!("aturan {} (maks_jp {})", aturan.id, subjek.encode()));
+                    }
+                }
+            }
+        }
+    }
+    alasan
+}
+
+fn ke_penempatan(data: &Data, unit: &Unit, kandidat: &Kandidat) -> Penempatan {
+    let alokasi = &data.alokasi[unit.alokasi_idx];
+    Penempatan {
+        alokasi_id: alokasi.id.clone(),
+        mapel_id: alokasi.mapel_id.clone(),
+        guru_ids: alokasi.guru_ids.clone(),
+        peserta: unit.peserta.clone(),
+        ruang_id: kandidat.ruang_id.clone(),
+        hari_id: kandidat.hari_id.clone(),
+        slot_mulai_id: kandidat.slot_mulai_id.clone(),
+        slot_ids: kandidat.slot_ids.clone(),
+        sesi_ke: unit.sesi_ke,
+        panjang: unit.panjang,
+    }
+}
+
+/// Hitung pelanggaran aturan lunak atas sekumpulan penempatan (boleh
+/// parsial; dipakai juga untuk mengurutkan kandidat).
+pub fn pelanggaran_lunak(data: &Data, penempatan: &[Penempatan]) -> Vec<Pelanggaran> {
+    let mut hasil = Vec::new();
+    for aturan in data.aturan.iter().filter(|a| a.kekuatan == Kekuatan::Lunak) {
+        let mut tambah = |bobot: u32, pesan: String| {
+            hasil.push(Pelanggaran {
+                aturan_id: aturan.id.clone(),
+                bobot,
+                pesan,
+            });
+        };
+        match &aturan.jenis {
+            AturanJenis::Larangan { subjek, hari_id, slot_id } => {
+                for p in penempatan {
+                    if subjek_cocok_penempatan(data, subjek, p)
+                        && hari_id.as_deref().map(|h| h == p.hari_id).unwrap_or(true)
+                        && slot_id
+                            .as_deref()
+                            .map(|s| p.slot_ids.iter().any(|x| x == s))
+                            .unwrap_or(true)
+                    {
+                        tambah(
+                            aturan.bobot,
+                            format!("{} terjadwal pada larangan {}", p.alokasi_id, subjek.encode()),
+                        );
+                    }
+                }
+            }
+            AturanJenis::BatasHari { subjek, hari_ids } => {
+                for p in penempatan {
+                    if subjek_cocok_penempatan(data, subjek, p) && !hari_ids.contains(&p.hari_id)
+                    {
+                        tambah(
+                            aturan.bobot,
+                            format!("{} di luar batas hari {}", p.alokasi_id, subjek.encode()),
+                        );
+                    }
+                }
+            }
+            AturanJenis::BatasJam { subjek, urutan_min, urutan_maks } => {
+                for p in penempatan {
+                    if subjek_cocok_penempatan(data, subjek, p) {
+                        if let Some((mulai, selesai)) = urutan_penempatan(data, p) {
+                            if urutan_min.map(|m| mulai < m).unwrap_or(false)
+                                || urutan_maks.map(|m| selesai > m).unwrap_or(false)
+                            {
+                                tambah(
+                                    aturan.bobot,
+                                    format!(
+                                        "{} di luar batas jam {}",
+                                        p.alokasi_id,
+                                        subjek.encode()
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            AturanJenis::Preferensi { subjek, hari_id, slot_id } => {
+                for p in penempatan {
+                    if subjek_cocok_penempatan(data, subjek, p)
+                        && !(hari_id.as_deref().map(|h| h == p.hari_id).unwrap_or(true)
+                            && slot_id.as_deref().map(|s| s == p.slot_mulai_id).unwrap_or(true))
+                    {
+                        tambah(
+                            aturan.bobot,
+                            format!(
+                                "{} tidak pada preferensi {}",
+                                p.alokasi_id,
+                                subjek.encode()
+                            ),
+                        );
+                    }
+                }
+            }
+            AturanJenis::TidakHariSama { alokasi_ids } => {
+                let mut per_hari: BTreeMap<&str, u32> = BTreeMap::new();
+                for p in penempatan.iter().filter(|p| alokasi_ids.contains(&p.alokasi_id)) {
+                    *per_hari.entry(p.hari_id.as_str()).or_default() += 1;
+                }
+                for (hari, jumlah) in per_hari {
+                    if jumlah > 1 {
+                        tambah(
+                            aturan.bobot * (jumlah - 1),
+                            format!("{jumlah} sesi berbagi hari {hari}"),
+                        );
+                    }
+                }
+            }
+            AturanJenis::Berurutan { sebelum, sesudah } => {
+                for p in penempatan.iter().filter(|p| &p.alokasi_id == sesudah) {
+                    let pas = penempatan
+                        .iter()
+                        .find(|q| &q.alokasi_id == sebelum && q.sesi_ke == p.sesi_ke)
+                        .map(|q| {
+                            urutan_penempatan(data, q)
+                                .zip(urutan_penempatan(data, p))
+                                .map(|((_, selesai_q), (mulai_p, _))| {
+                                    q.hari_id == p.hari_id && selesai_q + 1 == mulai_p
+                                })
+                                .unwrap_or(false)
+                        })
+                        .unwrap_or(false);
+                    if !pas {
+                        tambah(
+                            aturan.bobot,
+                            format!("sesi {} {sesudah} tidak tepat sesudah {sebelum}", p.sesi_ke),
+                        );
+                    }
+                }
+            }
+            AturanJenis::MulaiBersamaan { alokasi_ids } => {
+                let mut per_sesi: BTreeMap<u32, Vec<(&str, &str)>> = BTreeMap::new();
+                for p in penempatan.iter().filter(|p| alokasi_ids.contains(&p.alokasi_id)) {
+                    per_sesi
+                        .entry(p.sesi_ke)
+                        .or_default()
+                        .push((p.hari_id.as_str(), p.slot_mulai_id.as_str()));
+                }
+                for (sesi, mulai) in per_sesi {
+                    let mut unik = mulai.clone();
+                    unik.sort();
+                    unik.dedup();
+                    if unik.len() > 1 {
+                        tambah(
+                            aturan.bobot * (unik.len() as u32 - 1),
+                            format!("sesi {sesi} mulai pada {} waktu berbeda", unik.len()),
+                        );
+                    }
+                }
+            }
+            AturanJenis::Distribusi { alokasi_id, maks_jp_per_hari } => {
+                let mut per: BTreeMap<(&str, String), u32> = BTreeMap::new();
+                for p in penempatan.iter().filter(|p| &p.alokasi_id == alokasi_id) {
+                    *per.entry((p.hari_id.as_str(), p.peserta.join("+"))).or_default() +=
+                        p.panjang;
+                }
+                for ((hari, peserta), jp) in per {
+                    if jp > *maks_jp_per_hari {
+                        tambah(
+                            aturan.bobot * (jp - maks_jp_per_hari),
+                            format!(
+                                "{alokasi_id} untuk {peserta} {jp} JP pada {hari}, maks {maks_jp_per_hari}"
+                            ),
+                        );
+                    }
+                }
+            }
+            AturanJenis::MaksJp { subjek, maks_per_hari, maks_per_minggu } => {
+                if let Some(maks) = maks_per_hari {
+                    let mut per_hari: BTreeMap<&str, u32> = BTreeMap::new();
+                    for p in penempatan
+                        .iter()
+                        .filter(|p| subjek_cocok_penempatan(data, subjek, p))
+                    {
+                        *per_hari.entry(p.hari_id.as_str()).or_default() += p.panjang;
+                    }
+                    for (hari, jp) in per_hari {
+                        if jp > *maks {
+                            tambah(
+                                aturan.bobot * (jp - maks),
+                                format!("{} {jp} JP pada {hari}, maks {maks}", subjek.encode()),
+                            );
+                        }
+                    }
+                }
+                if let Some(maks) = maks_per_minggu {
+                    let jp: u32 = penempatan
+                        .iter()
+                        .filter(|p| subjek_cocok_penempatan(data, subjek, p))
+                        .map(|p| p.panjang)
+                        .sum();
+                    if jp > *maks {
+                        tambah(
+                            aturan.bobot * (jp - maks),
+                            format!("{} {jp} JP seminggu, maks {maks}", subjek.encode()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    hasil
+}
+
+struct Pencari<'a> {
+    data: &'a Data,
+    units: Vec<Unit>,
+    kandidat: Vec<Vec<Kandidat>>,
+    terpasang: Vec<Penempatan>,
+    batas_node: u64,
+    node: u64,
+    backtrack: u64,
+    batas_tercapai: bool,
+    terdalam: Vec<Penempatan>,
+    alasan_terdalam: Vec<String>,
+    kedalaman_alasan: usize,
+}
+
+impl<'a> Pencari<'a> {
+    fn catat_alasan(&mut self, kedalaman: usize, alasan: Vec<String>) {
+        if kedalaman > self.kedalaman_alasan
+            || (kedalaman == self.kedalaman_alasan && self.alasan_terdalam.is_empty())
+        {
+            self.kedalaman_alasan = kedalaman;
+            self.alasan_terdalam = alasan;
+        }
+    }
+
+    /// Urutkan kandidat: tambahan bobot lunak terkecil, lalu sebaran
+    /// (JP alokasi yang sama pada hari itu), lalu posisi waktu, lalu ruang.
+    fn kandidat_terurut(&self, idx: usize) -> Vec<Kandidat> {
+        let unit = &self.units[idx];
+        let bobot_awal: u32 = pelanggaran_lunak(self.data, &self.terpasang)
+            .iter()
+            .map(|p| p.bobot)
+            .sum();
+        let mut dinilai: Vec<(u32, u32, u32, u32, String, Kandidat)> = self.kandidat[idx]
+            .iter()
+            .map(|k| {
+                let mut coba = self.terpasang.clone();
+                coba.push(ke_penempatan(self.data, unit, k));
+                let bobot: u32 = pelanggaran_lunak(self.data, &coba)
+                    .iter()
+                    .map(|p| p.bobot)
+                    .sum();
+                let jp_hari_ini: u32 = self
+                    .terpasang
+                    .iter()
+                    .filter(|p| {
+                        p.alokasi_id == self.data.alokasi[unit.alokasi_idx].id
+                            && p.hari_id == k.hari_id
+                    })
+                    .map(|p| p.panjang)
+                    .sum();
+                (
+                    bobot.saturating_sub(bobot_awal),
+                    jp_hari_ini,
+                    k.hari_urutan,
+                    k.urutan_mulai,
+                    k.ruang_id.clone().unwrap_or_default(),
+                    k.clone(),
+                )
+            })
+            .collect();
+        dinilai.sort_by(|a, b| {
+            (a.0, a.1, a.2, a.3, &a.4).cmp(&(b.0, b.1, b.2, b.3, &b.4))
+        });
+        dinilai.into_iter().map(|x| x.5).collect()
+    }
+
+    /// Pemeriksaan maju: tiap unit tersisa harus masih punya minimal satu
+    /// kandidat yang tidak ditolak penempatan saat ini.
+    fn maju_masih_mungkin(&self, dari: usize) -> Option<String> {
+        for idx in dari..self.units.len() {
+            let unit = &self.units[idx];
+            let mut hitung: BTreeMap<String, u32> = BTreeMap::new();
+            let mut ada = false;
+            for k in &self.kandidat[idx] {
+                let alasan = alasan_tolak(self.data, unit, k, &self.terpasang);
+                if alasan.is_empty() {
+                    ada = true;
+                    break;
+                }
+                for a in alasan {
+                    *hitung.entry(a).or_default() += 1;
+                }
+            }
+            if !ada {
+                let mut daftar: Vec<(String, u32)> = hitung.into_iter().collect();
+                daftar.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                let sebab: Vec<String> = daftar
+                    .into_iter()
+                    .take(4)
+                    .map(|(alasan, jumlah)| format!("{alasan} ({jumlah} kandidat)"))
+                    .collect();
+                return Some(format!(
+                    "unit alokasi {} sesi {} untuk {} kehabisan kandidat: {}",
+                    self.data.alokasi[unit.alokasi_idx].id,
+                    unit.sesi_ke,
+                    unit.peserta.join("+"),
+                    sebab.join("; ")
+                ));
+            }
+        }
+        None
+    }
+
+    fn cari(&mut self, idx: usize) -> bool {
+        if idx == self.units.len() {
+            return true;
+        }
+        if self.terpasang.len() > self.terdalam.len() {
+            self.terdalam = self.terpasang.clone();
+        }
+        let unit = self.units[idx].clone();
+        let mut hitung_alasan: BTreeMap<String, u32> = BTreeMap::new();
+        for kandidat in self.kandidat_terurut(idx) {
+            if self.batas_tercapai {
+                return false;
+            }
+            self.node += 1;
+            if self.node > self.batas_node {
+                self.batas_tercapai = true;
+                return false;
+            }
+            let alasan = alasan_tolak(self.data, &unit, &kandidat, &self.terpasang);
+            if !alasan.is_empty() {
+                for a in alasan {
+                    *hitung_alasan.entry(a).or_default() += 1;
+                }
+                continue;
+            }
+            self.terpasang.push(ke_penempatan(self.data, &unit, &kandidat));
+            if let Some(sebab) = self.maju_masih_mungkin(idx + 1) {
+                self.catat_alasan(idx + 1, vec![sebab]);
+                self.terpasang.pop();
+                self.backtrack += 1;
+                continue;
+            }
+            if self.cari(idx + 1) {
+                return true;
+            }
+            self.terpasang.pop();
+            self.backtrack += 1;
+        }
+        if !hitung_alasan.is_empty() {
+            let mut daftar: Vec<(String, u32)> = hitung_alasan.into_iter().collect();
+            daftar.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            let ringkas: Vec<String> = daftar
+                .into_iter()
+                .take(8)
+                .map(|(alasan, jumlah)| {
+                    format!(
+                        "alokasi {} sesi {} ({}): {alasan} — {jumlah} kandidat ditolak",
+                        self.data.alokasi[unit.alokasi_idx].id,
+                        unit.sesi_ke,
+                        unit.peserta.join("+")
+                    )
+                })
+                .collect();
+            self.catat_alasan(idx, ringkas);
+        }
+        false
+    }
+}
+
+pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
+    let masalah = validasi(data);
+    if ada_galat(&masalah) {
+        let alasan: Vec<String> = masalah
+            .iter()
+            .filter(|m| m.tingkat == Tingkat::Galat)
+            .map(|m| m.pesan.clone())
+            .collect();
+        return Hasil {
+            status: StatusHasil::Gagal,
+            penempatan: Vec::new(),
+            pelanggaran_lunak: Vec::new(),
+            total_bobot_lunak: 0,
+            node: 0,
+            backtrack: 0,
+            alasan_gagal: alasan,
+            masalah_validasi: masalah,
+        };
+    }
+
+    let mut units = kembangkan_unit(data);
+    let mut kandidat: Vec<Vec<Kandidat>> =
+        units.iter().map(|u| kandidat_unit(data, u)).collect();
+
+    // Unit paling terkendala lebih dulu; unit yang terikat aturan
+    // mulai_bersamaan/berurutan didahulukan agar pasangannya cepat terkunci.
+    let terikat = |unit: &Unit| -> bool {
+        let id = &data.alokasi[unit.alokasi_idx].id;
+        data.aturan.iter().any(|a| match &a.jenis {
+            AturanJenis::MulaiBersamaan { alokasi_ids } => alokasi_ids.contains(id),
+            AturanJenis::Berurutan { sebelum, sesudah } => sebelum == id || sesudah == id,
+            _ => false,
+        })
+    };
+    let mut urutan: Vec<usize> = (0..units.len()).collect();
+    urutan.sort_by(|&a, &b| {
+        let (ua, ub) = (&units[a], &units[b]);
+        (!terikat(ua), kandidat[a].len(), std::cmp::Reverse(ua.panjang))
+            .cmp(&(!terikat(ub), kandidat[b].len(), std::cmp::Reverse(ub.panjang)))
+            .then(
+                data.alokasi[ua.alokasi_idx]
+                    .id
+                    .cmp(&data.alokasi[ub.alokasi_idx].id),
+            )
+            .then(ua.peserta.cmp(&ub.peserta))
+            .then(ua.sesi_ke.cmp(&ub.sesi_ke))
+    });
+    units = urutan.iter().map(|&i| units[i].clone()).collect();
+    kandidat = urutan.iter().map(|&i| kandidat[i].clone()).collect();
+
+    let mut pencari = Pencari {
+        data,
+        units,
+        kandidat,
+        terpasang: Vec::new(),
+        batas_node: konfigurasi.batas_node,
+        node: 0,
+        backtrack: 0,
+        batas_tercapai: false,
+        terdalam: Vec::new(),
+        alasan_terdalam: Vec::new(),
+        kedalaman_alasan: 0,
+    };
+    let berhasil = pencari.cari(0);
+
+    let (status, penempatan, alasan_gagal) = if berhasil {
+        let mut p = pencari.terpasang.clone();
+        urutkan_penempatan(data, &mut p);
+        (StatusHasil::Berhasil, p, Vec::new())
+    } else if pencari.batas_tercapai {
+        let mut p = pencari.terdalam.clone();
+        urutkan_penempatan(data, &mut p);
+        (
+            StatusHasil::BatasNode,
+            p,
+            vec![format!(
+                "batas node {} tercapai; belum terbukti mustahil — naikkan batas atau longgarkan aturan keras",
+                konfigurasi.batas_node
+            )],
+        )
+    } else {
+        let mut p = pencari.terdalam.clone();
+        urutkan_penempatan(data, &mut p);
+        let mut alasan = pencari.alasan_terdalam.clone();
+        if alasan.is_empty() {
+            alasan.push("tidak ada penempatan yang memenuhi semua aturan keras".into());
+        }
+        (StatusHasil::Gagal, p, alasan)
+    };
+
+    let pelanggaran = pelanggaran_lunak(data, &penempatan);
+    let total_bobot = pelanggaran.iter().map(|p| p.bobot).sum();
+    Hasil {
+        status,
+        penempatan,
+        pelanggaran_lunak: pelanggaran,
+        total_bobot_lunak: total_bobot,
+        node: pencari.node,
+        backtrack: pencari.backtrack,
+        alasan_gagal,
+        masalah_validasi: masalah,
+    }
+}
+
+fn urutkan_penempatan(data: &Data, penempatan: &mut [Penempatan]) {
+    let urutan_hari = |id: &str| {
+        data.hari.iter().find(|h| h.id == id).map(|h| h.urutan).unwrap_or(0)
+    };
+    penempatan.sort_by(|a, b| {
+        let kunci = |p: &Penempatan| {
+            (
+                urutan_hari(&p.hari_id),
+                urutan_penempatan(data, p).map(|(mulai, _)| mulai).unwrap_or(0),
+                p.alokasi_id.clone(),
+                p.peserta.clone(),
+                p.sesi_ke,
+            )
+        };
+        kunci(a).cmp(&kunci(b))
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dua hari, masing-masing: belajar, belajar, istirahat, belajar, belajar.
+    fn data_dasar() -> Data {
+        let mut d = Data::default();
+        for (hari, urutan) in [("H1", 1), ("H2", 2)] {
+            d.hari.push(Hari { id: hari.into(), nama: hari.into(), urutan });
+            let jenis = [
+                JenisSlot::Belajar,
+                JenisSlot::Belajar,
+                JenisSlot::Istirahat,
+                JenisSlot::Belajar,
+                JenisSlot::Belajar,
+            ];
+            for (i, j) in jenis.into_iter().enumerate() {
+                d.slot.push(Slot {
+                    id: format!("{hari}-S{}", i + 1),
+                    hari_id: hari.into(),
+                    urutan: (i + 1) as u32,
+                    mulai: format!("{:02}:00", 7 + i),
+                    selesai: format!("{:02}:45", 7 + i),
+                    jenis: j,
+                });
+            }
+        }
+        d.guru.push(Guru { id: "G1".into(), nama: "Guru 1".into() });
+        d.guru.push(Guru { id: "G2".into(), nama: "Guru 2".into() });
+        d.mapel.push(Mapel { id: "M1".into(), nama: "Mapel 1".into() });
+        d.rombel.push(Rombel { id: "R1".into(), nama: "Rombel 1".into() });
+        d.rombel.push(Rombel { id: "R2".into(), nama: "Rombel 2".into() });
+        d
+    }
+
+    fn alokasi(id: &str, guru: &str, peserta: &[&str], total: u32, blok: u32, mode: ModeAlokasi) -> Alokasi {
+        Alokasi {
+            id: id.into(),
+            mapel_id: "M1".into(),
+            guru_ids: vec![guru.into()],
+            peserta: peserta.iter().map(|s| s.to_string()).collect(),
+            ruang_ids: vec![],
+            total_jp: total,
+            blok,
+            mode,
+            grup_paralel: None,
+        }
+    }
+
+    fn aturan(id: &str, kekuatan: Kekuatan, jenis: AturanJenis) -> Aturan {
+        Aturan { id: id.into(), kekuatan, bobot: 5, jenis }
+    }
+
+    #[test]
+    fn blok_tidak_melintasi_istirahat() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 2, 2, ModeAlokasi::Terpisah));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil);
+        let slot = &h.penempatan[0].slot_ids;
+        assert!(
+            slot == &vec!["H1-S1".to_string(), "H1-S2".to_string()]
+                || slot == &vec!["H1-S4".to_string(), "H1-S5".to_string()],
+            "blok melintasi istirahat: {slot:?}"
+        );
+    }
+
+    #[test]
+    fn bentrok_guru_mustahil_dilaporkan() {
+        let mut d = data_dasar();
+        d.hari.retain(|h| h.id == "H1");
+        d.slot.retain(|s| s.hari_id == "H1");
+        // 4 slot belajar; dua alokasi guru sama masing-masing 4 JP.
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
+        d.alokasi.push(alokasi("A2", "G1", &["R2"], 4, 0, ModeAlokasi::Terpisah));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Gagal);
+        assert!(
+            h.alasan_gagal.iter().any(|a| a.contains("bentrok guru G1")),
+            "alasan: {:?}",
+            h.alasan_gagal
+        );
+    }
+
+    #[test]
+    fn gabungan_satu_sesi_terpisah_per_peserta() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1", "R2"], 2, 0, ModeAlokasi::Gabungan));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil);
+        assert_eq!(h.penempatan.len(), 2);
+        assert!(h.penempatan.iter().all(|p| p.peserta.len() == 2));
+
+        let mut d2 = data_dasar();
+        d2.alokasi.push(alokasi("A1", "G1", &["R1", "R2"], 2, 0, ModeAlokasi::Terpisah));
+        let h2 = selesaikan(&d2, &KonfigurasiSolver::default());
+        assert_eq!(h2.status, StatusHasil::Berhasil);
+        assert_eq!(h2.penempatan.len(), 4);
+    }
+
+    #[test]
+    fn mulai_bersamaan_kelompok_paralel() {
+        let mut d = data_dasar();
+        d.kelompok.push(Kelompok {
+            id: "K1".into(), nama: "Kelompok 1".into(), jenis: "agama".into(),
+            rombel_ids: vec!["R1".into()],
+        });
+        d.kelompok.push(Kelompok {
+            id: "K2".into(), nama: "Kelompok 2".into(), jenis: "agama".into(),
+            rombel_ids: vec!["R2".into()],
+        });
+        d.alokasi.push(alokasi("A1", "G1", &["K1"], 1, 0, ModeAlokasi::Gabungan));
+        d.alokasi.push(alokasi("A2", "G2", &["K2"], 1, 0, ModeAlokasi::Gabungan));
+        d.aturan.push(aturan("T1", Kekuatan::Keras, AturanJenis::MulaiBersamaan {
+            alokasi_ids: vec!["A1".into(), "A2".into()],
+        }));
+        // Kunci A1 ke H1-S4; A2 harus ikut.
+        d.aturan.push(aturan("T2", Kekuatan::Keras, AturanJenis::Larangan {
+            subjek: Subjek::Alokasi("A1".into()),
+            hari_id: Some("H2".into()),
+            slot_id: None,
+        }));
+        d.aturan.push(aturan("T3", Kekuatan::Keras, AturanJenis::BatasJam {
+            subjek: Subjek::Alokasi("A1".into()),
+            urutan_min: Some(4),
+            urutan_maks: Some(4),
+        }));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        assert!(h.penempatan.iter().all(|p| p.slot_mulai_id == "H1-S4"));
+    }
+
+    #[test]
+    fn berurutan_dan_tidak_hari_sama() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 2, 0, ModeAlokasi::Terpisah));
+        d.alokasi.push(alokasi("A2", "G2", &["R1"], 2, 0, ModeAlokasi::Terpisah));
+        d.aturan.push(aturan("T1", Kekuatan::Keras, AturanJenis::TidakHariSama {
+            alokasi_ids: vec!["A1".into()],
+        }));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil);
+        let hari_a1: Vec<&str> = h.penempatan.iter()
+            .filter(|p| p.alokasi_id == "A1").map(|p| p.hari_id.as_str()).collect();
+        assert_ne!(hari_a1[0], hari_a1[1]);
+
+        let mut d2 = data_dasar();
+        d2.alokasi.push(alokasi("A1", "G1", &["R1"], 1, 0, ModeAlokasi::Terpisah));
+        d2.alokasi.push(alokasi("A2", "G2", &["R1"], 1, 0, ModeAlokasi::Terpisah));
+        d2.aturan.push(aturan("T1", Kekuatan::Keras, AturanJenis::Berurutan {
+            sebelum: "A1".into(), sesudah: "A2".into(),
+        }));
+        let h2 = selesaikan(&d2, &KonfigurasiSolver::default());
+        assert_eq!(h2.status, StatusHasil::Berhasil, "{:?}", h2.alasan_gagal);
+        let a1 = h2.penempatan.iter().find(|p| p.alokasi_id == "A1").unwrap();
+        let a2 = h2.penempatan.iter().find(|p| p.alokasi_id == "A2").unwrap();
+        assert_eq!(a1.hari_id, a2.hari_id);
+        assert_eq!(
+            urutan_penempatan(&d2, a1).unwrap().1 + 1,
+            urutan_penempatan(&d2, a2).unwrap().0
+        );
+    }
+
+    #[test]
+    fn preferensi_lunak_yang_mustahil_dilaporkan() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 1, 0, ModeAlokasi::Terpisah));
+        d.aturan.push(aturan("T1", Kekuatan::Lunak, AturanJenis::Preferensi {
+            subjek: Subjek::Alokasi("A1".into()),
+            hari_id: Some("H2".into()),
+            slot_id: None,
+        }));
+        d.aturan.push(aturan("T2", Kekuatan::Keras, AturanJenis::Larangan {
+            subjek: Subjek::Alokasi("A1".into()),
+            hari_id: Some("H2".into()),
+            slot_id: None,
+        }));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil);
+        assert_eq!(h.pelanggaran_lunak.len(), 1);
+        assert_eq!(h.total_bobot_lunak, 5);
+    }
+
+    #[test]
+    fn distribusi_dan_maks_jp_keras() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
+        d.aturan.push(aturan("T1", Kekuatan::Keras, AturanJenis::Distribusi {
+            alokasi_id: "A1".into(), maks_jp_per_hari: 2,
+        }));
+        d.aturan.push(aturan("T2", Kekuatan::Keras, AturanJenis::MaksJp {
+            subjek: Subjek::Guru("G1".into()),
+            maks_per_hari: Some(2),
+            maks_per_minggu: Some(4),
+        }));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        for hari in ["H1", "H2"] {
+            let jp: u32 = h.penempatan.iter()
+                .filter(|p| p.hari_id == hari).map(|p| p.panjang).sum();
+            assert_eq!(jp, 2);
+        }
+    }
+
+    #[test]
+    fn deterministik() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1", "R2"], 3, 0, ModeAlokasi::Terpisah));
+        d.alokasi.push(alokasi("A2", "G2", &["R1"], 2, 2, ModeAlokasi::Terpisah));
+        let h1 = selesaikan(&d, &KonfigurasiSolver::default());
+        let h2 = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h1.status, StatusHasil::Berhasil);
+        assert_eq!(h1.penempatan, h2.penempatan);
+    }
+
+    #[test]
+    fn batas_node_jujur() {
+        let mut d = data_dasar();
+        d.alokasi.push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
+        let h = selesaikan(&d, &KonfigurasiSolver { batas_node: 1 });
+        assert_eq!(h.status, StatusHasil::BatasNode);
+        assert!(h.alasan_gagal[0].contains("belum terbukti mustahil"));
+    }
+}
