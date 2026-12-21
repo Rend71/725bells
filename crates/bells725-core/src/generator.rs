@@ -246,7 +246,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
     // tersebar; urutan mapel diacak per rombel menurut seed.
     let mut nomor_alokasi = 0usize;
     let mut beban_guru = vec![0u32; param.guru];
-    for r in 0..param.rombel {
+    for (r, _) in jumlah_rombel.iter().enumerate().take(param.rombel) {
         let mut mapel_urutan: Vec<usize> = (0..param.mapel).collect();
         acak.acak_urutan(&mut mapel_urutan);
         for &m in mapel_urutan.iter().take(param.alokasi_per_rombel) {

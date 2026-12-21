@@ -315,7 +315,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         // diketahui, ruang berkapasitas tidak dapat dibuktikan muat.
         let peserta_per_sesi: Vec<&[Id]> = match a.mode {
             ModeAlokasi::Gabungan => vec![a.peserta.as_slice()],
-            ModeAlokasi::Terpisah => a.peserta.iter().map(|p| std::slice::from_ref(p)).collect(),
+            ModeAlokasi::Terpisah => a.peserta.iter().map(std::slice::from_ref).collect(),
         };
         for peserta in peserta_per_sesi {
             let jumlah = data.jumlah_peserta(peserta);
