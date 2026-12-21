@@ -2,16 +2,19 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Benchmark grid 725Bells</title>
+<title>Benchmark grid 725Bells / 725Bells grid benchmark</title>
 <link rel="stylesheet" href="../ui/styles.css">
 </head>
 <body>
 <main class="utama">
-  <h1>Benchmark grid besar sintetis</h1>
+  <h1>Benchmark grid besar sintetis / Large synthetic grid benchmark</h1>
   <p class="catatan">Harness pengukuran DOM: proyeksi + render kartu seperti
   aplikasi, deteksi bentrok terindeks, pilih, dan pindah+render ulang.
-  Angka mesin ini saja; bukan Poco X6.</p>
-  <pre id="hasil">mengukur…</pre>
+  Angka mesin ini saja; bukan Poco X6. / DOM measurement harness:
+  projection + card rendering as in the app, indexed conflict
+  detection, selection, and move + re-render. This machine only;
+  not a Poco X6.</p>
+  <pre id="hasil">mengukur… / measuring…</pre>
   <div class="grid-bungkus"><div class="grid-jadwal" id="grid"></div></div>
 </main>
 <script type="module">
@@ -20,7 +23,7 @@ import {
   deteksiBentrok, kunciUnit, proyeksiTampilan, terapkanPerintah,
 } from "../ui/logic.mjs";
 
-const { data, penempatan } = buatKasusBesarSintetis(50); // 1.200 kartu
+const { data, penempatan } = buatKasusBesarSintetis(50); // 1.200 kartu / 1,200 cards
 const grid = document.querySelector("#grid");
 const baris = [];
 const ukur = (nama, fn) => {
@@ -60,15 +63,15 @@ function render(proyeksi) {
     }
   }
   grid.replaceChildren(fragmen);
-  void grid.offsetHeight; // paksa layout agar terukur
+  void grid.offsetHeight; // paksa layout agar terukur / force layout so it is measured
 }
 
-const indeks = ukur("indeks bentrok", () => buatIndeksBentrok(data, penempatan));
-const bentrok = ukur("deteksi bentrok", () => deteksiBentrok(data, penempatan, indeks));
-baris.push(`kartu: ${penempatan.length}, bentrok: ${bentrok.length}`);
-const proyeksi = ukur("proyeksi", () => proyeksiTampilan(data, penempatan));
-ukur("render DOM 1.200 kartu", () => render(proyeksi));
-ukur("pilih kartu (kelas + fokus)", () => {
+const indeks = ukur("indeks bentrok / conflict index", () => buatIndeksBentrok(data, penempatan));
+const bentrok = ukur("deteksi bentrok / conflict detection", () => deteksiBentrok(data, penempatan, indeks));
+baris.push(`kartu/cards: ${penempatan.length}, bentrok/conflicts: ${bentrok.length}`);
+const proyeksi = ukur("proyeksi / projection", () => proyeksiTampilan(data, penempatan));
+ukur("render DOM 1.200 kartu / render 1,200 DOM cards", () => render(proyeksi));
+ukur("pilih kartu (kelas + fokus) / select card (class + focus)", () => {
   const el = grid.querySelector(".kartu-jadwal");
   el.classList.add("terpilih");
   el.tabIndex = 0;
@@ -77,7 +80,7 @@ ukur("pilih kartu (kelas + fokus)", () => {
 });
 const mesin = buatMesinPerintah(buatDokumen(data, penempatan));
 const kunci = kunciUnit(penempatan[0]);
-ukur("pindah + proyeksi + render ulang", () => {
+ukur("pindah + proyeksi + render ulang / move + projection + re-render", () => {
   terapkanPerintah(mesin, { jenis: "pindah", kunci, hari_id: "H3", urutan: 6 });
   render(proyeksiTampilan(mesin.dokumen.data, mesin.dokumen.penempatan));
 });

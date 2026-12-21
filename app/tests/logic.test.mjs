@@ -1,4 +1,5 @@
 // Uji logika antarmuka: node --test app/tests/
+// EN: Interface-logic tests: node --test app/tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -27,6 +28,7 @@ import {
 } from "../ui/logic.mjs";
 
 // Muat data dummy generik yang sama dengan yang dipakai mode peramban.
+// EN: Load the same generic dummy data browser mode uses.
 const sumber = readFileSync(new URL("../ui/dummy-data.js", import.meta.url), "utf8");
 const jendela = {};
 new Function("window", sumber)(jendela);
@@ -41,6 +43,7 @@ test("hasil demo solver bebas bentrok menurut detektor antarmuka", () => {
 test("memindah kartu ke slot guru yang sama terdeteksi bentrok", () => {
   const penempatan = structuredClone(hasil.penempatan);
   // Dua sesi Matematika guru sama: paksa sesi kedua menimpa sesi pertama.
+  // EN: Two Mathematics sessions with the same teacher: force the second onto the first.
   const mat = penempatan
     .map((p, i) => [p, i])
     .filter(([p]) => p.guru_ids.includes("G-MAT"));
@@ -65,6 +68,7 @@ test("blok tidak boleh melintasi istirahat atau keluar hari", () => {
   const kartuBlok = hasil.penempatan.find((p) => p.panjang >= 2);
   assert.ok(kartuBlok);
   // Urutan 3 adalah belajar terakhir sebelum istirahat urutan 4 pada dummy.
+  // EN: Order 3 is the last learning slot before the order-4 break in the dummy data.
   const lintas = rencanaPindah(data, kartuBlok, "H1", 3);
   assert.equal(lintas.ok, false);
   assert.match(lintas.alasan, /istirahat/);
@@ -102,6 +106,7 @@ test("validasi alamat server cermin Rust", () => {
 test("dokumen: penempatan tersimpan dan termuat, hash cocok dengan Rust", () => {
   const dokumen = buatDokumen(data, hasil.penempatan, { revisi: 3 });
   // Vektor bersama dengan bells725-core dokumen.rs atas dummy yang sama.
+  // EN: Shared vector with bells725-core dokumen.rs over the same dummy data.
   assert.equal(
     hashDokumen(dokumen),
     "f137d57c5f66b952ca2f6dbc47743365a86cc495b9ad41d3c3ee242c44ba8244",
@@ -115,10 +120,12 @@ test("dokumen: penempatan tersimpan dan termuat, hash cocok dengan Rust", () => 
   assert.equal(dimuat.revisi, 3);
   assert.equal(hashDokumen(dimuat), hashDokumen(dokumen));
   // Data polos lama dimigrasikan tanpa penempatan.
+  // EN: Legacy plain data migrates without placements.
   const lama = dokumenDariTeks(JSON.stringify(data));
   assert.equal(lama.revisi, 0);
   assert.deepEqual(lama.penempatan, []);
   // Hash rusak ditolak jujur.
+  // EN: A damaged hash is rejected honestly.
   const rusak = JSON.parse(dokumenKeTeks(dokumen));
   rusak.penempatan[0].hari_id = rusak.penempatan[0].hari_id === "H1" ? "H2" : "H1";
   assert.throws(() => dokumenDariTeks(JSON.stringify(rusak)), /hashTidakCocok/);
@@ -131,6 +138,7 @@ test("perintah sama dari jalur berbeda menghasilkan hash sama; undo/redo", () =>
   const hariLain = data.hari.find((h) => h.id !== kartu.hari_id).id;
   // Tiga "jalur" (seret/ketuk/keyboard/formulir) semuanya membuat
   // objek perintah yang sama; hash hasil wajib identik.
+  // EN: Three paths (drag/tap/keyboard/form) all build the same command object; result hashes must be identical.
   const hashJalur = ["seret", "ketuk", "keyboard"].map(() => {
     const mesin = buatMesinPerintah(buatDokumen(data, hasil.penempatan));
     const perintah = { jenis: "pindah", kunci, hari_id: hariLain, urutan: slotAsal.urutan };
@@ -150,6 +158,7 @@ test("perintah sama dari jalur berbeda menghasilkan hash sama; undo/redo", () =>
   assert.equal(ulangiPerintah(mesin).ok, true);
   assert.equal(hashDokumen(mesin.dokumen), hashJalur[0]);
   // Perintah keras ditolak tanpa mengubah dokumen.
+  // EN: Hard commands are rejected without changing the document.
   const blok = hasil.penempatan.find((p) => p.panjang >= 2);
   const sebelum = hashDokumen(mesin.dokumen);
   const tolak = terapkanPerintah(mesin, {
@@ -165,19 +174,23 @@ test("pratinjau bentrok tiga keadaan dan tawaran tukar eksplisit", () => {
   const [pertama, kedua] = mat;
   const slotPertama = data.slot.find((s) => s.id === pertama.slot_mulai_id);
   // Ke slot guru yang sama: lunak beralasan, dengan tawaran tukar.
+  // EN: Onto the same teacher's slot: soft with a reason and a swap offer.
   const lunak = pratinjauPindah(data, hasil.penempatan, kunciUnit(kedua), pertama.hari_id, slotPertama.urutan, indeks);
   assert.equal(lunak.keadaan, "lunak");
   assert.ok(lunak.alasan.some((a) => a.kode === "bentrok.guru"));
   // Melintasi istirahat: keras.
+  // EN: Crossing a break: hard.
   const blok = hasil.penempatan.find((p) => p.panjang >= 2);
   const keras = pratinjauPindah(data, hasil.penempatan, kunciUnit(blok), "H1", 3, indeks);
   assert.equal(keras.keadaan, "keras");
   assert.equal(keras.kode, "pindah.lintasIstirahat");
   // Posisi sendiri: bersih sama (batal bersih).
+  // EN: Own position: clean and identical (clean cancel).
   const sama = pratinjauPindah(data, hasil.penempatan, kunciUnit(pertama), pertama.hari_id, slotPertama.urutan, indeks);
   assert.equal(sama.keadaan, "bersih");
   assert.equal(sama.sama, true);
   // Tukar eksplisit lewat perintah, lalu undo mengembalikan.
+  // EN: Explicit swap via command, then undo restores it.
   if (lunak.tawaranTukar) {
     const mesin = buatMesinPerintah(buatDokumen(data, hasil.penempatan));
     const hashAwal = hashDokumen(mesin.dokumen);
@@ -212,6 +225,7 @@ test("indeks bentrok grid besar sintetis menemukan bentrok yang sama", () => {
   const bentrok = deteksiBentrok(besar.data, besar.penempatan, indeks);
   assert.ok(bentrok.length > 0, "kasus besar memang memuat bentrok");
   // Setiap bentrok yang dilaporkan benar-benar berbagi slot.
+  // EN: Every reported conflict truly shares a slot.
   for (const b of bentrok.slice(0, 50)) {
     const [a, c] = [besar.penempatan[b.indeks[0]], besar.penempatan[b.indeks[1]]];
     assert.ok(a.slot_ids.some((s) => c.slot_ids.includes(s)));
@@ -219,6 +233,7 @@ test("indeks bentrok grid besar sintetis menemukan bentrok yang sama", () => {
 });
 
 // --- Fase 2 ------------------------------------------------------------------
+// EN: Phase 2.
 import {
   csvMatriks,
   daftarBelumTerpasang,
@@ -248,10 +263,12 @@ test("kunci sel: perintah kunci, pindah ditolak, undo/redo, tersimpan", () => {
   assert.equal(pratinjau.keadaan, "keras");
   assert.equal(pratinjau.kode, "kunci.terkunci");
   // Tersimpan di dokumen v2 dan termuat utuh.
+  // EN: Stored in document v2 and loaded intact.
   const dimuat = dokumenDariTeks(dokumenKeTeks(mesin.dokumen));
   assert.deepEqual(dimuat.kunci, [kunci]);
   assert.equal(hashDokumen(dimuat), hashDokumen(mesin.dokumen));
   // Undo membuka kunci, redo mengunci lagi.
+  // EN: Undo unlocks, redo locks again.
   assert.equal(urungkanPerintah(mesin).ok, true);
   assert.deepEqual(mesin.dokumen.kunci, []);
   assert.equal(ulangiPerintah(mesin).ok, true);
@@ -267,6 +284,7 @@ test("sunting-data: ganti nama mempertahankan kartu, ubah alokasi menggugurkan",
   assert.equal(r1.dibuang, 0);
   assert.equal(mesin.dokumen.penempatan.length, hasil.penempatan.length);
   // Ubah total JP satu alokasi: sesi berlebih gugur dan dilaporkan.
+  // EN: Change one allocation's total periods: excess sessions drop and are reported.
   const dataBaru2 = structuredClone(mesin.dokumen.data);
   const alokasi = dataBaru2.alokasi[0];
   alokasi.total_jp = Math.max(1, alokasi.total_jp - 1);
@@ -332,6 +350,7 @@ test("ekspor setara: CSV matriks, XLSX sel per sel, CSV penempatan bolak-balik",
     assert.deepEqual(barisCsv[i + 1].slice(4), matriks.baris[i].sel);
   }
   // XLSX: baca ZIP simpan + XML lembar, bandingkan sel per sel.
+  // EN: XLSX: read the stored ZIP plus sheet XML and compare cell by cell.
   const xlsx = xlsxMatriks(data, hasil.penempatan);
   assert.equal(String.fromCharCode(xlsx[0], xlsx[1]), "PK");
   const teksZip = new TextDecoder("utf-8", { fatal: false }).decode(xlsx);
@@ -341,6 +360,7 @@ test("ekspor setara: CSV matriks, XLSX sel per sel, CSV penempatan bolak-balik",
   const selCsvDatar = barisCsv.flat().filter((s) => s !== "");
   assert.deepEqual(selXlsx, selCsvDatar);
   // CSV penempatan ekspor -> urai balik: jumlah dan isi sama.
+  // EN: Placement CSV export parsed back: same count and content.
   const proyeksi = proyeksiTampilan(data, hasil.penempatan);
   const balik = uraiCsvPenempatan(csvPenempatan(proyeksi));
   assert.equal(balik.length, hasil.penempatan.length);

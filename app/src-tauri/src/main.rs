@@ -5,6 +5,7 @@
 //! `bells725-core`; tidak ada jaringan, login, atau token nyata di
 //! prototipe ini. Build publik steril: tanpa alamat server, identitas
 //! organisasi, atau data pengguna tertanam.
+//! EN: 725Bells Tauri prototype shell: wraps the service as Tauri commands and manages solver cancellation state. All scheduling logic lives in bells725-core; no network, sign-in, or real tokens, and the public build embeds no server address, organisation identity, or user data.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -16,6 +17,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Token pembatalan solver yang sedang berjalan, bila ada.
+/// EN: Cancellation token of the running solver, if any.
 #[derive(Default)]
 struct KeadaanSolver {
     token: Mutex<Option<TokenBatal>>,
@@ -44,6 +46,7 @@ fn muat_dummy() -> String {
 
 /// Solver berjalan di utas pekerja agar antarmuka tetap responsif;
 /// progres dikirim sebagai event `progres-solver`.
+/// EN: The solver runs on a worker thread so the interface stays responsive; progress is sent as progres-solver events.
 #[tauri::command]
 async fn selesaikan(
     app: AppHandle,
@@ -157,5 +160,5 @@ fn main() {
             periksa_alamat_server
         ])
         .run(tauri::generate_context!())
-        .expect("gagal menjalankan aplikasi 725Bells");
+        .expect("gagal menjalankan aplikasi 725Bells / could not start the 725Bells app");
 }

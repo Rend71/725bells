@@ -22,8 +22,8 @@
   "bundle": {
     "active": true,
     "category": "Education",
-    "longDescription": "725Bells adalah perangkat lunak penjadwalan sumber terbuka: solver berjalan di perangkat, data dummy generik, tanpa alamat server atau kredensial tertanam.",
-    "shortDescription": "Penjadwalan offline-first (prototipe)",
+    "longDescription": "725Bells adalah perangkat lunak penjadwalan sumber terbuka: solver berjalan di perangkat, data dummy generik, tanpa alamat server atau kredensial tertanam. / 725Bells is open-source scheduling software: the solver runs on-device, with generic dummy data and no embedded server address or credentials.",
+    "shortDescription": "Penjadwalan offline-first (prototipe) / Offline-first scheduling (prototype)",
     "targets": [
       "deb",
       "appimage"

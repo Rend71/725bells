@@ -6,6 +6,7 @@
 // dan simpan draf tidak bercabang. Di dalam Tauri kerja berat lewat
 // perintah Rust; di peramban biasa mode cadangan memakai data dummy
 // tertanam dan menyatakan solver Tauri tidak tersedia secara jujur.
+// EN: 725Bells interface: timetable state lives in the canonical document; every move path produces the same command via logic.mjs, so undo/redo, validation, and drafts never diverge. Heavy work goes through Rust in Tauri; plain browsers use embedded dummy data and honestly state the Tauri solver is unavailable.
 import {
   bebanGuru,
   csvMatriks,
@@ -47,6 +48,7 @@ import {
   buatPenerjemah,
   KUNCI_BAHASA,
   labelDummy,
+  labelDummyTeks,
   terjemahkanPesanRust,
 } from "./i18n.mjs";
 
@@ -55,15 +57,15 @@ const invoke = tauri ? (cmd, args) => tauri.invoke(cmd, args) : null;
 const gerakDikurangi = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const keadaan = {
-  mesin: null, // mesin perintah; dokumen = mesin.dokumen
+  mesin: null, // mesin perintah; dokumen = mesin.dokumen / command engine; document = mesin.dokumen
   terpilihKunci: null,
-  modeAmbilKunci: null, // keyboard: kartu sedang diambil
-  tabKunci: null, // roving tabindex kartu
+  modeAmbilKunci: null, // keyboard: kartu sedang diambil / keyboard: card picked up
+  tabKunci: null, // roving tabindex kartu / card roving tabindex
   hariPonsel: null,
   imporTertunda: null,
   solverJalan: false,
   generasiSolver: 0,
-  pratinjauSolver: null, // hasil solver belum diterapkan
+  pratinjauSolver: null, // hasil solver belum diterapkan / solver result not yet applied
   bahasa: "id",
   viewAktif: "jadwal",
   dataDummy: false,
@@ -92,6 +94,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const dokumen = () => keadaan.mesin.dokumen;
 // Hash dokumen di-cache per objek dokumen: pada grid 1.200 kartu
 // hitung ulang penuh terukur ±50 ms, terlalu mahal untuk tiap render.
+// EN: Document hash is cached per document object; full recomputation on a 1,200-card grid costs ~50 ms, too much per render.
 const cacheHash = new WeakMap();
 function hashDokumenCache(dok) {
   if (!cacheHash.has(dok)) cacheHash.set(dok, hashDokumen(dok));
@@ -104,6 +107,9 @@ const kunciSet = () => new Set(dokumen().kunci || []);
 let t = buatPenerjemah("id");
 const pesanRust = (pesan) => terjemahkanPesanRust(pesan, keadaan.bahasa);
 const namaTampil = (nama) => labelDummy(nama, keadaan.bahasa, keadaan.dataDummy);
+const labelEkspor = (teks) => labelDummyTeks(teks, keadaan.bahasa, keadaan.dataDummy);
+// EN: Download file names follow the interface language.
+const namaBerkas = (id, en) => (keadaan.bahasa === "en" ? en : id);
 const galatTampil = (galat) => {
   const teks = String(galat?.message || galat || "");
   return teks.includes(".") && !teks.includes(" ") ? t(teks) : pesanRust(teks);
@@ -140,6 +146,7 @@ function renderSumber() {
 
 /// Lencana status dari status validator dokumen (lokal atau Rust),
 /// bukan dari klaim solver semata.
+/// EN: Status badge from the document validator status (local or Rust), not from solver claims alone.
 function renderLencana() {
   const el = $("#lencana-status");
   if (!keadaan.mesin) { el.textContent = "—"; return; }
@@ -180,6 +187,7 @@ function tintMapel(mapelId) {
 }
 
 // --- Toast dengan tombol Urungkan -------------------------------------------
+// EN: Toast with an Undo button.
 function toast(jenis, kunci, parameter = {}, opsi = {}) {
   const wadah = $("#toast-wadah");
   const el = document.createElement("div");
@@ -209,6 +217,7 @@ function toast(jenis, kunci, parameter = {}, opsi = {}) {
 }
 
 // --- Navigasi, tema & bahasa ---------------------------------------------
+// EN: Navigation, theme, and language.
 function tampilView(nama) {
   keadaan.viewAktif = nama;
   $$(".view").forEach((v) => v.classList.toggle("aktif", v.id === `view-${nama}`));
@@ -240,6 +249,7 @@ function terapkanBahasa(bahasa, simpan = true) {
   });
   $$("[data-i18n-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
   $$("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  $$("[data-i18n-content]").forEach((el) => el.setAttribute("content", t(el.dataset.i18nContent)));
   $$("[data-bahasa]").forEach((b) => {
     const aktif = b.dataset.bahasa === keadaan.bahasa;
     b.setAttribute("aria-pressed", String(aktif));
@@ -287,6 +297,7 @@ terapkanTema((() => {
 })());
 
 // --- Keadaan dokumen: sesudah setiap perintah --------------------------------
+// EN: Document state after every command.
 
 function segarkanTombolRiwayat() {
   $("#tombol-urungkan").disabled = !keadaan.mesin || keadaan.mesin.tumpukanUrung.length === 0;
@@ -295,6 +306,7 @@ function segarkanTombolRiwayat() {
 
 /// Status validator: hitung lokal seketika; di Tauri minta putusan
 /// validator independen Rust (generasi menjaga hasil basi dibuang).
+/// EN: Validator status: computed locally at once; in Tauri the independent Rust validator decides (generation discards stale results).
 function segarkanStatusValidator() {
   const dok = dokumen();
   const bentrok = deteksiBentrok(dok.data, dok.penempatan);
@@ -314,7 +326,7 @@ function segarkanStatusValidator() {
       };
       renderLencana();
     })
-    .catch(() => { /* status lokal tetap tampil; tidak dikarang */ });
+    .catch(() => { /* status lokal tetap tampil; tidak dikarang / local status stays shown; nothing invented */ });
 }
 
 function sesudahDokumenBerubah(opsi = {}) {
@@ -331,6 +343,7 @@ function sesudahDokumenBerubah(opsi = {}) {
 // Autosave draf dokumen kanonis (Fase 2): debounce sesudah perintah
 // pengguna. Muat awal dummy tidak mengaktifkan autosave agar autosave
 // sesi sebelumnya tidak tertimpa sebelum pengguna memilih memuatnya.
+// EN: Canonical-document draft autosave, debounced after user commands; initial dummy load does not enable autosave, so a previous session's autosave is not overwritten before the user chooses to load it.
 function jadwalkanAutosave() {
   if (!keadaan.autosaveAktif || !keadaan.mesin) return;
   clearTimeout(keadaan.autosaveTimer);
@@ -372,6 +385,7 @@ function renderStatusAutosave() {
 }
 
 /// Terapkan perintah lewat mesin; animasi FLIP kartu yang berpindah.
+/// EN: Apply a command through the engine, with FLIP animation for moved cards.
 function jalankanPerintah(perintah, opsi = {}) {
   const kunciAnimasi = opsi.kunciAnimasi || perintah.kunci || null;
   const sebelum = kunciAnimasi ? elemenKartu(kunciAnimasi)?.getBoundingClientRect() : null;
@@ -452,6 +466,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // --- Grid jadwal -----------------------------------------------------------
+// EN: Timetable grid.
 function modePonsel() {
   return matchMedia("(max-width: 760px)").matches;
 }
@@ -542,6 +557,7 @@ function renderGrid(opsi = {}) {
   });
 
   // Sel slot: target ketuk/seret/keyboard, termasuk di bawah kartu.
+  // EN: Slot cells: tap/drag/keyboard targets, including under cards.
   for (const hari of hariTampil) {
     for (const slot of hari.slot) {
       const el = document.createElement("div");
@@ -557,6 +573,7 @@ function renderGrid(opsi = {}) {
   }
 
   // Kartu dari proyeksi bersama.
+  // EN: Cards come from the shared projection.
   if (!keadaan.tabKunci || !penempatan.some((k) => kunciUnit(k) === keadaan.tabKunci)) {
     keadaan.tabKunci = penempatan.length ? kunciUnit(penempatan[0]) : null;
   }
@@ -597,6 +614,7 @@ function renderGrid(opsi = {}) {
   renderDetail();
 
   // Fokus tidak hancur oleh render ulang.
+  // EN: Focus survives re-rendering.
   if (opsi.fokusKunci) {
     elemenKartu(opsi.fokusKunci)?.focus({ preventScroll: true });
   } else if (opsi.fokusSlot) {
@@ -669,6 +687,7 @@ function pilihKartu(kunci, opsi = {}) {
 }
 
 // --- Percobaan pindah: satu pintu untuk semua jalur --------------------------
+// EN: Move attempts: one door for every path.
 
 function teksAlasan(pratinjau) {
   return pratinjau.alasan
@@ -679,6 +698,7 @@ function teksAlasan(pratinjau) {
 /// Coba pindah; pratinjau menentukan bersih/lunak/keras.
 /// opsi.konfirmasiLunak: jalur seret (pratinjau chip sudah terlihat
 /// selama seret) dan tombol "Tetap pindah" melewati strip konfirmasi.
+/// EN: Try a move; the preview decides clean/soft/hard. Drag and the Move-anyway button skip the confirmation strip.
 function cobaPindah(kunci, hariId, urutan, opsi = {}) {
   const pratinjau = pratinjauPindah(dataAktif(), penempatanAktif(), kunci, hariId, urutan, indeksTerakhir, kunciSet());
   if (pratinjau.sama) {
@@ -756,6 +776,7 @@ $("#konfirmasi-tukar").addEventListener("click", () => {
 // --- Tooltip hover/fokus + peek tekan-tahan ---------------------------------
 // Informasi penting tidak hanya hidup di tooltip: panel detail memuat
 // isi yang sama. Jeda hover pertama 450 ms, mode hangat 80 ms.
+// EN: Hover/focus tooltip plus press-and-hold peek; important information also lives in the detail panel. First hover delay 450 ms, warm mode 80 ms.
 const tooltip = { timer: null, kunci: null, terakhirTutup: 0 };
 function isiTooltip(kunci) {
   const kartu = kartuProyeksi(kunci);
@@ -763,7 +784,7 @@ function isiTooltip(kunci) {
   const bentrokKartu = (proyeksiTerakhir?.bentrok || []).filter((b) => b.kunci.includes(kunci));
   return `
     <strong>${lolosHtml(namaTampil(kartu.mapelNama))}</strong>
-    ${lolosHtml(namaTampil(kartu.hariNama))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))} (${kartu.panjang} ${keadaan.bahasa === "en" ? "periods" : "JP"})<br>
+    ${lolosHtml(namaTampil(kartu.hariNama))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))} (${t("detail.panjangJp", { panjang: kartu.panjang })})<br>
     ${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}<br>
     ${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}${kartu.ruangNama ? ` · ${lolosHtml(namaTampil(kartu.ruangNama))}` : ""}
     ${bentrokKartu.map((b) => `<br><span class="tooltip-bentrok">⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</span>`).join("")}`;
@@ -804,6 +825,7 @@ function jadwalkanTooltip(kunci, jangkar) {
 // Mouse/pena: ambang gerak 4 px. Sentuh: tekan-tahan 380 ms mengambil
 // kartu (gulir bebas sebelum itu); lepas tanpa bergerak = peek + detail.
 // Esc/pointercancel membatalkan bersih.
+// EN: Pointer Events: mouse/touch/pen dragging in one path. Mouse/pen threshold 4 px; touch press-and-hold 380 ms picks up a card (free scrolling before that); release without moving is peek + detail. Esc/pointercancel cancel cleanly.
 const seret = {
   aktif: false, menunggu: false, pointerId: null, kunci: null,
   jenisPointer: null, awalX: 0, awalY: 0, timerTahan: null,
@@ -884,6 +906,7 @@ function perbaruiTargetSeret(x, y) {
   );
   seret.pratinjau = pratinjau;
   // Snap preview sepanjang blok pada kolom hari tujuan.
+  // EN: Snap preview along the block in the destination day column.
   seret.snap?.remove();
   const kartu = kartuProyeksi(seret.kunci);
   const hari = proyeksiTerakhir.hari.find((h) => h.id === hariId);
@@ -935,10 +958,12 @@ function akhiriSeret(e, batal) {
     bersihkanSeret();
     seret.klikDitekan = true;
     // Chip pratinjau terlihat selama seret: drop adalah konfirmasi.
+    // EN: The preview chip is visible while dragging: dropping is the confirmation.
     cobaPindah(kunci, target.hariId, target.urutan, { konfirmasiLunak: true });
     return;
   }
   // Batal/invalid: ghost meluncur pulang, lalu keadaan bersih.
+  // EN: Cancel/invalid: the ghost glides home, then state is clean.
   if (ghost && asal && !gerakDikurangi()) {
     const rectAsal = asal.getBoundingClientRect();
     const sekarang = ghost.getBoundingClientRect();
@@ -990,6 +1015,7 @@ gridEl.addEventListener("pointerdown", (e) => {
   seret.menunggu = true;
   if (e.pointerType === "touch") {
     // Tekan-tahan: peek + ambil kartu. Gulir sebelum 380 ms membatalkan.
+    // EN: Press-and-hold: peek plus pick up the card; scrolling before 380 ms cancels.
     seret.timerTahan = setTimeout(() => {
       if (!seret.menunggu) return;
       pilihKartu(seret.kunci);
@@ -1014,6 +1040,7 @@ gridEl.addEventListener("pointermove", (e) => {
   if (seret.jenisPointer === "touch") {
     if (jarak > 10) {
       // Jari bergerak sebelum tekan-tahan: ini gulir, bukan seret.
+      // EN: Finger moved before press-and-hold: this is scrolling, not dragging.
       clearTimeout(seret.timerTahan);
       seret.menunggu = false;
     }
@@ -1023,6 +1050,7 @@ gridEl.addEventListener("pointermove", (e) => {
   }
 });
 // Cegah gulir sesudah kartu sentuh terambil.
+// EN: Prevent scrolling once a touch card is picked up.
 gridEl.addEventListener("touchmove", (e) => {
   if (seret.aktif) e.preventDefault();
 }, { passive: false });
@@ -1035,6 +1063,7 @@ gridEl.addEventListener("pointerup", (e) => {
       Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY) <= 10;
     if (peekSaja) {
       // Peek: detail sudah tampil, seret dibatalkan bersih.
+      // EN: Peek: detail is shown and dragging is cancelled cleanly.
       bersihkanSeret();
       seret.klikDitekan = true;
       sembunyikanTooltip();
@@ -1064,6 +1093,7 @@ document.addEventListener("keydown", (e) => {
 $(".grid-bungkus").addEventListener("scroll", sembunyikanTooltip, { passive: true });
 
 // Ketuk-pindah permanen (jalur cadangan satu pointer, WCAG 2.5.7).
+// EN: Permanent tap-to-move (single-pointer fallback path, WCAG 2.5.7).
 gridEl.addEventListener("click", (e) => {
   if (seret.klikDitekan) { seret.klikDitekan = false; return; }
   const elKartu = e.target.closest?.(".kartu-jadwal");
@@ -1072,6 +1102,7 @@ gridEl.addEventListener("click", (e) => {
     const kunci = elKartu.dataset.kunci;
     if (keadaan.terpilihKunci && keadaan.terpilihKunci !== kunci) {
       // Slot terisi dapat dituju: pindah ke posisi kartu itu.
+      // EN: Occupied slots can be targeted: move onto that card's position.
       cobaPindah(keadaan.terpilihKunci, elKartu.dataset.hari, Number(elKartu.dataset.urutan));
     } else if (keadaan.terpilihKunci === kunci) {
       keadaan.modeAmbilKunci = null;
@@ -1087,6 +1118,7 @@ gridEl.addEventListener("click", (e) => {
 });
 
 // Hover tooltip (mouse/pena saja) + fokus keyboard.
+// EN: Hover tooltip (mouse/pen only) plus keyboard focus.
 gridEl.addEventListener("pointerover", (e) => {
   if (e.pointerType === "touch" || seret.aktif) return;
   const elKartu = e.target.closest?.(".kartu-jadwal");
@@ -1107,6 +1139,7 @@ gridEl.addEventListener("focusout", (e) => {
 });
 
 // --- Keyboard penuh -----------------------------------------------------------
+// EN: Full keyboard support.
 function posisiFokus(el) {
   return {
     hariId: el.dataset.hari,
@@ -1171,6 +1204,7 @@ gridEl.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (keadaan.modeAmbilKunci) {
       // Letakkan pada slot yang sedang difokus.
+      // EN: Drop on the currently focused slot.
       cobaPindah(keadaan.modeAmbilKunci, hariId, urutan);
       return;
     }
@@ -1208,6 +1242,7 @@ $("#filter-peserta").addEventListener("change", () => renderGrid());
 matchMedia("(max-width: 760px)").addEventListener("change", () => renderGrid());
 
 // --- Dialog "Pindah ke…" -------------------------------------------------------
+// EN: The "Move to…" dialog.
 let dialogKunci = null;
 function bukaDialogPindah(kunci) {
   dialogKunci = kunci;
@@ -1258,6 +1293,7 @@ $("#dialog-terapkan").addEventListener("click", () => {
 });
 
 // --- Alokasi ---------------------------------------------------------------
+// EN: Allocations.
 function renderAlokasi() {
   if (!keadaan.mesin) return;
   const data = dataAktif();
@@ -1296,6 +1332,7 @@ function renderAlokasi() {
 }
 
 // --- Fase 2: editor data induk + alokasi, kelayakan, matriks, impor massal ---
+// EN: Phase 2: master-data and allocation editor, feasibility, matrix, bulk import.
 const ENTITAS_EDITOR = ["guru", "mapel", "rombel", "kelompok", "ruang", "alokasi"];
 const AWALAN_ID = { guru: "G", mapel: "M", rombel: "R", kelompok: "K", ruang: "RUANG", alokasi: "A" };
 
@@ -1360,7 +1397,7 @@ function ringkasanEntitas(jenis, e) {
     case "guru": case "mapel": return [namaTampil(e.nama)];
     case "rombel": return [namaTampil(e.nama), e.jumlah_peserta ?? "—"];
     case "ruang": return [namaTampil(e.nama), e.kapasitas ?? "—"];
-    case "kelompok": return [namaTampil(e.nama), e.jenis,
+    case "kelompok": return [namaTampil(e.nama), namaTampil(e.jenis),
       e.rombel_ids.map((id) => namaDari(rombel, id)).join(", ") || "—", e.jumlah_peserta ?? "—"];
     case "alokasi": return [
       namaDari(mapel, e.mapel_id),
@@ -1405,6 +1442,7 @@ function renderEditor() {
     : `<tr><td colspan="${kepala.length}" class="catatan">${lolosHtml(t("editor.kosong"))}</td></tr>`;
   renderFormEditor();
   // Pilihan entitas impor massal mengikuti bahasa.
+  // EN: Bulk-import entity choices follow the language.
   const pilihImpor = $("#impor-massal-entitas");
   const nilaiImpor = pilihImpor.value || "guru";
   pilihImpor.innerHTML = ENTITAS_EDITOR.map((e) =>
@@ -1617,6 +1655,7 @@ function renderMatriks() {
 }
 
 // Impor massal: dry-run diff, terapkan hanya atas konfirmasi manusia.
+// EN: Bulk import: dry-run diff, applied only on human confirmation.
 function segarkanKolomImporMassal() {
   const jenis = $("#impor-massal-entitas").value || "guru";
   $("#impor-massal-kolom").textContent =
@@ -1682,6 +1721,7 @@ function renderPanelFase2() {
 }
 
 // --- Solver: progres jujur + pratinjau Pakai/Buang -----------------------------
+// EN: Solver: honest progress plus Use/Discard preview.
 function renderHasilSolver() {
   const hasil = keadaan.hasilSolver;
   if (!hasil) {
@@ -1720,6 +1760,7 @@ function renderProgres() {
     return;
   }
   // Batang kedalaman pencarian saat ini vs terdalam — bukan persen selesai.
+  // EN: Current vs deepest search-depth bar — not a completion percentage.
   const total = Math.max(1, p.total_unit || 1);
   $("#progres-isi").style.transform = `scaleX(${Math.min(1, (p.kedalaman || 0) / total)})`;
   $("#progres-terdalam").style.transform = `scaleX(${Math.min(1, (p.terdalam || 0) / total)})`;
@@ -1738,7 +1779,7 @@ function renderPratinjauSolver() {
   if (!pratinjau) return;
   const h = pratinjau.hasil.hasil;
   $("#pratinjau-ringkasan").textContent =
-    `${statusTampil(h.status)} · ${h.penempatan.length} ${keadaan.bahasa === "en" ? "sessions" : "sesi"}` +
+    t("susun.ringkasanSesi", { status: statusTampil(h.status), jumlah: h.penempatan.length }) +
     ` · ${t("susun.validator")}: ${t(pratinjau.hasil.validator.sah ? "susun.sah" : "susun.masalah")}` +
     `${pratinjau.hasil.validator.lengkap ? t("susun.lengkap") : ""}` +
     (h.penempatan_parsial ? ` · ${t("susun.faseParsial")}` : "") +
@@ -1769,7 +1810,7 @@ async function jalankanSolver(opsi = {}) {
       dataJson: dokumenKeTeks(dokumen()),
       batasWaktuDetik: Number($("#batas-waktu").value || 30),
     });
-    if (generasi !== keadaan.generasiSolver) return; // hasil basi dibuang
+    if (generasi !== keadaan.generasiSolver) return; // hasil basi dibuang / stale result discarded
     keadaan.progres = { fase: "memvalidasi", kunci: "susun.faseMemvalidasi" };
     renderProgres();
     const hasil = JSON.parse(teks);
@@ -1787,6 +1828,7 @@ async function jalankanSolver(opsi = {}) {
     // Hasil masuk sebagai pratinjau Pakai/Buang — tidak menimpa draf
     // diam-diam. Pengecualian jujur: grid masih kosong (muat awal),
     // hasil langsung diterapkan sebagai perintah yang bisa diurungkan.
+    // EN: Results arrive as a Use/Discard preview and never silently overwrite the draft; on an empty grid (initial load) they apply directly as an undoable command.
     if (opsi.terapkanLangsung || penempatanAktif().length === 0) {
       terapkanHasilSolver(hasil, { sistem: Boolean(opsi.terapkanLangsung) });
     } else {
@@ -1824,6 +1866,7 @@ function terapkanHasilSolver(hasil, opsi = {}) {
   const terapan = jalankanPerintah(perintah, { sistem: Boolean(opsi.sistem) });
   if (!terapan.ok) return;
   // Putusan validator Rust atas hasil ini ikut tersimpan di dokumen.
+  // EN: The Rust validator verdict on this result is stored in the document.
   dokumen().statusValidator = {
     sah: hasil.validator.sah,
     lengkap: hasil.validator.lengkap,
@@ -1902,6 +1945,7 @@ $$("[data-benchmark]").forEach((tombol) =>
 );
 
 // --- Data: impor/ekspor/draf -------------------------------------------------
+// EN: Data: import/export/drafts.
 $("#berkas-impor").addEventListener("change", (e) => {
   const berkas = e.target.files[0];
   if (berkas) $("#format-impor").value = berkas.name.toLowerCase().endsWith(".csv") ? "csv" : "json";
@@ -1964,6 +2008,7 @@ $("#tombol-terapkan").addEventListener("click", () => {
   $("#tombol-terapkan").disabled = true;
   keadaan.sumber = { kunci: "data.sumberImpor", parameter: {} };
   // Impor adalah perintah ganti-data: dapat diurungkan.
+  // EN: Import is a replace-data command: undoable.
   jalankanPerintah({
     jenis: "ganti-data",
     data: tertunda.data_baru,
@@ -1986,14 +2031,15 @@ async function ekspor(format) {
     let nama;
     if (format === "csv-penempatan") {
       // Dari proyeksi yang sama dengan grid/detail, di semua mode.
-      isi = csvPenempatan(proyeksiTampilan(dataAktif(), penempatanAktif()));
-      nama = "725bells-penempatan.csv";
+      // EN: From the same projection as grid/detail, in every mode.
+      isi = csvPenempatan(proyeksiTampilan(dataAktif(), penempatanAktif()), { label: labelEkspor });
+      nama = namaBerkas("725bells-penempatan.csv", "725bells-placements.csv");
     } else if (invoke) {
       isi = await invoke("ekspor_teks", { format, dataJson: dokumenKeTeks(dokumen()) });
-      nama = format === "dokumen" ? "725bells-dokumen.json" : `725bells-data.${format}`;
+      nama = format === "dokumen" ? namaBerkas("725bells-dokumen.json", "725bells-document.json") : `725bells-data.${format}`;
     } else if (format === "dokumen") {
       isi = dokumenKeTeks(dokumen());
-      nama = "725bells-dokumen.json";
+      nama = namaBerkas("725bells-dokumen.json", "725bells-document.json");
     } else if (format === "json") {
       isi = JSON.stringify(dataAktif(), null, 2) + "\n";
       nama = "725bells-data.json";
@@ -2006,19 +2052,19 @@ async function ekspor(format) {
   }
 }
 $("#ekspor-csv-matriks").addEventListener("click", () => {
-  unduhTeks("725bells-matriks.csv", csvMatriks(dataAktif(), penempatanAktif()), "text/csv");
+  unduhTeks(namaBerkas("725bells-matriks.csv", "725bells-matrix.csv"), csvMatriks(dataAktif(), penempatanAktif(), { label: labelEkspor }), "text/csv");
 });
 $("#ekspor-xlsx").addEventListener("click", () => {
-  const byte = xlsxMatriks(dataAktif(), penempatanAktif(), t("cetak.judul"));
+  const byte = xlsxMatriks(dataAktif(), penempatanAktif(), t("cetak.judul"), { label: labelEkspor });
   const url = URL.createObjectURL(new Blob([byte], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   }));
   const a = document.createElement("a");
-  a.href = url; a.download = "725bells-jadwal.xlsx"; a.click();
+  a.href = url; a.download = namaBerkas("725bells-jadwal.xlsx", "725bells-timetable.xlsx"); a.click();
   URL.revokeObjectURL(url);
 });
 function renderAreaCetak() {
-  const matriks = matriksJadwal(dataAktif(), penempatanAktif());
+  const matriks = matriksJadwal(dataAktif(), penempatanAktif(), { label: labelEkspor });
   const dok = dokumen();
   $("#area-cetak").innerHTML = `
     <h1>${lolosHtml(t("cetak.judul"))}</h1>
@@ -2038,14 +2084,14 @@ $("#tombol-cetak").addEventListener("click", () => {
 });
 $("#tombol-bagikan").addEventListener("click", async () => {
   const isi = dokumenKeTeks(dokumen());
-  const berkas = new File([isi], "725bells-dokumen.json", { type: "application/json" });
+  const berkas = new File([isi], namaBerkas("725bells-dokumen.json", "725bells-document.json"), { type: "application/json" });
   try {
     if (navigator.canShare?.({ files: [berkas] })) {
       await navigator.share({ files: [berkas], title: "725Bells" });
     } else if (navigator.share) {
       await navigator.share({ title: "725Bells", text: isi });
     } else {
-      unduhTeks("725bells-dokumen.json", isi, "application/json");
+      unduhTeks(namaBerkas("725bells-dokumen.json", "725bells-document.json"), isi, "application/json");
       toast("info", "data.bagikanTidakAda");
     }
   } catch (e) {
@@ -2115,6 +2161,7 @@ $("#tombol-muat-draf").addEventListener("click", async () => {
     keadaan.sumber = { kunci: "draf.sumber", parameter: { nama } };
     // Muat draf adalah perintah ganti-data: penempatan ikut termuat
     // dan pemuatan dapat diurungkan.
+    // EN: Loading a draft is a replace-data command: placements load with it and loading is undoable.
     jalankanPerintah({
       jenis: "ganti-data",
       data: dokumenBaru.data,
@@ -2166,10 +2213,11 @@ async function cekAutosave() {
       keadaan.statusAutosave = { kunci: "draf.autosaveAda", parameter: {} };
       renderStatusAutosave();
     }
-  } catch { /* autosave tidak terbaca: jangan karang */ }
+  } catch { /* autosave tidak terbaca: jangan karang / autosave unreadable: do not invent */ }
 }
 
 // --- Profil server -------------------------------------------------------------
+// EN: Server profile (shape validation only, no network): HTTPS only, no embedded URL credentials, explicit warnings for local/private addresses, and service identity must be confirmed before any password/token is sent. The prototype only assesses the address and computes a configuration fingerprint for the confirmation screen.
 $$('input[name="mode-profil"]').forEach((radio) =>
   radio.addEventListener("change", () => {
     keadaan.modeProfil = radio.checked ? radio.value : keadaan.modeProfil;
@@ -2188,7 +2236,7 @@ function renderHasilAlamat() {
   el.innerHTML = `
     ${hasil.galat.length ? `<p class="spanduk spanduk-bahaya">✗ ${lolosHtml(hasil.galat.map(pesanAlamat).join(" "))}</p>` : ""}
     ${hasil.peringatan.map((p) => `<p class="spanduk spanduk-awas">⚠ ${lolosHtml(pesanAlamat(p))}</p>`).join("")}
-    ${hasil.diterima ? `<p class="spanduk spanduk-info">${lolosHtml(t("profil.alamatDiterima", { catatan: hasil.catatanKunci ? t(hasil.catatanKunci) : pesanRust(hasil.catatan) }))}</p>` : ""}`;
+    ${hasil.diterima ? `<p class="spanduk spanduk-info">${lolosHtml(t("profil.alamatDiterima", { catatan: hasil.catatanKunci ? t(hasil.catatanKunci) : (keadaan.bahasa === "en" && hasil.catatan_en ? hasil.catatan_en : pesanRust(hasil.catatan)) }))}</p>` : ""}`;
   const konfirmasi = $("#konfirmasi-identitas");
   konfirmasi.classList.toggle("tersembunyi", !hasil.diterima);
   if (hasil.diterima) {
@@ -2227,6 +2275,7 @@ $("#centang-konfirmasi").addEventListener("change", (e) => {
 });
 
 // --- Muat awal -------------------------------------------------------------------
+// EN: Initial load.
 async function muatAwal() {
   terapkanBahasa(keadaan.bahasa, false);
   try {

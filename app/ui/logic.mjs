@@ -9,6 +9,7 @@
 // proyeksi tampilan bersama untuk grid/detail/ekspor. Bentuk dokumen
 // dan hash adalah kontrak lintas bahasa dengan bells725-core
 // (dokumen.rs): byte kanonis JS dan Rust wajib identik.
+// EN: Pure interface logic without DOM, tested with node --test. Participant-conflict semantics mirror bells725-core; the canonical document, stable unit keys, per-slot conflict index, three-state move preview, one command engine, and one shared display projection live here. Document shape and hash are a cross-language contract with bells725-core: JS and Rust canonical bytes must be identical.
 
 export function petaId(daftar) {
   return new Map((daftar || []).map((x) => [x.id, x]));
@@ -25,6 +26,7 @@ export function slotHari(data, hariId) {
 }
 
 /// Loloskan teks pengguna sebelum masuk innerHTML.
+/// EN: Escape user text before it enters innerHTML.
 export function lolosHtml(teks) {
   return String(teks ?? "")
     .replaceAll("&", "&amp;")
@@ -35,6 +37,7 @@ export function lolosHtml(teks) {
 }
 
 // --- Peserta dan bentrok ---------------------------------------------------
+// EN: Participants and conflicts.
 
 export function rombelAsal(data, pesertaId) {
   if ((data.rombel || []).some((r) => r.id === pesertaId)) return [pesertaId];
@@ -47,7 +50,7 @@ export function pesertaSatuanBentrok(data, a, b) {
   if (a === b) return true;
   const ka = (data.kelompok || []).find((k) => k.id === a);
   const kb = (data.kelompok || []).find((k) => k.id === b);
-  if (ka && kb && ka.jenis === kb.jenis) return false; // partisi sejenis
+  if (ka && kb && ka.jenis === kb.jenis) return false; // partisi sejenis / same-type partition
   const asalA = new Set(rombelAsal(data, a));
   return rombelAsal(data, b).some((r) => asalA.has(r));
 }
@@ -58,6 +61,7 @@ export function pesertaBentrok(data, daftarA, daftarB) {
 
 /// Konteks peserta terindeks agar pemeriksaan bentrok tidak memindai
 /// daftar kelompok/rombel berulang kali pada grid besar.
+/// EN: Indexed participant context so conflict checks do not rescan group/class lists on large grids.
 function buatKonteksPeserta(data) {
   const kelompok = petaId(data.kelompok);
   const rombel = new Set((data.rombel || []).map((r) => r.id));
@@ -96,6 +100,7 @@ function irisan(a, b) {
 
 /// Kunci unit stabil satu kartu: alokasi + peserta + sesi. Bukan
 /// indeks larik; sama persis dengan bells725-core dokumen::kunci_unit.
+/// EN: Stable unit key for one card: allocation + participants + session, not an array index; identical to bells725-core dokumen::kunci_unit.
 export function kunciUnit(kartu) {
   const peserta = [...(kartu.peserta || [])].sort();
   return `${kartu.alokasi_id}\u0001${peserta.join("\u0001")}\u0001${kartu.sesi_ke}`;
@@ -104,6 +109,7 @@ export function kunciUnit(kartu) {
 /// Indeks bentrok: ember guru/peserta/ruang per slot. Deteksi penuh
 /// dan pratinjau pindah hanya memeriksa pasangan yang berbagi ember,
 /// bukan seluruh pasangan O(n²) pada grid 1.000+ kartu.
+/// EN: Conflict index: teacher/participant/room buckets per slot, so full detection and move preview check only pairs sharing a bucket, not all O(n²) pairs on 1,000+ card grids.
 export function buatIndeksBentrok(data, penempatan) {
   const konteks = buatKonteksPeserta(data);
   const perGuruSlot = new Map();
@@ -142,6 +148,7 @@ function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
       kode: "bentrok.guru",
       parameter: { nama: guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ") },
       pesan: `Bentrok guru ${guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ")}`,
+      pesan_en: `Teacher conflict: ${guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ")}`,
     });
   }
   if (konteks.bentrok(a.peserta, b.peserta)) {
@@ -152,6 +159,7 @@ function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
       kode: "bentrok.peserta",
       parameter: { a: a.peserta.join("+"), b: b.peserta.join("+") },
       pesan: `Bentrok peserta ${a.peserta.join("+")} × ${b.peserta.join("+")}`,
+      pesan_en: `Participant conflict: ${a.peserta.join("+")} × ${b.peserta.join("+")}`,
     });
   }
   if (a.ruang_id && a.ruang_id === b.ruang_id) {
@@ -162,6 +170,7 @@ function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
       kode: "bentrok.ruang",
       parameter: { nama: namaRuang.get(a.ruang_id)?.nama || a.ruang_id },
       pesan: `Bentrok ruang ${namaRuang.get(a.ruang_id)?.nama || a.ruang_id}`,
+      pesan_en: `Room conflict: ${namaRuang.get(a.ruang_id)?.nama || a.ruang_id}`,
     });
   }
   return hasil;
@@ -171,6 +180,7 @@ const URUTAN_JENIS = { guru: 0, peserta: 1, ruang: 2 };
 
 /// Deteksi bentrok antarpenempatan lewat indeks ember per slot.
 /// Hasil terurut deterministik (indeks pasangan, lalu jenis).
+/// EN: Conflict detection across placements via per-slot buckets; results are deterministically ordered.
 export function deteksiBentrok(data, penempatan, indeks = buatIndeksBentrok(data, penempatan)) {
   const pasangan = new Set();
   for (const peta of [indeks.perGuruSlot, indeks.perRuangSlot, indeks.perPesertaSlot]) {
@@ -215,6 +225,7 @@ export function kunciBentrok(bentrok) {
 /// diperiksa hanya terhadap ember slot/guru/ruang/peserta terkait.
 /// Kartu dengan kunci pada `abaikanKunci` tidak dihitung (dirinya
 /// sendiri, dan pasangan tukar bila ada).
+/// EN: Conflicts a card would cause at its new position, checked only against related slot/teacher/room/participant buckets; ignored keys (itself, a swap partner) are not counted.
 export function bentrokKartuBaru(data, penempatan, indeks, kartuBaru, abaikanKunci = new Set()) {
   const kandidat = new Set();
   const asal = new Set();
@@ -242,16 +253,17 @@ export function bentrokKartuBaru(data, penempatan, indeks, kartuBaru, abaikanKun
 /// Rencanakan pemindahan satu kartu ke hari/urutan mulai baru.
 /// Blok tidak boleh melintasi istirahat atau keluar hari; penolakan
 /// dikembalikan sebagai {ok:false, kode, alasan} agar antarmuka jujur.
+/// EN: Plan moving one card to a new day/start order; blocks may not cross breaks or leave the day, and rejections return {ok:false, code, reason} so the interface stays honest.
 export function rencanaPindah(data, kartu, hariId, urutanMulai) {
   const slot = slotHari(data, hariId);
   const mulai = slot.findIndex((s) => s.urutan === urutanMulai);
-  if (mulai < 0) return { ok: false, kode: "pindah.slotTidakAda", alasan: "Slot tujuan tidak ditemukan." };
+  if (mulai < 0) return { ok: false, kode: "pindah.slotTidakAda", alasan: "Slot tujuan tidak ditemukan.", alasan_en: "The destination slot was not found." };
   const rentang = slot.slice(mulai, mulai + kartu.panjang);
   if (rentang.length < kartu.panjang) {
-    return { ok: false, kode: "pindah.keluarHari", alasan: "Blok keluar dari hari tujuan." };
+    return { ok: false, kode: "pindah.keluarHari", alasan: "Blok keluar dari hari tujuan.", alasan_en: "The block runs past the end of the destination day." };
   }
   if (rentang.some((s) => s.jenis !== "belajar")) {
-    return { ok: false, kode: "pindah.lintasIstirahat", alasan: "Blok tidak boleh melintasi istirahat." };
+    return { ok: false, kode: "pindah.lintasIstirahat", alasan: "Blok tidak boleh melintasi istirahat.", alasan_en: "A block cannot cross a break." };
   }
   return {
     ok: true,
@@ -275,6 +287,7 @@ export function rencanaPindah(data, kartu, hariId, urutanMulai) {
 /// Slot terisi dapat dituju: kartu sejajar yang tidak bentrok adalah
 /// "bersih", kartu yang bentrok adalah "lunak" — tidak pernah tukar
 /// diam-diam.
+/// EN: Move preview before a command applies, in three states: clean (allowed, no conflicts), soft (conflicts, allowed after explicit confirmation naming the reason, with a swap offer when exactly one other card conflicts and swapping is geometrically valid), hard (rejected with a written reason). Occupied slots can be targeted and are never swapped silently.
 export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks = buatIndeksBentrok(data, penempatan), kunciTerkunci = new Set()) {
   const kartu = penempatan.find((k) => kunciUnit(k) === kunci);
   if (!kartu) {
@@ -320,6 +333,7 @@ export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks 
 }
 
 /// Label pola blok alokasi, mis. 15 JP blok 4 → "4+4+4+3".
+/// EN: Allocation block-pattern label, e.g. 15 periods in blocks of 4 becomes "4+4+4+3".
 export function polaBlok(totalJp, blok) {
   const ukuran = !blok || blok < 1 ? 1 : blok;
   const bagian = [];
@@ -334,6 +348,7 @@ export function polaBlok(totalJp, blok) {
 
 /// Cermin validasi alamat server di Rust untuk umpan balik seketika.
 /// Keputusan akhir tetap dari perintah Rust `periksa_alamat_server`.
+/// EN: Mirror of the Rust server-address validation for instant feedback; the Rust command makes the final decision.
 export function nilaiAlamatServer(alamat) {
   const mentah = String(alamat || "").trim();
   const galat = [];
@@ -362,6 +377,7 @@ export function nilaiAlamatServer(alamat) {
 }
 
 /// Ringkasan beban guru dari alokasi (JP/minggu, gabungan dihitung sekali).
+/// EN: Teacher-load summary from allocations (periods/week, combined counted once).
 export function bebanGuru(data) {
   const beban = new Map();
   for (const a of data.alokasi || []) {
@@ -372,6 +388,7 @@ export function bebanGuru(data) {
 }
 
 // --- Dokumen kanonis ---------------------------------------------------------
+// EN: Canonical document.
 
 export const VERSI_SKEMA_DOKUMEN = 2;
 
@@ -390,6 +407,7 @@ const ATURAN_MEDAN = {
 /// Normalisasi data induk ke bentuk persis yang ditulis
 /// bells725-core data_ke_json (medan null eksplisit, tanpa medan
 /// asing), agar hash JS dan Rust atas isi yang sama identik.
+/// EN: Normalize master data to exactly the shape bells725-core data_ke_json writes, so JS and Rust hashes over the same content are identical.
 export function normalisasiData(data) {
   const d = data || {};
   return {
@@ -448,6 +466,7 @@ export function buatDokumen(data, penempatan = [], opsi = {}) {
     parsial: Boolean(opsi.parsial),
     statusValidator: opsi.statusValidator ?? null,
     // Kunci sel Fase 2: kunci unit terurut unik (dokumen v2).
+    // EN: Phase 2 cell locks: sorted unique unit keys (document v2).
     kunci: [...new Set(opsi.kunci || [])].sort(),
   };
 }
@@ -468,6 +487,7 @@ function lolosTeksKanonis(s) {
 
 /// Serialisasi kanonis: kompak, kunci objek terurut, pelolosan sama
 /// dengan bells725-core json::serialisasi_kanonis.
+/// EN: Canonical serialization: compact, sorted object keys, escaping identical to bells725-core json::serialisasi_kanonis.
 export function serialisasiKanonis(nilai) {
   if (nilai === null || nilai === undefined) return "null";
   if (typeof nilai === "boolean") return nilai ? "true" : "false";
@@ -493,6 +513,7 @@ const K_SHA256 = [
 
 /// SHA-256 hex atas byte UTF-8 teks (implementasi mandiri, tanpa
 /// dependensi; cocok dengan bells725-core hash::sha256_hex).
+/// EN: SHA-256 hex over UTF-8 bytes (self-contained implementation, no dependencies; matches bells725-core hash::sha256_hex).
 export function sha256Hex(teks) {
   const byte = new TextEncoder().encode(String(teks));
   const panjangBit = byte.length * 8;
@@ -532,6 +553,7 @@ export function sha256Hex(teks) {
 /// Hash isi dokumen: SHA-256 atas serialisasi kanonis
 /// {data, parsial, penempatan terurut kunci unit}. Revisi dan status
 /// validator tidak ikut, sama dengan bells725-core.
+/// EN: Document content hash: SHA-256 over the canonical serialization of {data, partial, placements sorted by unit key}; revision and validator status are excluded, as in bells725-core.
 export function hashDokumen(dokumen) {
   const isi = {
     data: normalisasiData(dokumen.data),
@@ -545,6 +567,7 @@ export function hashDokumen(dokumen) {
 }
 
 /// Dokumen sebagai teks JSON kanonis yang dapat disimpan/diekspor.
+/// EN: The document as canonical JSON text that can be saved/exported.
 export function dokumenKeTeks(dokumen) {
   const penempatan = [...dokumen.penempatan]
     .map(normalisasiPenempatan)
@@ -574,6 +597,7 @@ export function dokumenKeTeks(dokumen) {
 /// Baca dokumen dari teks JSON. Data polos lama dimigrasikan menjadi
 /// dokumen revisi 0 tanpa penempatan. Hash yang ada wajib cocok;
 /// ketidakcocokan melempar galat berkode "dokumen.hashTidakCocok".
+/// EN: Read a document from JSON text; legacy plain data migrates to a revision-0 document without placements, and an existing hash must match.
 export function dokumenDariTeks(teks) {
   const nilai = JSON.parse(teks);
   if (!nilai || typeof nilai !== "object" || !("data" in nilai)) {
@@ -617,6 +641,7 @@ export function dokumenDariTeks(teks) {
 
 /// Unit yang diharapkan dari alokasi (cermin validator independen):
 /// mode gabungan satu unit per sesi, terpisah satu per peserta.
+/// EN: Expected units from allocations (mirror of the independent validator): combined mode is one unit per session, separate is one per participant.
 export function unitDiharapkan(data) {
   const hasil = [];
   for (const a of data.alokasi || []) {
@@ -649,6 +674,7 @@ export function unitDiharapkan(data) {
 /// dan kelengkapan terhadap unit yang diharapkan. Ini subset jujur
 /// dari validator Rust (aturan keras/lunak dan kapasitas ruang hanya
 /// diputus Rust); antarmuka melabeli sumbernya.
+/// EN: Local validator status: no conflicts, no duplicate/foreign units, completeness against expected units. An honest subset of the Rust validator; the interface labels its source.
 export function statusValidatorLokal(data, penempatan, bentrok = deteksiBentrok(data, penempatan)) {
   const diharapkan = new Set(unitDiharapkan(data).map((u) => u.kunci));
   const terlihat = new Set();
@@ -680,6 +706,7 @@ export function statusValidatorLokal(data, penempatan, bentrok = deteksiBentrok(
 // potret bebas: pindah/tukar dibalik dengan perintah lawannya,
 // terapkan-penempatan/ganti-data menyimpan penempatan sebelum/sesudah
 // di dalam catatan perintahnya.
+// EN: One command engine: every interaction path produces the same command through terapkanPerintah; undo/redo work on commands, not free snapshots.
 
 export function buatMesinPerintah(dokumen) {
   return { dokumen, tumpukanUrung: [], tumpukanUlang: [] };
@@ -698,11 +725,13 @@ function gantiKartu(penempatan, kunci, kartuBaru) {
 /// {ok:false, kode} tanpa mengubah dokumen bila ditolak keras.
 /// Bentrok lunak tidak ditolak di sini: konfirmasi adalah urusan
 /// lapisan interaksi sebelum perintah dibuat.
+/// EN: Apply one command, returning {ok:true, command} or {ok:false, code} without changing the document on hard rejection; soft conflicts are confirmed in the interaction layer first.
 
 /// Penempatan yang masih sah terhadap data (baru): unitnya diharapkan,
 /// panjang/mapel/guru cocok dengan alokasi, ruang masih kandidat.
 /// Dipakai sesudah sunting data induk agar kartu basi tidak bertahan
 /// diam-diam; jumlah yang dibuang dilaporkan ke pengguna.
+/// EN: Placements still valid against (new) data, used after master-data edits so stale cards never survive silently; the dropped count is reported to the user.
 export function saringPenempatanSah(data, penempatan) {
   const diharapkan = new Map(unitDiharapkan(data).map((u) => [u.kunci, u]));
   const alokasi = petaId(data.alokasi);
@@ -781,6 +810,7 @@ export function terapkanPerintah(mesin, perintah) {
     };
   } else if (perintah.jenis === "kunci") {
     // Kunci/buka kunci satu sel; hanya unit terpasang yang dapat dikunci.
+    // EN: Lock/unlock one cell; only placed units can be locked.
     if (!dokumen.penempatan.some((k) => kunciUnit(k) === perintah.kunci)) {
       return { ok: false, kode: "pindah.kartuTidakAda" };
     }
@@ -804,6 +834,7 @@ export function terapkanPerintah(mesin, perintah) {
         penempatan: penempatanBaru,
         parsial: Boolean(perintah.parsial),
         // Kunci hanya bertahan untuk unit yang masih terpasang.
+        // EN: Locks survive only for units that remain placed.
         kunci: (dokumen.kunci || []).filter((k) => unitAda.has(k)),
       },
     };
@@ -812,6 +843,7 @@ export function terapkanPerintah(mesin, perintah) {
     // ganti-data: impor/muat draf (penempatan dari berkas).
     // sunting-data: editor/impor massal; penempatan lama disaring
     // terhadap data baru dan yang gugur dihitung untuk dilaporkan.
+    // EN: Replace-data: import/load draft. Edit-data: editor/bulk import, with old placements filtered against new data and drops counted for reporting.
     const dataBaru = normalisasiData(perintah.data);
     let penempatanBaru;
     let dibuang = 0;
@@ -856,6 +888,7 @@ function jalankanCatatan(mesin, catatan, arah) {
   const dokumen = mesin.dokumen;
   if (catatan.lawan) {
     // Perintah lawan pindah/tukar diterapkan tanpa catatan baru.
+    // EN: Inverse move/swap commands apply without a new record.
     const perintah = arah === "urung" ? catatan.lawan : catatan.perintah;
     if (perintah.jenis === "pindah") {
       const kartu = dokumen.penempatan.find((k) => kunciUnit(k) === perintah.kunci);
@@ -915,6 +948,7 @@ export function ulangiPerintah(mesin) {
 // ekspor CSV penempatan, agar jalur-jalur itu tidak menyimpang.
 // Nama dikembalikan mentah; pelabelan dummy/bahasa adalah urusan
 // lapisan tampilan, isi data pengguna tidak diterjemahkan di sini.
+// EN: Shared display projection: one function feeds grid, detail panel, tooltip, and placement CSV export so the paths cannot diverge. Names return raw; dummy/language labelling is the display layer's job.
 
 export function proyeksiTampilan(data, penempatan, opsi = {}) {
   const indeks = buatIndeksBentrok(data, penempatan);
@@ -986,7 +1020,9 @@ export function proyeksiTampilan(data, penempatan, opsi = {}) {
 }
 
 /// CSV penempatan dari proyeksi yang sama dengan grid/detail.
-export function csvPenempatan(proyeksi) {
+/// EN: Placement CSV from the same projection as grid/detail.
+export function csvPenempatan(proyeksi, opsi = {}) {
+  const label = opsi.label || ((x) => x);
   const sel = (nilai) => {
     const teks = String(nilai ?? "");
     return /[",\n]/.test(teks) ? `"${teks.replaceAll('"', '""')}"` : teks;
@@ -996,8 +1032,9 @@ export function csvPenempatan(proyeksi) {
     for (const k of hari.kartu) {
       baris.push(
         [
-          hari.nama, k.urutanMulai, k.mulai, k.selesai, k.panjang, k.mapelNama,
-          k.pesertaNama.join(" + "), k.guruNama.join(", "), k.ruangNama || "",
+          label(hari.nama), k.urutanMulai, k.mulai, k.selesai, k.panjang, label(k.mapelNama),
+          k.pesertaNama.map(label).join(" + "), k.guruNama.map(label).join(", "),
+          k.ruangNama ? label(k.ruangNama) : "",
           k.alokasi_id, k.sesi_ke,
         ].map(sel).join(","),
       );
@@ -1011,6 +1048,7 @@ export function csvPenempatan(proyeksi) {
 // Data dummy generik deterministik (bukan data nyata) untuk mengukur
 // render/deteksi/pindah pada 1.000+ kartu. Guru dan ruang dipakai
 // bersama agar bentrok sungguhan terjadi dan indeks bekerja nyata.
+// EN: Large synthetic case for grid measurement: deterministic generic dummy data (not real data) for measuring render/detection/move on 1,000+ cards, with shared teachers and rooms so real conflicts occur.
 
 export function buatKasusBesarSintetis(jumlahRombel = 50) {
   const hari = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat"].map((nama, i) => ({
@@ -1077,6 +1115,7 @@ export function buatKasusBesarSintetis(jumlahRombel = 50) {
 // Semua fungsi murni tanpa DOM. Pemeriksaan kelayakan adalah cermin
 // bells725-core kelayakan.rs (kode temuan sama persis) untuk umpan
 // balik seketika; putusan Rust tetap yang berwenang di layanan.
+// EN: Phase 2: master-data and allocation editor, feasibility, matrix, bulk import.
 
 export function kapasitasSlot(data) {
   return (data.slot || []).filter((s) => s.jenis === "belajar").length;
@@ -1140,6 +1179,7 @@ function jumlahPesertaSatuan(data, id) {
 /// Temuan kelayakan {tingkat: mustahil|peringatan, kode, subjek,
 /// kebutuhan, kapasitas}. Syarat perlu saja: tanpa temuan mustahil
 /// bukan jaminan jadwal ada.
+/// EN: Feasibility findings {level, code, subject, need, capacity}; necessary conditions only — no impossible finding is not a guarantee a timetable exists.
 export function periksaKelayakan(data) {
   const hasil = [];
   const kapasitas = kapasitasSlot(data);
@@ -1202,6 +1242,7 @@ export function periksaKelayakan(data) {
 /// Gabungan: tiap peserta menghadiri total_jp, guru mengajar sekali —
 /// sel guru×peserta tetap total_jp (kehadiran), total guru dari
 /// bebanGuru yang menghitung gabungan sekali.
+/// EN: Teacher × participant load matrix (periods/week) with row/column totals; combined allocations count once for the teacher total.
 export function matriksBeban(data) {
   const peserta = [...(data.rombel || []), ...(data.kelompok || [])];
   const sel = new Map();
@@ -1225,6 +1266,7 @@ export function matriksBeban(data) {
 
 /// Unit yang diharapkan tetapi belum terpasang, untuk daftar
 /// "belum terpasang" (nama diselesaikan lapisan tampilan).
+/// EN: Expected units from allocations (mirror of the independent validator): combined mode is one unit per session, separate is one per participant.
 export function daftarBelumTerpasang(data, penempatan) {
   const terpasang = new Set(penempatan.map(kunciUnit));
   const alokasi = petaId(data.alokasi);
@@ -1236,6 +1278,7 @@ export function daftarBelumTerpasang(data, penempatan) {
 /// Rujukan ke satu entitas yang menghalangi penghapusan: daftar
 /// {jenis, id} alokasi/aturan/kelompok yang menyebutnya. Editor
 /// menolak hapus berujukan dengan alasan, tidak menghapus diam-diam.
+/// EN: References to an entity that block deletion; the editor refuses referenced deletions with a reason instead of deleting silently.
 export function rujukanEntitas(data, jenis, id) {
   const hasil = [];
   const subjek = { guru: "guru", ruang: "ruang", mapel: "mapel", rombel: "peserta", kelompok: "peserta", alokasi: "alokasi" }[jenis];
@@ -1268,6 +1311,7 @@ export function rujukanEntitas(data, jenis, id) {
 }
 
 /// Id baru yang belum dipakai di semua daftar entitas.
+/// EN: A new id unused across all entity lists.
 export function idBaru(data, awalan) {
   const dipakai = new Set();
   for (const daftar of [data.hari, data.slot, data.guru, data.mapel, data.rombel, data.kelompok, data.ruang, data.alokasi, data.aturan]) {
@@ -1279,8 +1323,10 @@ export function idBaru(data, awalan) {
 }
 
 // --- CSV umum + impor massal per entitas -------------------------------------
+// EN: General CSV plus per-entity bulk import.
 
 /// Parser CSV RFC 4180 sederhana (kutip, koma, baris baru dalam kutip).
+/// EN: Simple RFC 4180 CSV parser (quotes, commas, newlines inside quotes).
 export function uraiCsv(teks) {
   const baris = [];
   let sel = "";
@@ -1397,6 +1443,7 @@ function entitasDariBaris(jenis, nilai) {
 /// Urai impor massal satu entitas dari CSV (baris kepala wajib sama
 /// dengan KOLOM_IMPOR_MASSAL) atau JSON (larik objek). Hasil per baris
 /// {nomor, entitas|null, galat:[kode]} — dry-run, belum diterapkan.
+/// EN: Parse one entity's bulk import from CSV (header must match KOLOM_IMPOR_MASSAL) or JSON (array of objects); per-row dry-run results, not yet applied.
 export function uraiImporMassal(jenis, format, teks) {
   const kolom = KOLOM_IMPOR_MASSAL[jenis];
   if (!kolom) throw new Error("impor.jenisTidakDikenal");
@@ -1432,6 +1479,7 @@ export function uraiImporMassal(jenis, format, teks) {
 /// tambah/ubah/tetap terhadap data sekarang; dataBaru adalah hasil
 /// bila diterapkan. Baris galat tidak masuk dataBaru dan menghalangi
 /// penerapan di antarmuka sampai diperbaiki manusia.
+/// EN: Bulk-import plan (dry-run diff): each valid row is marked add/change/unchanged against current data; error rows stay out and block applying until a human fixes them.
 export function rencanaImporMassal(data, jenis, barisHasil) {
   const sekarang = petaId(data[jenis]);
   const diff = [];
@@ -1464,8 +1512,10 @@ export function rencanaImporMassal(data, jenis, barisHasil) {
 //
 // Satu matriks dari proyeksi yang sama dengan grid. Teks sel persis
 // sama dengan bells725-core csv::matriks_ke_csv.
+// EN: Shared timetable matrix for print/CSV/XLSX: one matrix from the same projection as the grid, cell text identical to bells725-core csv::matriks_ke_csv.
 
-export function matriksJadwal(data, penempatan) {
+export function matriksJadwal(data, penempatan, opsi = {}) {
+  const label = opsi.label || ((x) => x);
   const proyeksi = proyeksiTampilan(data, penempatan);
   const urutanMaks = Math.max(0, ...(data.slot || []).map((s) => s.urutan));
   const baris = [];
@@ -1478,9 +1528,9 @@ export function matriksJadwal(data, penempatan) {
       return hari.kartu
         .filter((k) => k.urutanMulai === urutan)
         .map((k) => {
-          const bagian = [k.pesertaNama.join(" + "), k.guruNama.join(", ")];
-          if (k.ruangNama) bagian.push(k.ruangNama);
-          return `${k.mapelNama} (${bagian.join("; ")})`;
+          const bagian = [k.pesertaNama.map(label).join(" + "), k.guruNama.map(label).join(", ")];
+          if (k.ruangNama) bagian.push(label(k.ruangNama));
+          return `${label(k.mapelNama)} (${bagian.join("; ")})`;
         })
         .sort()
         .join(" | ");
@@ -1493,7 +1543,7 @@ export function matriksJadwal(data, penempatan) {
       sel,
     });
   }
-  return { hari: proyeksi.hari.map((h) => ({ id: h.id, nama: h.nama, tanggal: h.tanggal })), baris };
+  return { hari: proyeksi.hari.map((h) => ({ id: h.id, nama: label(h.nama), tanggal: h.tanggal })), baris };
 }
 
 const selCsv = (nilai) => {
@@ -1501,8 +1551,8 @@ const selCsv = (nilai) => {
   return /[",\n]/.test(teks) ? `"${teks.replaceAll('"', '""')}"` : teks;
 };
 
-export function csvMatriks(data, penempatan) {
-  const matriks = matriksJadwal(data, penempatan);
+export function csvMatriks(data, penempatan, opsi = {}) {
+  const matriks = matriksJadwal(data, penempatan, opsi);
   const baris = [["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)]];
   for (const b of matriks.baris) {
     baris.push([b.urutan, b.mulai, b.selesai, b.jenis, ...b.sel]);
@@ -1512,6 +1562,7 @@ export function csvMatriks(data, penempatan) {
 
 /// Urai balik CSV penempatan (ekspor csvPenempatan) untuk uji
 /// kesetaraan ekspor→impor: himpunan baris terstruktur.
+/// EN: Parse placement CSV back for export-to-import equivalence tests: a set of structured rows.
 export function uraiCsvPenempatan(teks) {
   const baris = uraiCsv(teks);
   const kepala = baris[0];
@@ -1521,6 +1572,7 @@ export function uraiCsvPenempatan(teks) {
 
 // XLSX minimal tanpa pustaka: ZIP metode simpan (tanpa kompresi) +
 // XML SpreadsheetML. Cukup untuk matriks teks; dibaca Excel/LibreOffice.
+// EN: Minimal XLSX without a library: stored-method ZIP plus SpreadsheetML XML, enough for a text matrix and readable by Excel/LibreOffice.
 const TABEL_CRC32 = (() => {
   const tabel = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -1537,6 +1589,7 @@ function crc32(byte) {
 }
 function zipSimpan(berkas) {
   // berkas: [{nama, isi: Uint8Array}]
+  // EN: files: [{name, content: Uint8Array}]
   const enkoder = new TextEncoder();
   const bagian = [];
   const direktori = [];
@@ -1547,7 +1600,7 @@ function zipSimpan(berkas) {
     const kepala = new DataView(new ArrayBuffer(30));
     kepala.setUint32(0, 0x04034b50, true);
     kepala.setUint16(4, 20, true);
-    kepala.setUint16(8, 0, true); // metode simpan
+    kepala.setUint16(8, 0, true); // metode simpan / stored method
     kepala.setUint32(14, crc, true);
     kepala.setUint32(18, isi.length, true);
     kepala.setUint32(22, isi.length, true);
@@ -1590,8 +1643,9 @@ const kolomHuruf = (indeks) => {
 };
 
 /// XLSX matriks jadwal dari proyeksi yang sama (sel teks inline).
-export function xlsxMatriks(data, penempatan, namaLembar = "Jadwal") {
-  const matriks = matriksJadwal(data, penempatan);
+/// EN: Timetable-matrix XLSX from the same projection (inline text cells).
+export function xlsxMatriks(data, penempatan, namaLembar = "Jadwal", opsi = {}) {
+  const matriks = matriksJadwal(data, penempatan, opsi);
   const barisTeks = [
     ["urutan", "mulai", "selesai", "jenis", ...matriks.hari.map((h) => h.nama)],
     ...matriks.baris.map((b) => [String(b.urutan), b.mulai, b.selesai, b.jenis, ...b.sel]),

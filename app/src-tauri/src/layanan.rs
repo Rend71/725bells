@@ -9,6 +9,7 @@
 //!
 //! Batas prototipe yang disengaja: tidak ada jaringan, tidak ada login,
 //! tidak ada token nyata. Profil server hanya divalidasi bentuknya.
+//! EN: Prototype service logic on top of bells725-core, deliberately Tauri-free so all behaviour (solver, import/export, local drafts, server-address validation) is unit-testable without a window. Interface exchange is core-schema JSON text. Deliberate prototype limits: no network, no sign-in, no real tokens; server profiles are only shape-validated.
 
 use bells725_core::benchmark;
 use bells725_core::contoh;
@@ -50,6 +51,7 @@ fn daftar_teks(daftar: &[String]) -> Nilai {
 }
 
 /// Ringkasan hitungan data untuk bilah status antarmuka.
+/// EN: Data-count summary for the interface status bar.
 pub fn ringkasan(data: &Data) -> Nilai {
     objek(vec![
         ("hari", angka(data.hari.len() as u64)),
@@ -66,6 +68,7 @@ pub fn ringkasan(data: &Data) -> Nilai {
 }
 
 /// Data dummy generik bawaan prototipe (sama dengan contoh CLI).
+/// EN: Built-in generic dummy data (same as the CLI example).
 pub fn muat_dummy() -> String {
     let data = contoh::dummy();
     let dokumen = Dokumen::baru(data.clone());
@@ -74,16 +77,19 @@ pub fn muat_dummy() -> String {
         ("dokumen", dokumen.ke_json()),
         ("ringkasan", ringkasan(&data)),
         ("sumber", teks("dummy generik bawaan prototipe")),
+        ("sumber_en", teks("built-in generic dummy data")),
     ]))
 }
 
 /// Parse teks data JSON skema inti menjadi model. Dokumen kanonis
 /// juga diterima: data induknya yang diambil.
+/// EN: Parse core-schema JSON data text into the model; a canonical document is also accepted, taking its master data.
 pub fn data_dari_teks_json(teks_json: &str) -> Result<Data, String> {
     Ok(dokumen_dari_teks(teks_json)?.data)
 }
 
 /// Parse teks dokumen kanonis (atau data polos lama yang dimigrasikan).
+/// EN: Parse canonical-document text (or migrated legacy plain data).
 pub fn dokumen_dari_teks(teks_json: &str) -> Result<Dokumen, String> {
     Dokumen::dari_teks(teks_json)
 }
@@ -110,6 +116,7 @@ fn masalah_ke_json(data: &Data) -> (Nilai, bool) {
 }
 
 /// Temuan kelayakan sebagai JSON berkode stabil (i18n di antarmuka).
+/// EN: Feasibility findings {level, code, subject, need, capacity}; necessary conditions only — no impossible finding is not a guarantee a timetable exists.
 fn kelayakan_ke_json(data: &Data) -> Nilai {
     Nilai::Larik(
         periksa_kelayakan(data)
@@ -135,6 +142,7 @@ fn kelayakan_ke_json(data: &Data) -> Nilai {
 }
 
 /// Validasi teks JSON/CSV tanpa mengubah keadaan apa pun.
+/// EN: Validate JSON/CSV text without changing any state.
 pub fn validasi_teks(format: &str, isi: &str) -> Result<String, String> {
     let data = parse_format(format, isi)?;
     let (masalah, galat) = masalah_ke_json(&data);
@@ -160,6 +168,7 @@ fn parse_format(format: &str, isi: &str) -> Result<Data, String> {
 /// `progres` dipanggil berkala dari utas solver; mengembalikan `false`
 /// membatalkan pencarian. Hasil selalu memuat putusan validator
 /// independen dan label parsial apa adanya.
+/// EN: Run the on-device solver over the open JSON data; the progress callback returning false cancels the search, and results always carry the independent validator verdict and an honest partial label.
 pub fn selesaikan(
     teks_json: &str,
     batas_waktu_detik: u64,
@@ -168,6 +177,7 @@ pub fn selesaikan(
 ) -> Result<String, String> {
     // Teks dapat berupa dokumen kanonis: penempatan terkunci (kunci
     // sel) ikut dihormati solver. Data polos lama = tanpa kunci.
+    // EN: Text may be a canonical document: locked placements are respected by the solver; legacy plain data means no locks.
     let dokumen = dokumen_dari_teks(teks_json)?;
     let data = dokumen.data.clone();
     let terkunci: Vec<_> = dokumen
@@ -210,6 +220,7 @@ pub fn selesaikan(
 }
 
 /// Benchmark dummy satu ukuran (kecil/menengah untuk prototipe).
+/// EN: One dummy benchmark size (small/medium for the prototype).
 pub fn benchmark_satu(ukuran: &str, seed: u64) -> Result<String, String> {
     let ukuran = UkuranKasus::parse(ukuran)
         .ok_or_else(|| format!("ukuran benchmark tidak dikenal: {ukuran}"))?;
@@ -237,9 +248,11 @@ pub fn benchmark_satu(ukuran: &str, seed: u64) -> Result<String, String> {
 /// data yang sedang dibuka. Tidak ada yang diterapkan di sini;
 /// antarmuka meminta konfirmasi manusia bila diff tidak kosong
 /// (konflik berhenti, tidak ditimpa diam-diam).
+/// EN: Explicit import as a dry run: parse, validate, and diff against the open data; nothing is applied here and conflicts stop for a human decision.
 pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Result<String, String> {
     // Berkas JSON dapat berupa dokumen kanonis (data + penempatan)
     // atau data induk polos; CSV selalu data induk saja.
+    // EN: A JSON file may be a canonical document (data + placements) or plain master data; CSV is always master data only.
     let dokumen_baru = if format == "json" {
         Some(dokumen_dari_teks(isi)?)
     } else {
@@ -292,6 +305,7 @@ pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Resul
 /// - `json`: data induk saja (skema inti lama);
 /// - `csv`: data induk ber-seksi;
 /// - `csv-matriks`: matriks jadwal dari proyeksi yang sama dengan grid.
+/// EN: Explicit export of the open document: full canonical document, master-data JSON, sectioned master-data CSV, or timetable-matrix CSV from the same projection as the grid.
 pub fn ekspor_teks(format: &str, teks_json: &str) -> Result<String, String> {
     let dokumen = dokumen_dari_teks(teks_json)?;
     match format {
@@ -308,6 +322,7 @@ pub fn ekspor_teks(format: &str, teks_json: &str) -> Result<String, String> {
 /// Putusan validator independen atas penempatan dokumen, untuk status
 /// validator yang ikut tersimpan. Penempatan parsial diperiksa apa
 /// adanya; kelengkapan dilaporkan, bukan dipaksakan.
+/// EN: Independent validator verdict over document placements; partial placements are checked as-is and completeness is reported, not forced.
 pub fn validasi_dokumen(teks_json: &str) -> Result<String, String> {
     let dokumen = dokumen_dari_teks(teks_json)?;
     let laporan = periksa_penempatan(
@@ -336,6 +351,7 @@ pub fn validasi_dokumen(teks_json: &str) -> Result<String, String> {
 // jalur, tanpa titik-titik). Tidak ada token/rahasia yang disimpan di
 // sini; profil server dan token kelak memakai penyimpanan aman
 // platform, bukan berkas teks.
+// EN: Offline local drafts: core-schema JSON files in the app data folder, with strictly filtered draft names that cannot escape the folder. No tokens/secrets are stored here; server profiles and tokens will use platform secure storage, not text files.
 
 const BATAS_UKURAN_DRAF: u64 = 10 * 1024 * 1024;
 
@@ -364,6 +380,7 @@ pub fn simpan_draf(folder: &Path, nama: &str, teks_json: &str) -> Result<String,
     // Data polos lama tetap diterima dan dimigrasikan. Yang ditulis
     // adalah bentuk kanonis hasil parse, bukan teks mentah pemanggil,
     // agar hash dan urutan penempatan selalu konsisten.
+    // EN: A draft is the canonical document; legacy plain data is accepted and migrated, and the canonical parsed form is written so hash and placement order stay consistent.
     let dokumen = dokumen_dari_teks(teks_json)?;
     let isi = dokumen.ke_teks();
     if isi.len() as u64 > BATAS_UKURAN_DRAF {
@@ -373,6 +390,7 @@ pub fn simpan_draf(folder: &Path, nama: &str, teks_json: &str) -> Result<String,
     let jalur = jalur_draf(folder, nama)?;
     // Tulis ke berkas sementara lalu ganti nama: draf lama tidak rusak
     // bila proses mati di tengah penulisan.
+    // EN: Write to a temporary file then rename, so the old draft is not damaged if the process dies mid-write.
     let sementara = jalur.with_extension("json.tmp");
     std::fs::write(&sementara, &isi).map_err(|e| format!("gagal menulis draf: {e}"))?;
     std::fs::rename(&sementara, &jalur).map_err(|e| format!("gagal menyimpan draf: {e}"))?;
@@ -395,6 +413,7 @@ pub fn muat_draf(folder: &Path, nama: &str) -> Result<String, String> {
     let isi = std::fs::read_to_string(&jalur).map_err(|e| format!("gagal membaca draf: {e}"))?;
     // Draf lama berisi data polos: dimigrasikan tanpa penempatan.
     // Draf dokumen: penempatan ikut termuat, hash diverifikasi.
+    // EN: Legacy drafts hold plain data and migrate without placements; document drafts load placements with hash verification.
     let dokumen = dokumen_dari_teks(&isi)?;
     Ok(json::serialisasi(&objek(vec![
         ("dokumen", dokumen.ke_json()),
@@ -415,6 +434,10 @@ pub fn muat_draf(folder: &Path, nama: &str) -> Result<String, String> {
         ("hash", teks(dokumen.hash_isi())),
         ("ringkasan", ringkasan(&dokumen.data)),
         ("sumber", teks(format!("draf lokal \"{}\"", nama.trim()))),
+        (
+            "sumber_en",
+            teks(format!("local draft \"{}\"", nama.trim())),
+        ),
     ])))
 }
 
@@ -443,6 +466,7 @@ pub fn daftar_draf(folder: &Path) -> String {
 // alamat dan menghitung sidik konfigurasi dari alamat ternormalisasi
 // agar layar konfirmasi dapat diuji. Verifikasi identitas layanan dan
 // versi API yang sesungguhnya adalah pekerjaan backend referensi.
+// EN: Server profile (shape validation only, no network): HTTPS only, no embedded URL credentials, explicit warnings for local/private addresses, and service identity must be confirmed before any password/token is sent. The prototype only assesses the address and computes a configuration fingerprint for the confirmation screen.
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PenilaianAlamat {
@@ -530,6 +554,7 @@ pub fn nilai_alamat_server(alamat: &str) -> PenilaianAlamat {
         galat.push("alamat layanan tidak boleh memuat query atau fragmen".into());
     }
     // Pisahkan host dan port, hormati IPv6 dalam kurung siku.
+    // EN: Split host and port, respecting bracketed IPv6.
     let (host, port) = if let Some(akhir) = otoritas.strip_prefix('[').and_then(|s| s.find(']')) {
         let host = &otoritas[..akhir + 2];
         let port = otoritas[akhir + 2..].strip_prefix(':');
@@ -589,12 +614,19 @@ pub fn periksa_alamat_server(alamat: &str) -> String {
                 "prototipe tidak membuka koneksi: identitas layanan dan versi API belum diverifikasi; jangan masukkan kata sandi sebelum layar konfirmasi identitas pada backend nyata",
             ),
         ),
+        (
+            "catatan_en",
+            teks(
+                "the prototype opens no connection: the service identity and API version are not verified yet; do not enter a password before the identity confirmation screen in the real backend",
+            ),
+        ),
     ]))
 }
 
 /// Potret progres sebagai teks JSON untuk event antarmuka. Fase
 /// bernama jujur ("mencari" selama pencarian berjalan); antarmuka
 /// tidak mengubah kedalaman menjadi persen selesai.
+/// EN: Progress snapshot as JSON text for interface events; the phase is honestly named and depth is never turned into a completion percentage.
 pub fn progres_ke_json(p: &ProgresSolver) -> String {
     json::serialisasi(&objek(vec![
         ("fase", teks("mencari")),
@@ -619,6 +651,7 @@ mod tests {
     fn dummy_dan_solver_berhasil_tervalidasi() {
         let dummy = muat_dummy();
         assert!(dummy.contains("\"sumber\""));
+        assert!(dummy.contains("\"sumber_en\""));
         let hasil = selesaikan(&data_dummy_json(), 10, TokenBatal::baru(), |_| true).unwrap();
         let nilai = json::parse(&hasil).unwrap();
         assert_eq!(
@@ -642,6 +675,7 @@ mod tests {
     fn pembatalan_menghasilkan_parsial_berlabel() {
         // Token dibatalkan sebelum mulai: status harus dibatalkan dan
         // penempatan berlabel parsial, bukan jadwal jadi.
+        // EN: Token cancelled before starting: status must be cancelled and placements labelled partial, not a finished timetable.
         let token = TokenBatal::baru();
         token.batalkan();
         let hasil = selesaikan(&data_dummy_json(), 10, token, |_| true).unwrap();
@@ -674,6 +708,7 @@ mod tests {
             "round-trip CSV tidak boleh menghasilkan diff"
         );
         // Ubah satu nama guru: diff harus menyebutnya, tanpa menerapkan.
+        // EN: Change one teacher name: the diff must name it, without applying.
         let diubah = sekarang.replacen("Guru Matematika", "Guru Matematika Cadangan", 1);
         let kering2 = impor_dry_run("json", &diubah, &sekarang).unwrap();
         let nilai2 = json::parse(&kering2).unwrap();
@@ -695,6 +730,7 @@ mod tests {
         let daftar = daftar_draf(&folder);
         assert!(daftar.contains("draf contoh"));
         // Nama yang mencoba keluar folder ditolak.
+        // EN: Names trying to escape the folder are rejected.
         assert!(simpan_draf(&folder, "../jahat", &isi).is_err());
         assert!(muat_draf(&folder, "../../etc/passwd").is_err());
         assert!(simpan_draf(&folder, "rusak", "{ bukan json").is_err());
@@ -707,6 +743,7 @@ mod tests {
             std::env::temp_dir().join(format!("725bells-draf-dokumen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         // Susun jadwal, pindah manual satu kartu, simpan sebagai draf.
+        // EN: Build a timetable, move one card manually, save as a draft.
         let hasil_teks = selesaikan(&data_dummy_json(), 10, TokenBatal::baru(), |_| true).unwrap();
         let hasil = json::parse(&hasil_teks).unwrap();
         let penempatan = hasil
@@ -740,6 +777,7 @@ mod tests {
         assert_eq!(dimuat.get("hash").and_then(|h| h.teks()), Some(hash.as_str()));
 
         // Ekspor dokumen dan validasi dokumen atas isi yang sama.
+        // EN: Document export and document validation over the same content.
         let ekspor = ekspor_teks("dokumen", &dokumen.ke_teks()).unwrap();
         assert_eq!(Dokumen::dari_teks(&ekspor).unwrap().hash_isi(), hash);
         let validasi = json::parse(&validasi_dokumen(&dokumen.ke_teks()).unwrap()).unwrap();
@@ -747,6 +785,7 @@ mod tests {
         assert_eq!(validasi.get("lengkap"), Some(&Nilai::Bool(true)));
 
         // Impor dokumen: penempatan baru terbawa untuk konfirmasi.
+        // EN: Document import: new placements are carried for confirmation.
         let kering = impor_dry_run("json", &dokumen.ke_teks(), &data_dummy_json()).unwrap();
         let kering = json::parse(&kering).unwrap();
         assert_eq!(
@@ -763,6 +802,7 @@ mod tests {
     fn solver_menghormati_kunci_dan_ekspor_matriks() {
         // Susun, kunci satu kartu, susun ulang dari dokumen: posisi
         // terkunci wajib dipertahankan persis.
+        // EN: Build, lock one card, rebuild from the document: the locked position must be kept exactly.
         let hasil = json::parse(
             &selesaikan(&data_dummy_json(), 10, TokenBatal::baru(), |_| true).unwrap(),
         )
@@ -793,10 +833,12 @@ mod tests {
         assert!(penempatan2.contains(&terkunci));
         assert!(hasil2.get("kelayakan").is_some());
         // Ekspor matriks: kepala hari + baris urutan.
+        // EN: Matrix export: day header plus order rows.
         let matriks = ekspor_teks("csv-matriks", &dokumen.ke_teks()).unwrap();
         assert!(matriks.starts_with("urutan,mulai,selesai,jenis,Senin,"));
         assert!(matriks.lines().count() > 5);
         // Impor dokumen membawa kunci untuk konfirmasi manusia.
+        // EN: Document import carries locks for human confirmation.
         let kering = json::parse(
             &impor_dry_run("json", &dokumen.ke_teks(), &data_dummy_json()).unwrap(),
         )

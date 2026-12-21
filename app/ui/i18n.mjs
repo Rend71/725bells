@@ -1,6 +1,7 @@
 // i18n lokal 725Bells: kamus kecil + fungsi terjemah sederhana.
 // Tanpa pustaka, tanpa jaringan, tanpa memuat ulang aplikasi.
 // Teks antarmuka diterjemahkan; isi data pengguna tidak diubah.
+// EN: Local 725Bells i18n: a small dictionary plus a simple translator; no library, no network, no reload. Interface text is translated; user data is unchanged.
 
 export const BAHASA_TERSEDIA = ["id", "en"];
 export const KUNCI_BAHASA = "725bells-bahasa";
@@ -317,6 +318,10 @@ export const KAMUS = {
     "data.bagikanTidakAda": "Perangkat ini tidak menyediakan lembar bagikan; dokumen diunduh sebagai berkas.",
     "dokumen.kunciAsing": "Dokumen memuat kunci sel untuk unit yang tidak terpasang.",
     "susun.kunciCatatan": "{jumlah} sel terkunci akan dipertahankan solver.",
+    "meta.deskripsi": "725Bells: penjadwalan sumber terbuka dengan solver di perangkat, dokumen kanonis, dan interaksi seret/ketuk/keyboard.",
+    "editor.formulir": "Formulir editor",
+    "susun.ringkasanSesi": "{status} · {jumlah} sesi",
+    "detail.panjangJp": "{panjang} JP",
   },
   en: {
     "nav.utama": "Main", "nav.utamaPonsel": "Main (mobile)",
@@ -629,6 +634,10 @@ export const KAMUS = {
     "data.bagikanTidakAda": "This device provides no share sheet; the document was downloaded as a file.",
     "dokumen.kunciAsing": "The document contains a cell lock for a unit that is not placed.",
     "susun.kunciCatatan": "{jumlah} locked cells will be kept by the solver.",
+    "meta.deskripsi": "725Bells: open-source scheduling with an on-device solver, a canonical document, and drag/tap/keyboard interaction.",
+    "editor.formulir": "Editor form",
+    "susun.ringkasanSesi": "{status} · {jumlah} sessions",
+    "detail.panjangJp": "{panjang} periods",
   },
 };
 
@@ -648,6 +657,7 @@ export function buatPenerjemah(bahasa) {
 }
 
 // Label data dummy bawaan saja. Data pengguna tidak diterjemahkan.
+// EN: Built-in dummy labels only; user data is not translated.
 const LABEL_DUMMY_EN = new Map(Object.entries({
   Senin: "Monday", Selasa: "Tuesday", Rabu: "Wednesday", Kamis: "Thursday", Jumat: "Friday",
   Matematika: "Mathematics", Bahasa: "Language", Agama: "Religion", Seni: "Arts",
@@ -658,13 +668,37 @@ const LABEL_DUMMY_EN = new Map(Object.entries({
   "Kelompok Agama A": "Religion Group A", "Kelompok Agama B": "Religion Group B",
   "Kelompok Peminatan 1": "Elective Group 1", "Laboratorium 1": "Laboratory 1",
   "Lapangan 1": "Field 1",
+  agama: "religion", peminatan: "elective",
+  "Pengajar seni berhalangan pada tanggal contoh":
+    "The arts teacher is unavailable on the example date",
 }));
 
 export function labelDummy(nama, bahasa, dataDummy) {
   if (!dataDummy || bahasaSah(bahasa) !== "en" || typeof nama !== "string") return nama;
   if (LABEL_DUMMY_EN.has(nama)) return LABEL_DUMMY_EN.get(nama);
   const rombel = nama.match(/^Rombel (.+)$/);
-  return rombel ? `Class Group ${rombel[1]}` : nama;
+  if (rombel) return `Class Group ${rombel[1]}`;
+  const sintetis = nama.match(/^(Mapel|Guru|Laboratorium) (.+)$/);
+  if (sintetis) {
+    const jenis = { Mapel: "Subject", Guru: "Teacher", Laboratorium: "Laboratory" }[sintetis[1]];
+    return `${jenis} ${sintetis[2]}`;
+  }
+  return nama;
+}
+
+// EN: Translate known dummy labels inside a composite display cell
+// (print/export). Longest labels first so "Guru Matematika" wins
+// over "Matematika"; user data is never passed through this.
+export function labelDummyTeks(teks, bahasa, dataDummy) {
+  if (!dataDummy || bahasaSah(bahasa) !== "en" || typeof teks !== "string") return teks;
+  let hasil = teks.replace(/Rombel ([A-Za-z0-9-]+)/g, "Class Group $1");
+  for (const [id, en] of [...LABEL_DUMMY_EN].sort((a, b) => b[0].length - a[0].length)) {
+    hasil = hasil.replaceAll(id, en);
+  }
+  return hasil
+    .replace(/Mapel (\d+)/g, "Subject $1")
+    .replace(/Guru (\d+\.\d+)/g, "Teacher $1")
+    .replace(/Laboratorium (\d+)/g, "Laboratory $1");
 }
 
 const ENTITY_EN = {
@@ -683,6 +717,7 @@ function subjekEn(teks) {
 
 // Pesan Rust masih berbahasa Indonesia di inti. Pola yang dikenal
 // dipetakan di frontend; teks asing/data pengguna dibiarkan apa adanya.
+// EN: Core Rust messages are Indonesian; known patterns are mapped in the frontend, foreign/user text is left as-is.
 export function terjemahkanPesanRust(pesan, bahasa) {
   const asli = String(pesan ?? "");
   if (bahasaSah(bahasa) !== "en") return asli;
@@ -710,12 +745,14 @@ export function terjemahkanPesanRust(pesan, bahasa) {
     "CSV tidak valid: kutip tidak tertutup": "invalid CSV: unclosed quote",
     "CSV ber-seksi harus diawali baris #nama_seksi": "sectioned CSV must start with a #section_name row",
     "CSV ber-seksi kosong": "sectioned CSV is empty",
+    "keadaan solver terkunci": "the solver state is locked",
+    "gagal menjalankan aplikasi 725Bells": "could not start the 725Bells app",
   }));
   if (tepat.has(s)) return tepat.get(s);
 
   const aturan = [
     [/^draf lokal "(.+)"$/, 'local draft "$1"'],
-    [/^format tidak dikenal: (.+) \(pakai dokumen, json, atau csv\)$/, "unknown format: $1 (use dokumen, json, or csv)"],
+    [/^format tidak dikenal: (.+) \(pakai (.+)\)$/, "unknown format: $1 (use $2)"],
     [/^versi_skema_dokumen tidak didukung.*$/, "unsupported document schema version"],
     [/^dokumen: hash isi tidak cocok.*$/, "document hash does not match; the file changed outside the app or is damaged"],
     [/^dokumen: penempatan duplikat untuk unit yang sama \((.+)\)$/, "document: duplicate placement for the same unit ($1)"],
@@ -805,6 +842,7 @@ export function terjemahkanPesanRust(pesan, bahasa) {
       break;
     }
   }
+  if (s.startsWith("unknown format:")) s = s.replace(/\batau\b/g, "or");
   s = s
     .replace(/^(hari|slot|guru|mapel|rombel|kelompok|ruang|alokasi|aturan|pengecualian) ([+~-].+)$/,
       (_, entitas, sisa) => `${ENTITY_EN[entitas]} ${sisa}`)
@@ -814,6 +852,7 @@ export function terjemahkanPesanRust(pesan, bahasa) {
     .replace(/alamat loopback IPv6/g, "an IPv6 loopback address")
     .replace(/alamat loopback/g, "a loopback address")
     .replace(/alamat privat IPv4/g, "a private IPv4 address")
+    .replace(/alamat link-local IPv6/g, "an IPv6 link-local address")
     .replace(/alamat link-local/g, "a link-local address")
     .replace(/alamat khusus IPv4/g, "a special IPv4 address")
     .replace(/alamat khusus IPv6/g, "a special IPv6 address")

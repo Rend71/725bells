@@ -1,4 +1,5 @@
 // Data dummy generik untuk mode peramban (tanpa Tauri). Dihasilkan dari bells725-core: contoh-json + demo --json. Bukan data nyata.
+// EN: Generic dummy data for browser mode (without Tauri), generated from bells725-core; not real data.
 window.DUMMY_725 = {
   "versi_skema": 1,
   "hari": [

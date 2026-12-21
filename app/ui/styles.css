@@ -1,4 +1,5 @@
 /* Token Institutional terang/gelap dari docs/palet.md (uji kontras WCAG). */
+/* EN: Institutional light/dark tokens from docs/palet.md (WCAG contrast-tested). */
 :root, html[data-theme="terang"] {
   color-scheme:light;
   --bg:#F8F9FF; --surface:#FFFFFF; --raised:#FFFFFF; --sidebar:#EFF4FF;
@@ -184,6 +185,7 @@ select,input[type="text"],input[type="number"],input[type="url"],input[type="fil
 .nav-bawah { display:none; }
 
 /* Tablet: sidebar ramping ikon + label kecil */
+/* EN: Tablet: slim sidebar with icons and small labels. */
 @media (max-width:1024px) and (min-width:761px) {
   .sidebar { width:96px; flex-basis:96px; padding:16px 8px; }
   .merek div,.sidebar-kaki .catatan-kecil { display:none; }
@@ -193,6 +195,7 @@ select,input[type="text"],input[type="number"],input[type="url"],input[type="fil
   .lencana { font-size:.68rem; text-align:center; }
 }
 /* Ponsel: satu hari, navigasi bawah, target sentuh besar */
+/* EN: Phone: one day, bottom navigation, large touch targets. */
 @media (max-width:760px) {
   .sidebar { display:none; }
   .utama { padding:14px 12px 96px; }
@@ -216,6 +219,7 @@ select,input[type="text"],input[type="number"],input[type="url"],input[type="fil
 
 /* Tombol berlapis: cahaya atas, bevel bawah, kontak, halo sangat tipis.
    Adaptasi clean-room untuk permukaan institusi; hanya kontrol, bukan kartu grid. */
+/* EN: Layered buttons: top light, bottom bevel, contact shadow, very faint halo; clean-room adaptation for institutional surfaces, controls only, not grid cards. */
 .tombol,.pemilih-hari button,.pemilih-bahasa button,.nav-butir {
   transition:transform .16s ease,box-shadow .16s ease,background-color .16s ease,filter .16s ease;
 }
@@ -251,6 +255,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 /* --- Fase 1: interaksi satu perintah ---------------------------------------
    Gerak hanya transform/opacity 120–280 ms; pola arsir + label teks
    membedakan pratinjau bersih/lunak/keras, bukan warna saja. */
+/* EN: Phase 1, one-command interaction: motion is transform/opacity only (120–280 ms); hatching plus text labels distinguish clean/soft/hard previews, not colour alone. */
 .sr-saja { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .tema-ponsel { display:none; }
 @media (max-width:760px) { .tema-ponsel { display:inline-flex; align-items:center; } }
@@ -265,6 +270,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .sel-slot.tujuan-tombol { cursor:pointer; }
 
 /* Ghost seret kustom + chip status tujuan */
+/* EN: Custom drag ghost plus destination-status chip. */
 .ghost-seret {
   position:fixed; left:0; top:0; z-index:60; pointer-events:none;
   border-radius:8px; padding:6px 8px; margin:0; opacity:.94;
@@ -286,6 +292,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .chip-tujuan.keras { background:var(--danger-bg); color:var(--danger); }
 
 /* Snap preview sepanjang blok: pola berbeda per keadaan */
+/* EN: Snap preview along the block: a different pattern per state. */
 .snap-pratinjau {
   margin:2px; border-radius:8px; z-index:2; pointer-events:none;
   display:flex; align-items:flex-start; justify-content:center; padding:4px;
@@ -307,6 +314,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 }
 
 /* Strip konfirmasi pindah lunak / tawaran tukar */
+/* EN: Soft-move confirmation strip / swap offer. */
 .konfirmasi-pindah {
   display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; align-items:center;
   border:2px solid var(--warning); background:var(--warning-bg); color:var(--text);
@@ -317,6 +325,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .konfirmasi-aksi { display:flex; gap:8px; flex-wrap:wrap; }
 
 /* Tooltip hover/fokus + peek tekan-tahan */
+/* EN: Hover/focus tooltip plus press-and-hold peek. */
 .tooltip {
   position:fixed; left:0; top:0; z-index:70; pointer-events:none;
   max-width:min(92vw,340px); background:var(--raised); color:var(--text);
@@ -328,6 +337,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .tooltip .tooltip-bentrok { color:var(--danger); font-weight:700; }
 
 /* Toast dengan tombol Urungkan */
+/* EN: Toast with an Undo button. */
 .toast-wadah {
   position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
   z-index:80; display:flex; flex-direction:column; gap:8px; align-items:center;
@@ -348,6 +358,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .toast button { flex:0 0 auto; min-height:40px; }
 
 /* Dialog Pindah ke… */
+/* EN: Move-to dialog. */
 #dialog-pindah {
   border:1px solid var(--border); border-radius:14px; background:var(--surface); color:var(--text);
   padding:18px 20px; width:min(94vw,440px); box-shadow:0 18px 48px color-mix(in oklab,var(--text) 32%,transparent);
@@ -361,6 +372,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 #dialog-pratinjau.keras { color:var(--danger); }
 
 /* Progres solver jujur: kedalaman, bukan persen */
+/* EN: Honest solver progress: depth, not a percentage. */
 .progres-fase { margin:0 0 6px; font-size:1rem; }
 .progres-batang { position:relative; }
 .progres-terdalam {
@@ -378,6 +390,7 @@ button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .pratinjau-solver h3 { margin:0 0 4px; }
 
 /* Panel detail: aksi + daftar bentrok kartu */
+/* EN: Detail panel: actions plus the card's conflict list. */
 .detail-aksi { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
 .detail-bentrok { color:var(--danger); font-weight:600; margin:8px 0 0; padding-left:20px; }
 
@@ -395,6 +408,7 @@ body { -webkit-tap-highlight-color:color-mix(in oklab,var(--accent) 24%,transpar
 select { color:var(--text); }
 
 /* --- Fase 2: editor, kelayakan, matriks, kunci, cetak --------------------- */
+/* EN: Phase 2: editor, feasibility, matrix, locks, print. */
 .panel-bawah { grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
 .segmen { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 14px; }
 .segmen button {
@@ -452,6 +466,7 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
 }
 
 /* Cetak: hanya matriks dari proyeksi yang sama, hitam-putih terbaca. */
+/* EN: Print: only the matrix from the same projection, readable in black and white. */
 @media print {
   body { background:#fff; color:#000; }
   .kerangka,.toast-wadah,.tooltip,#dialog-pindah { display:none !important; }
