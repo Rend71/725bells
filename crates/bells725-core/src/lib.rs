@@ -9,6 +9,7 @@ pub mod csv;
 pub mod hash;
 pub mod json;
 pub mod model;
+pub mod pemeriksa;
 pub mod sinkron;
 pub mod solver;
 pub mod validasi;
