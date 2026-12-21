@@ -5,8 +5,7 @@
 ## Prinsip
 
 - **Clean-room**: dibangun dari kebutuhan generik penjadwalan sekolah,
-  bukan dari kode, format berkas, atau antarmuka produk lain. Bukan
-  afiliasi merek mana pun; nama produk lain tidak dipakai.
+  dengan model data dan antarmuka yang dirancang sendiri.
 - **Tanpa dependensi eksternal**: hanya pustaka standar Rust. Build
   offline, audit lisensi sederhana, permukaan serangan kecil. JSON, CSV,
   dan SHA-256 diimplementasikan mandiri dan diuji (SHA-256 terhadap

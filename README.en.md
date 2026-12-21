@@ -20,11 +20,6 @@ can be added on top of the same foundation.
 reused by a private or internal system with its own data, theme, and
 identity; those private parts are not part of this repository.
 
-This project is **not** a product, copy, or affiliate of any scheduling
-software brand. No other product's name is used as this project's name,
-and this repository contains only generic dummy data — never any real
-user's data.
-
 ## Status
 
 Early foundation (version 0.1.0): data model, validation, a deterministic

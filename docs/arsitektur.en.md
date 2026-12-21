@@ -4,9 +4,8 @@
 
 ## Principles
 
-- **Clean-room**: built from generic school-scheduling needs, not from
-  another product's code, file formats, or interface. No affiliation
-  with any brand; no other product's name is used.
+- **Clean-room**: built from generic school-scheduling needs, with its
+  own data model and interface design.
 - **No external dependencies**: only the Rust standard library. Offline
   builds, a simple license audit, a small attack surface. JSON, CSV,
   and SHA-256 are implemented by hand and tested (SHA-256 against the

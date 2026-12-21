@@ -20,11 +20,6 @@ kantor dan pribadi dapat ditambahkan di atas fondasi yang sama.
 dipakai ulang oleh sistem privat atau internal dengan data, tema, dan
 identitasnya sendiri; hal-hal privat itu tidak menjadi bagian repo ini.
 
-Proyek ini **bukan** produk, salinan, atau afiliasi dari merek aplikasi
-penjadwalan mana pun. Nama produk lain tidak dipakai sebagai nama proyek ini,
-dan repo ini hanya memuat data dummy generik — bukan data nyata milik
-pengguna mana pun.
-
 ## Status
 
 Fondasi awal (versi 0.1.0): model data, validasi, solver deterministik
