@@ -18,10 +18,16 @@ pub struct Masalah {
 
 impl Masalah {
     fn galat(pesan: String) -> Self {
-        Masalah { tingkat: Tingkat::Galat, pesan }
+        Masalah {
+            tingkat: Tingkat::Galat,
+            pesan,
+        }
     }
     fn peringatan(pesan: String) -> Self {
-        Masalah { tingkat: Tingkat::Peringatan, pesan }
+        Masalah {
+            tingkat: Tingkat::Peringatan,
+            pesan,
+        }
     }
 }
 
@@ -57,13 +63,45 @@ fn jam_valid(s: &str) -> bool {
 pub fn validasi(data: &Data) -> Vec<Masalah> {
     let mut hasil = Vec::new();
 
-    cek_unik("hari", &data.hari.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("slot", &data.slot.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("guru", &data.guru.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("mapel", &data.mapel.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("ruang", &data.ruang.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("alokasi", &data.alokasi.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
-    cek_unik("aturan", &data.aturan.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), &mut hasil);
+    cek_unik(
+        "hari",
+        &data.hari.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "slot",
+        &data.slot.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "guru",
+        &data.guru.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "mapel",
+        &data.mapel.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "ruang",
+        &data.ruang.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "alokasi",
+        &data
+            .alokasi
+            .iter()
+            .map(|x| x.id.clone())
+            .collect::<Vec<_>>(),
+        &mut hasil,
+    );
+    cek_unik(
+        "aturan",
+        &data.aturan.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        &mut hasil,
+    );
     // Id peserta harus unik lintas rombel dan kelompok.
     let peserta_ids: Vec<Id> = data
         .rombel
@@ -232,34 +270,43 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             )));
         }
     };
-    let cek_hari_slot = |aturan_id: &str,
-                         hari_id: &Option<Id>,
-                         slot_id: &Option<Id>,
-                         hasil: &mut Vec<Masalah>| {
-        if let Some(h) = hari_id {
-            if !hari_ids.contains(h.as_str()) {
-                hasil.push(Masalah::galat(format!(
-                    "aturan '{aturan_id}': hari '{h}' tidak dikenal"
-                )));
+    let cek_hari_slot =
+        |aturan_id: &str, hari_id: &Option<Id>, slot_id: &Option<Id>, hasil: &mut Vec<Masalah>| {
+            if let Some(h) = hari_id {
+                if !hari_ids.contains(h.as_str()) {
+                    hasil.push(Masalah::galat(format!(
+                        "aturan '{aturan_id}': hari '{h}' tidak dikenal"
+                    )));
+                }
             }
-        }
-        if let Some(s) = slot_id {
-            if !slot_ids.contains(s.as_str()) {
-                hasil.push(Masalah::galat(format!(
-                    "aturan '{aturan_id}': slot '{s}' tidak dikenal"
-                )));
+            if let Some(s) = slot_id {
+                if !slot_ids.contains(s.as_str()) {
+                    hasil.push(Masalah::galat(format!(
+                        "aturan '{aturan_id}': slot '{s}' tidak dikenal"
+                    )));
+                }
             }
-        }
-    };
+        };
 
     for aturan in &data.aturan {
         match &aturan.jenis {
-            AturanJenis::Larangan { subjek, hari_id, slot_id }
-            | AturanJenis::Preferensi { subjek, hari_id, slot_id } => {
+            AturanJenis::Larangan {
+                subjek,
+                hari_id,
+                slot_id,
+            }
+            | AturanJenis::Preferensi {
+                subjek,
+                hari_id,
+                slot_id,
+            } => {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 cek_hari_slot(&aturan.id, hari_id, slot_id, &mut hasil);
             }
-            AturanJenis::BatasHari { subjek, hari_ids: daftar } => {
+            AturanJenis::BatasHari {
+                subjek,
+                hari_ids: daftar,
+            } => {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 if daftar.is_empty() {
                     hasil.push(Masalah::galat(format!(
@@ -276,7 +323,11 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                     }
                 }
             }
-            AturanJenis::BatasJam { subjek, urutan_min, urutan_maks } => {
+            AturanJenis::BatasJam {
+                subjek,
+                urutan_min,
+                urutan_maks,
+            } => {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 if let (Some(min), Some(maks)) = (urutan_min, urutan_maks) {
                     if min > maks {
@@ -287,8 +338,12 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                     }
                 }
             }
-            AturanJenis::TidakHariSama { alokasi_ids: daftar }
-            | AturanJenis::MulaiBersamaan { alokasi_ids: daftar } => {
+            AturanJenis::TidakHariSama {
+                alokasi_ids: daftar,
+            }
+            | AturanJenis::MulaiBersamaan {
+                alokasi_ids: daftar,
+            } => {
                 if daftar.is_empty() {
                     hasil.push(Masalah::galat(format!(
                         "aturan '{}': {} tanpa alokasi",
@@ -341,7 +396,10 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                     }
                 }
             }
-            AturanJenis::Distribusi { alokasi_id, maks_jp_per_hari } => {
+            AturanJenis::Distribusi {
+                alokasi_id,
+                maks_jp_per_hari,
+            } => {
                 if !alokasi_ids.contains(alokasi_id.as_str()) {
                     hasil.push(Masalah::galat(format!(
                         "aturan '{}': alokasi '{alokasi_id}' tidak dikenal",
@@ -355,7 +413,11 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                     )));
                 }
             }
-            AturanJenis::MaksJp { subjek, maks_per_hari, maks_per_minggu } => {
+            AturanJenis::MaksJp {
+                subjek,
+                maks_per_hari,
+                maks_per_minggu,
+            } => {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 if maks_per_hari.is_none() && maks_per_minggu.is_none() {
                     hasil.push(Masalah::galat(format!(

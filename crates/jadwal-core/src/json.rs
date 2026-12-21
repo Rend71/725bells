@@ -84,7 +84,10 @@ impl<'a> Parser<'a> {
         self.harapkan(b'"')?;
         let mut hasil = String::new();
         loop {
-            let b = *self.bytes.get(self.pos).ok_or_else(|| self.galat("teks tidak tertutup"))?;
+            let b = *self
+                .bytes
+                .get(self.pos)
+                .ok_or_else(|| self.galat("teks tidak tertutup"))?;
             self.pos += 1;
             match b {
                 b'"' => return Ok(hasil),
@@ -135,8 +138,8 @@ impl<'a> Parser<'a> {
                     // Salin satu karakter UTF-8 utuh.
                     let awal = self.pos - 1;
                     let sisa = &self.bytes[awal..];
-                    let s = std::str::from_utf8(sisa)
-                        .map_err(|_| self.galat("UTF-8 tidak valid"))?;
+                    let s =
+                        std::str::from_utf8(sisa).map_err(|_| self.galat("UTF-8 tidak valid"))?;
                     let c = s.chars().next().ok_or_else(|| self.galat("teks kosong"))?;
                     hasil.push(c);
                     self.pos = awal + c.len_utf8();
@@ -147,9 +150,14 @@ impl<'a> Parser<'a> {
     fn heks4(&mut self) -> Result<u32, String> {
         let mut nilai = 0u32;
         for _ in 0..4 {
-            let b = *self.bytes.get(self.pos).ok_or_else(|| self.galat("\\u terpotong"))?;
+            let b = *self
+                .bytes
+                .get(self.pos)
+                .ok_or_else(|| self.galat("\\u terpotong"))?;
             self.pos += 1;
-            let digit = (b as char).to_digit(16).ok_or_else(|| self.galat("\\u bukan heks"))?;
+            let digit = (b as char)
+                .to_digit(16)
+                .ok_or_else(|| self.galat("\\u bukan heks"))?;
             nilai = nilai * 16 + digit;
         }
         Ok(nilai)
@@ -160,7 +168,10 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         while self.pos < self.bytes.len()
-            && matches!(self.bytes[self.pos], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+            && matches!(
+                self.bytes[self.pos],
+                b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'
+            )
         {
             self.pos += 1;
         }
@@ -224,7 +235,10 @@ impl<'a> Parser<'a> {
 }
 
 pub fn parse(teks: &str) -> Result<Nilai, String> {
-    let mut parser = Parser { bytes: teks.as_bytes(), pos: 0 };
+    let mut parser = Parser {
+        bytes: teks.as_bytes(),
+        pos: 0,
+    };
     let nilai = parser.nilai()?;
     parser.lewati_spasi();
     if parser.pos != parser.bytes.len() {
@@ -328,7 +342,12 @@ fn daftar_teks(daftar: &[String]) -> Nilai {
     Nilai::Larik(daftar.iter().map(|s| teks_nilai(s)).collect())
 }
 fn objek(pasangan: Vec<(&str, Nilai)>) -> Nilai {
-    Nilai::Objek(pasangan.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    Nilai::Objek(
+        pasangan
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    )
 }
 
 pub fn data_ke_json(data: &Data) -> Nilai {
@@ -372,7 +391,12 @@ pub fn data_ke_json(data: &Data) -> Nilai {
             Nilai::Larik(
                 data.guru
                     .iter()
-                    .map(|g| objek(vec![("id", teks_nilai(&g.id)), ("nama", teks_nilai(&g.nama))]))
+                    .map(|g| {
+                        objek(vec![
+                            ("id", teks_nilai(&g.id)),
+                            ("nama", teks_nilai(&g.nama)),
+                        ])
+                    })
                     .collect(),
             ),
         ),
@@ -381,7 +405,12 @@ pub fn data_ke_json(data: &Data) -> Nilai {
             Nilai::Larik(
                 data.mapel
                     .iter()
-                    .map(|m| objek(vec![("id", teks_nilai(&m.id)), ("nama", teks_nilai(&m.nama))]))
+                    .map(|m| {
+                        objek(vec![
+                            ("id", teks_nilai(&m.id)),
+                            ("nama", teks_nilai(&m.nama)),
+                        ])
+                    })
                     .collect(),
             ),
         ),
@@ -390,7 +419,12 @@ pub fn data_ke_json(data: &Data) -> Nilai {
             Nilai::Larik(
                 data.rombel
                     .iter()
-                    .map(|r| objek(vec![("id", teks_nilai(&r.id)), ("nama", teks_nilai(&r.nama))]))
+                    .map(|r| {
+                        objek(vec![
+                            ("id", teks_nilai(&r.id)),
+                            ("nama", teks_nilai(&r.nama)),
+                        ])
+                    })
                     .collect(),
             ),
         ),
@@ -446,7 +480,10 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                     .collect(),
             ),
         ),
-        ("aturan", Nilai::Larik(data.aturan.iter().map(aturan_ke_json).collect())),
+        (
+            "aturan",
+            Nilai::Larik(data.aturan.iter().map(aturan_ke_json).collect()),
+        ),
     ])
 }
 
@@ -458,8 +495,16 @@ fn aturan_ke_json(aturan: &Aturan) -> Nilai {
         ("jenis", teks_nilai(aturan.jenis.nama())),
     ];
     match &aturan.jenis {
-        AturanJenis::Larangan { subjek, hari_id, slot_id }
-        | AturanJenis::Preferensi { subjek, hari_id, slot_id } => {
+        AturanJenis::Larangan {
+            subjek,
+            hari_id,
+            slot_id,
+        }
+        | AturanJenis::Preferensi {
+            subjek,
+            hari_id,
+            slot_id,
+        } => {
             pasangan.push(("subjek", teks_nilai(&subjek.encode())));
             pasangan.push(("hari_id", opt_teks(hari_id)));
             pasangan.push(("slot_id", opt_teks(slot_id)));
@@ -468,7 +513,11 @@ fn aturan_ke_json(aturan: &Aturan) -> Nilai {
             pasangan.push(("subjek", teks_nilai(&subjek.encode())));
             pasangan.push(("hari_ids", daftar_teks(hari_ids)));
         }
-        AturanJenis::BatasJam { subjek, urutan_min, urutan_maks } => {
+        AturanJenis::BatasJam {
+            subjek,
+            urutan_min,
+            urutan_maks,
+        } => {
             pasangan.push(("subjek", teks_nilai(&subjek.encode())));
             pasangan.push(("urutan_min", opt_u32(urutan_min)));
             pasangan.push(("urutan_maks", opt_u32(urutan_maks)));
@@ -481,11 +530,18 @@ fn aturan_ke_json(aturan: &Aturan) -> Nilai {
             pasangan.push(("sebelum", teks_nilai(sebelum)));
             pasangan.push(("sesudah", teks_nilai(sesudah)));
         }
-        AturanJenis::Distribusi { alokasi_id, maks_jp_per_hari } => {
+        AturanJenis::Distribusi {
+            alokasi_id,
+            maks_jp_per_hari,
+        } => {
             pasangan.push(("alokasi_id", teks_nilai(alokasi_id)));
             pasangan.push(("maks_jp_per_hari", Nilai::Angka(*maks_jp_per_hari as f64)));
         }
-        AturanJenis::MaksJp { subjek, maks_per_hari, maks_per_minggu } => {
+        AturanJenis::MaksJp {
+            subjek,
+            maks_per_hari,
+            maks_per_minggu,
+        } => {
             pasangan.push(("subjek", teks_nilai(&subjek.encode())));
             pasangan.push(("maks_per_hari", opt_u32(maks_per_hari)));
             pasangan.push(("maks_per_minggu", opt_u32(maks_per_minggu)));
@@ -508,7 +564,10 @@ fn wajib_u32(nilai: &Nilai, kunci: &str, konteks: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("{konteks}: '{kunci}' harus bilangan bulat >= 0"))
 }
 fn opsional_teks(nilai: &Nilai, kunci: &str) -> Option<String> {
-    nilai.get(kunci).and_then(|v| v.teks()).map(|s| s.to_string())
+    nilai
+        .get(kunci)
+        .and_then(|v| v.teks())
+        .map(|s| s.to_string())
 }
 fn opsional_u32(nilai: &Nilai, kunci: &str) -> Option<u32> {
     nilai.get(kunci).and_then(|v| v.u32())
@@ -561,13 +620,22 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
         });
     }
     for g in daftar_objek(nilai, "guru")? {
-        data.guru.push(Guru { id: wajib_teks(g, "id", "guru")?, nama: wajib_teks(g, "nama", "guru")? });
+        data.guru.push(Guru {
+            id: wajib_teks(g, "id", "guru")?,
+            nama: wajib_teks(g, "nama", "guru")?,
+        });
     }
     for m in daftar_objek(nilai, "mapel")? {
-        data.mapel.push(Mapel { id: wajib_teks(m, "id", "mapel")?, nama: wajib_teks(m, "nama", "mapel")? });
+        data.mapel.push(Mapel {
+            id: wajib_teks(m, "id", "mapel")?,
+            nama: wajib_teks(m, "nama", "mapel")?,
+        });
     }
     for r in daftar_objek(nilai, "rombel")? {
-        data.rombel.push(Rombel { id: wajib_teks(r, "id", "rombel")?, nama: wajib_teks(r, "nama", "rombel")? });
+        data.rombel.push(Rombel {
+            id: wajib_teks(r, "id", "rombel")?,
+            nama: wajib_teks(r, "nama", "rombel")?,
+        });
     }
     for k in daftar_objek(nilai, "kelompok")? {
         data.kelompok.push(Kelompok {
@@ -657,7 +725,12 @@ fn aturan_dari_json(nilai: &Nilai) -> Result<Aturan, String> {
         },
         lain => return Err(format!("aturan {id}: jenis '{lain}' tidak dikenal")),
     };
-    Ok(Aturan { id, kekuatan, bobot, jenis })
+    Ok(Aturan {
+        id,
+        kekuatan,
+        bobot,
+        jenis,
+    })
 }
 
 pub fn hasil_ke_json(hasil: &Hasil) -> Nilai {
@@ -670,7 +743,10 @@ pub fn hasil_ke_json(hasil: &Hasil) -> Nilai {
         ("status", teks_nilai(status)),
         ("node", Nilai::Angka(hasil.node as f64)),
         ("backtrack", Nilai::Angka(hasil.backtrack as f64)),
-        ("total_bobot_lunak", Nilai::Angka(hasil.total_bobot_lunak as f64)),
+        (
+            "total_bobot_lunak",
+            Nilai::Angka(hasil.total_bobot_lunak as f64),
+        ),
         (
             "penempatan",
             Nilai::Larik(

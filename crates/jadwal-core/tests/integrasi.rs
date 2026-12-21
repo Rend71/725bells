@@ -11,14 +11,24 @@ fn dummy_valid_dan_terpecahkan() {
     let masalah = validasi(&data);
     assert!(!ada_galat(&masalah), "masalah: {masalah:?}");
     let hasil = selesaikan(&data, &KonfigurasiSolver::default());
-    assert_eq!(hasil.status, StatusHasil::Berhasil, "alasan: {:?}", hasil.alasan_gagal);
+    assert_eq!(
+        hasil.status,
+        StatusHasil::Berhasil,
+        "alasan: {:?}",
+        hasil.alasan_gagal
+    );
     // MAT 6 sesi, BHS 3, IPA 1, agama 2+2, OLA 3, SEN 1.
     assert_eq!(hasil.penempatan.len(), 18);
     // Tidak ada sesi menempati slot istirahat.
     for p in &hasil.penempatan {
         for slot_id in &p.slot_ids {
             let slot = data.cari_slot(slot_id).unwrap();
-            assert_eq!(slot.jenis, JenisSlot::Belajar, "sesi {} di istirahat", p.alokasi_id);
+            assert_eq!(
+                slot.jenis,
+                JenisSlot::Belajar,
+                "sesi {} di istirahat",
+                p.alokasi_id
+            );
         }
     }
     // Kelompok agama mulai bersamaan per sesi.
@@ -57,7 +67,8 @@ fn roundtrip_csv() {
 fn json_csv_saling_konversi() {
     let data = dummy();
     let dari_csv = data_dari_csv(&data_ke_csv(&data)).unwrap();
-    let dari_json = data_dari_json(&parse(&serialisasi(&data_ke_json(&dari_csv))).unwrap()).unwrap();
+    let dari_json =
+        data_dari_json(&parse(&serialisasi(&data_ke_json(&dari_csv))).unwrap()).unwrap();
     assert_eq!(dari_json, data);
 }
 

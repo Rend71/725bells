@@ -21,7 +21,11 @@ pub fn dummy() -> Data {
     ];
     for (i, nama) in nama_hari.into_iter().enumerate() {
         let hari_id = format!("H{}", i + 1);
-        d.hari.push(Hari { id: hari_id.clone(), nama: nama.into(), urutan: (i + 1) as u32 });
+        d.hari.push(Hari {
+            id: hari_id.clone(),
+            nama: nama.into(),
+            urutan: (i + 1) as u32,
+        });
         for (j, jenis) in pola.into_iter().enumerate() {
             d.slot.push(Slot {
                 id: format!("{hari_id}-S{}", j + 1),
@@ -43,7 +47,10 @@ pub fn dummy() -> Data {
         ("G-OLA", "Guru Olahraga"),
         ("G-SEN", "Guru Seni"),
     ] {
-        d.guru.push(Guru { id: id.into(), nama: nama.into() });
+        d.guru.push(Guru {
+            id: id.into(),
+            nama: nama.into(),
+        });
     }
     for (id, nama) in [
         ("MAT", "Matematika"),
@@ -53,10 +60,16 @@ pub fn dummy() -> Data {
         ("OLA", "Olahraga"),
         ("SEN", "Seni"),
     ] {
-        d.mapel.push(Mapel { id: id.into(), nama: nama.into() });
+        d.mapel.push(Mapel {
+            id: id.into(),
+            nama: nama.into(),
+        });
     }
     for id in ["X-1", "X-2", "X-3"] {
-        d.rombel.push(Rombel { id: id.into(), nama: format!("Rombel {id}") });
+        d.rombel.push(Rombel {
+            id: id.into(),
+            nama: format!("Rombel {id}"),
+        });
     }
     d.kelompok.push(Kelompok {
         id: "AGM-A".into(),
@@ -76,8 +89,16 @@ pub fn dummy() -> Data {
         jenis: "peminatan".into(),
         rombel_ids: vec!["X-1".into(), "X-2".into()],
     });
-    d.ruang.push(Ruang { id: "LAB-1".into(), nama: "Laboratorium 1".into(), kapasitas: Some(36) });
-    d.ruang.push(Ruang { id: "LAP-1".into(), nama: "Lapangan 1".into(), kapasitas: None });
+    d.ruang.push(Ruang {
+        id: "LAB-1".into(),
+        nama: "Laboratorium 1".into(),
+        kapasitas: Some(36),
+    });
+    d.ruang.push(Ruang {
+        id: "LAP-1".into(),
+        nama: "Lapangan 1".into(),
+        kapasitas: None,
+    });
 
     let alokasi = |id: &str,
                    mapel: &str,
@@ -99,15 +120,85 @@ pub fn dummy() -> Data {
         grup_paralel: grup.map(|s| s.to_string()),
     };
     // Terpisah: tiap rombel sesi sendiri, guru yang sama.
-    d.alokasi.push(alokasi("A-MAT", "MAT", "G-MAT", &["X-1", "X-2", "X-3"], &[], 4, 2, ModeAlokasi::Terpisah, None));
+    d.alokasi.push(alokasi(
+        "A-MAT",
+        "MAT",
+        "G-MAT",
+        &["X-1", "X-2", "X-3"],
+        &[],
+        4,
+        2,
+        ModeAlokasi::Terpisah,
+        None,
+    ));
     // Gabungan paralel lintas rombel.
-    d.alokasi.push(alokasi("A-BHS", "BHS", "G-BHS", &["X-1", "X-2"], &[], 3, 0, ModeAlokasi::Gabungan, None));
-    d.alokasi.push(alokasi("A-IPA", "IPA", "G-IPA", &["X-3"], &["LAB-1"], 3, 3, ModeAlokasi::Terpisah, None));
+    d.alokasi.push(alokasi(
+        "A-BHS",
+        "BHS",
+        "G-BHS",
+        &["X-1", "X-2"],
+        &[],
+        3,
+        0,
+        ModeAlokasi::Gabungan,
+        None,
+    ));
+    d.alokasi.push(alokasi(
+        "A-IPA",
+        "IPA",
+        "G-IPA",
+        &["X-3"],
+        &["LAB-1"],
+        3,
+        3,
+        ModeAlokasi::Terpisah,
+        None,
+    ));
     // Kelompok agama paralel, mulai bersamaan.
-    d.alokasi.push(alokasi("A-AGM-A", "AGM", "G-AGM-A", &["AGM-A"], &[], 2, 0, ModeAlokasi::Gabungan, Some("agama")));
-    d.alokasi.push(alokasi("A-AGM-B", "AGM", "G-AGM-B", &["AGM-B"], &[], 2, 0, ModeAlokasi::Gabungan, Some("agama")));
-    d.alokasi.push(alokasi("A-OLA", "OLA", "G-OLA", &["X-1", "X-2", "X-3"], &["LAP-1"], 2, 2, ModeAlokasi::Terpisah, None));
-    d.alokasi.push(alokasi("A-SEN", "SEN", "G-SEN", &["MIN-1"], &[], 2, 2, ModeAlokasi::Gabungan, None));
+    d.alokasi.push(alokasi(
+        "A-AGM-A",
+        "AGM",
+        "G-AGM-A",
+        &["AGM-A"],
+        &[],
+        2,
+        0,
+        ModeAlokasi::Gabungan,
+        Some("agama"),
+    ));
+    d.alokasi.push(alokasi(
+        "A-AGM-B",
+        "AGM",
+        "G-AGM-B",
+        &["AGM-B"],
+        &[],
+        2,
+        0,
+        ModeAlokasi::Gabungan,
+        Some("agama"),
+    ));
+    d.alokasi.push(alokasi(
+        "A-OLA",
+        "OLA",
+        "G-OLA",
+        &["X-1", "X-2", "X-3"],
+        &["LAP-1"],
+        2,
+        2,
+        ModeAlokasi::Terpisah,
+        None,
+    ));
+    d.alokasi.push(alokasi(
+        "A-SEN",
+        "SEN",
+        "G-SEN",
+        &["MIN-1"],
+        &[],
+        2,
+        2,
+        ModeAlokasi::Gabungan,
+        None,
+    ));
 
     let aturan = |id: &str, kekuatan: Kekuatan, bobot: u32, jenis: AturanJenis| Aturan {
         id: id.into(),
@@ -115,35 +206,70 @@ pub fn dummy() -> Data {
         bobot,
         jenis,
     };
-    d.aturan.push(aturan("T-AGAMA-SEJAJAR", Kekuatan::Keras, 0, AturanJenis::MulaiBersamaan {
-        alokasi_ids: vec!["A-AGM-A".into(), "A-AGM-B".into()],
-    }));
-    d.aturan.push(aturan("T-MAT-DISTRIBUSI", Kekuatan::Keras, 0, AturanJenis::Distribusi {
-        alokasi_id: "A-MAT".into(),
-        maks_jp_per_hari: 2,
-    }));
-    d.aturan.push(aturan("T-BHS-BEDA-HARI", Kekuatan::Keras, 0, AturanJenis::TidakHariSama {
-        alokasi_ids: vec!["A-BHS".into()],
-    }));
-    d.aturan.push(aturan("T-OLA-BUKAN-JUMAT", Kekuatan::Keras, 0, AturanJenis::Larangan {
-        subjek: Subjek::Guru("G-OLA".into()),
-        hari_id: Some("H5".into()),
-        slot_id: None,
-    }));
-    d.aturan.push(aturan("T-MAT-MAKS", Kekuatan::Keras, 0, AturanJenis::MaksJp {
-        subjek: Subjek::Guru("G-MAT".into()),
-        maks_per_hari: Some(4),
-        maks_per_minggu: None,
-    }));
-    d.aturan.push(aturan("T-OLA-PAGI", Kekuatan::Lunak, 3, AturanJenis::BatasJam {
-        subjek: Subjek::Mapel("OLA".into()),
-        urutan_min: None,
-        urutan_maks: Some(7),
-    }));
-    d.aturan.push(aturan("T-IPA-RABU", Kekuatan::Lunak, 2, AturanJenis::Preferensi {
-        subjek: Subjek::Alokasi("A-IPA".into()),
-        hari_id: Some("H3".into()),
-        slot_id: None,
-    }));
+    d.aturan.push(aturan(
+        "T-AGAMA-SEJAJAR",
+        Kekuatan::Keras,
+        0,
+        AturanJenis::MulaiBersamaan {
+            alokasi_ids: vec!["A-AGM-A".into(), "A-AGM-B".into()],
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-MAT-DISTRIBUSI",
+        Kekuatan::Keras,
+        0,
+        AturanJenis::Distribusi {
+            alokasi_id: "A-MAT".into(),
+            maks_jp_per_hari: 2,
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-BHS-BEDA-HARI",
+        Kekuatan::Keras,
+        0,
+        AturanJenis::TidakHariSama {
+            alokasi_ids: vec!["A-BHS".into()],
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-OLA-BUKAN-JUMAT",
+        Kekuatan::Keras,
+        0,
+        AturanJenis::Larangan {
+            subjek: Subjek::Guru("G-OLA".into()),
+            hari_id: Some("H5".into()),
+            slot_id: None,
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-MAT-MAKS",
+        Kekuatan::Keras,
+        0,
+        AturanJenis::MaksJp {
+            subjek: Subjek::Guru("G-MAT".into()),
+            maks_per_hari: Some(4),
+            maks_per_minggu: None,
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-OLA-PAGI",
+        Kekuatan::Lunak,
+        3,
+        AturanJenis::BatasJam {
+            subjek: Subjek::Mapel("OLA".into()),
+            urutan_min: None,
+            urutan_maks: Some(7),
+        },
+    ));
+    d.aturan.push(aturan(
+        "T-IPA-RABU",
+        Kekuatan::Lunak,
+        2,
+        AturanJenis::Preferensi {
+            subjek: Subjek::Alokasi("A-IPA".into()),
+            hari_id: Some("H3".into()),
+            slot_id: None,
+        },
+    ));
     d
 }

@@ -357,8 +357,7 @@ impl Data {
         let kelompok_b = self.kelompok.iter().find(|k| k.id == b);
         match (kelompok_a, kelompok_b) {
             (Some(ka), Some(kb)) => {
-                ka.jenis != kb.jenis
-                    && ka.rombel_ids.iter().any(|r| kb.rombel_ids.contains(r))
+                ka.jenis != kb.jenis && ka.rombel_ids.iter().any(|r| kb.rombel_ids.contains(r))
             }
             (Some(k), None) => k.rombel_ids.iter().any(|r| r == b),
             (None, Some(k)) => k.rombel_ids.iter().any(|r| r == a),
@@ -434,8 +433,14 @@ mod tests {
     #[test]
     fn peserta_kelompok_bentrok_dengan_rombel_asal() {
         let mut d = Data::default();
-        d.rombel.push(Rombel { id: "R1".into(), nama: "Rombel 1".into() });
-        d.rombel.push(Rombel { id: "R2".into(), nama: "Rombel 2".into() });
+        d.rombel.push(Rombel {
+            id: "R1".into(),
+            nama: "Rombel 1".into(),
+        });
+        d.rombel.push(Rombel {
+            id: "R2".into(),
+            nama: "Rombel 2".into(),
+        });
         d.kelompok.push(Kelompok {
             id: "K1".into(),
             nama: "Kelompok 1".into(),

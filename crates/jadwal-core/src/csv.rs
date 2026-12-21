@@ -78,7 +78,10 @@ pub fn tulis_tabel(baris: &[Vec<String>]) -> String {
     let mut keluar = String::new();
     for b in baris {
         keluar.push_str(
-            &b.iter().map(|s| escape_sel(s)).collect::<Vec<_>>().join(","),
+            &b.iter()
+                .map(|s| escape_sel(s))
+                .collect::<Vec<_>>()
+                .join(","),
         );
         keluar.push('\n');
     }
@@ -119,8 +122,16 @@ fn parameter_aturan(aturan: &Aturan) -> String {
     let opt = |o: &Option<String>| o.clone().unwrap_or_default();
     let optn = |o: &Option<u32>| o.map(|n| n.to_string()).unwrap_or_default();
     match &aturan.jenis {
-        AturanJenis::Larangan { subjek, hari_id, slot_id }
-        | AturanJenis::Preferensi { subjek, hari_id, slot_id } => format!(
+        AturanJenis::Larangan {
+            subjek,
+            hari_id,
+            slot_id,
+        }
+        | AturanJenis::Preferensi {
+            subjek,
+            hari_id,
+            slot_id,
+        } => format!(
             "subjek={};hari_id={};slot_id={}",
             subjek.encode(),
             opt(hari_id),
@@ -129,7 +140,11 @@ fn parameter_aturan(aturan: &Aturan) -> String {
         AturanJenis::BatasHari { subjek, hari_ids } => {
             format!("subjek={};hari_ids={}", subjek.encode(), gabung(hari_ids))
         }
-        AturanJenis::BatasJam { subjek, urutan_min, urutan_maks } => format!(
+        AturanJenis::BatasJam {
+            subjek,
+            urutan_min,
+            urutan_maks,
+        } => format!(
             "subjek={};urutan_min={};urutan_maks={}",
             subjek.encode(),
             optn(urutan_min),
@@ -142,10 +157,17 @@ fn parameter_aturan(aturan: &Aturan) -> String {
         AturanJenis::Berurutan { sebelum, sesudah } => {
             format!("sebelum={sebelum};sesudah={sesudah}")
         }
-        AturanJenis::Distribusi { alokasi_id, maks_jp_per_hari } => {
+        AturanJenis::Distribusi {
+            alokasi_id,
+            maks_jp_per_hari,
+        } => {
             format!("alokasi_id={alokasi_id};maks_jp_per_hari={maks_jp_per_hari}")
         }
-        AturanJenis::MaksJp { subjek, maks_per_hari, maks_per_minggu } => format!(
+        AturanJenis::MaksJp {
+            subjek,
+            maks_per_hari,
+            maks_per_minggu,
+        } => format!(
             "subjek={};maks_per_hari={};maks_per_minggu={}",
             subjek.encode(),
             optn(maks_per_hari),
@@ -165,12 +187,16 @@ pub fn data_ke_csv(data: &Data) -> String {
     let kepala = |kolom: &[&str]| kolom.iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
     let mut baris = vec![kepala(&["id", "nama", "urutan"])];
-    baris.extend(data.hari.iter().map(|h| {
-        vec![h.id.clone(), h.nama.clone(), h.urutan.to_string()]
-    }));
+    baris.extend(
+        data.hari
+            .iter()
+            .map(|h| vec![h.id.clone(), h.nama.clone(), h.urutan.to_string()]),
+    );
     seksi("hari", baris);
 
-    let mut baris = vec![kepala(&["id", "hari_id", "urutan", "mulai", "selesai", "jenis"])];
+    let mut baris = vec![kepala(&[
+        "id", "hari_id", "urutan", "mulai", "selesai", "jenis",
+    ])];
     baris.extend(data.slot.iter().map(|s| {
         vec![
             s.id.clone(),
@@ -184,9 +210,27 @@ pub fn data_ke_csv(data: &Data) -> String {
     seksi("slot", baris);
 
     for (nama, daftar) in [
-        ("guru", data.guru.iter().map(|g| (g.id.clone(), g.nama.clone())).collect::<Vec<_>>()),
-        ("mapel", data.mapel.iter().map(|m| (m.id.clone(), m.nama.clone())).collect()),
-        ("rombel", data.rombel.iter().map(|r| (r.id.clone(), r.nama.clone())).collect()),
+        (
+            "guru",
+            data.guru
+                .iter()
+                .map(|g| (g.id.clone(), g.nama.clone()))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "mapel",
+            data.mapel
+                .iter()
+                .map(|m| (m.id.clone(), m.nama.clone()))
+                .collect(),
+        ),
+        (
+            "rombel",
+            data.rombel
+                .iter()
+                .map(|r| (r.id.clone(), r.nama.clone()))
+                .collect(),
+        ),
     ] {
         let mut baris = vec![kepala(&["id", "nama"])];
         baris.extend(daftar.into_iter().map(|(id, nama)| vec![id, nama]));
@@ -195,7 +239,12 @@ pub fn data_ke_csv(data: &Data) -> String {
 
     let mut baris = vec![kepala(&["id", "nama", "jenis", "rombel_ids"])];
     baris.extend(data.kelompok.iter().map(|k| {
-        vec![k.id.clone(), k.nama.clone(), k.jenis.clone(), gabung(&k.rombel_ids)]
+        vec![
+            k.id.clone(),
+            k.nama.clone(),
+            k.jenis.clone(),
+            gabung(&k.rombel_ids),
+        ]
     }));
     seksi("kelompok", baris);
 
@@ -210,7 +259,14 @@ pub fn data_ke_csv(data: &Data) -> String {
     seksi("ruang", baris);
 
     let mut baris = vec![kepala(&[
-        "id", "mapel_id", "guru_ids", "peserta", "ruang_ids", "total_jp", "blok", "mode",
+        "id",
+        "mapel_id",
+        "guru_ids",
+        "peserta",
+        "ruang_ids",
+        "total_jp",
+        "blok",
+        "mode",
         "grup_paralel",
     ])];
     baris.extend(data.alokasi.iter().map(|a| {
@@ -322,7 +378,11 @@ fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
         (&baris[0], &baris[1], &baris[2], &baris[3], &baris[4]);
     let kekuatan = Kekuatan::parse(kekuatan_teks)
         .ok_or_else(|| format!("aturan {id}: kekuatan '{kekuatan_teks}' tidak dikenal"))?;
-    let bobot = if bobot_teks.is_empty() { 1 } else { u32_sel(bobot_teks, "aturan bobot")? };
+    let bobot = if bobot_teks.is_empty() {
+        1
+    } else {
+        u32_sel(bobot_teks, "aturan bobot")?
+    };
     let mut param: BTreeMap<String, String> = BTreeMap::new();
     for pasangan in parameter.split(';').filter(|s| !s.is_empty()) {
         let (k, v) = pasangan
@@ -376,16 +436,29 @@ fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
         },
         lain => return Err(format!("aturan {id}: jenis '{lain}' tidak dikenal")),
     };
-    Ok(Aturan { id: id.clone(), kekuatan, bobot, jenis })
+    Ok(Aturan {
+        id: id.clone(),
+        kekuatan,
+        bobot,
+        jenis,
+    })
 }
 
 pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
     let seksi = pisah_seksi(teks)?;
     let mut data = Data::default();
     for b in tabel_seksi(&seksi, "hari", &["id", "nama", "urutan"])? {
-        data.hari.push(Hari { id: b[0].clone(), nama: b[1].clone(), urutan: u32_sel(&b[2], "hari urutan")? });
+        data.hari.push(Hari {
+            id: b[0].clone(),
+            nama: b[1].clone(),
+            urutan: u32_sel(&b[2], "hari urutan")?,
+        });
     }
-    for b in tabel_seksi(&seksi, "slot", &["id", "hari_id", "urutan", "mulai", "selesai", "jenis"])? {
+    for b in tabel_seksi(
+        &seksi,
+        "slot",
+        &["id", "hari_id", "urutan", "mulai", "selesai", "jenis"],
+    )? {
         data.slot.push(Slot {
             id: b[0].clone(),
             hari_id: b[1].clone(),
@@ -397,13 +470,22 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
         });
     }
     for b in tabel_seksi(&seksi, "guru", &["id", "nama"])? {
-        data.guru.push(Guru { id: b[0].clone(), nama: b[1].clone() });
+        data.guru.push(Guru {
+            id: b[0].clone(),
+            nama: b[1].clone(),
+        });
     }
     for b in tabel_seksi(&seksi, "mapel", &["id", "nama"])? {
-        data.mapel.push(Mapel { id: b[0].clone(), nama: b[1].clone() });
+        data.mapel.push(Mapel {
+            id: b[0].clone(),
+            nama: b[1].clone(),
+        });
     }
     for b in tabel_seksi(&seksi, "rombel", &["id", "nama"])? {
-        data.rombel.push(Rombel { id: b[0].clone(), nama: b[1].clone() });
+        data.rombel.push(Rombel {
+            id: b[0].clone(),
+            nama: b[1].clone(),
+        });
     }
     for b in tabel_seksi(&seksi, "kelompok", &["id", "nama", "jenis", "rombel_ids"])? {
         data.kelompok.push(Kelompok {
@@ -423,7 +505,17 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
     for b in tabel_seksi(
         &seksi,
         "alokasi",
-        &["id", "mapel_id", "guru_ids", "peserta", "ruang_ids", "total_jp", "blok", "mode", "grup_paralel"],
+        &[
+            "id",
+            "mapel_id",
+            "guru_ids",
+            "peserta",
+            "ruang_ids",
+            "total_jp",
+            "blok",
+            "mode",
+            "grup_paralel",
+        ],
     )? {
         data.alokasi.push(Alokasi {
             id: b[0].clone(),
@@ -438,7 +530,11 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             grup_paralel: opt_teks_sel(&b[8]),
         });
     }
-    for b in tabel_seksi(&seksi, "aturan", &["id", "kekuatan", "bobot", "jenis", "parameter"])? {
+    for b in tabel_seksi(
+        &seksi,
+        "aturan",
+        &["id", "kekuatan", "bobot", "jenis", "parameter"],
+    )? {
         data.aturan.push(aturan_dari_csv(&b)?);
     }
     Ok(data)

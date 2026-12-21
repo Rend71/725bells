@@ -39,10 +39,18 @@ pub struct VersiDokumen {
 
 impl VersiDokumen {
     pub fn dari_isi(isi: &[u8], etag: Option<String>, revisi: Option<String>) -> Self {
-        VersiDokumen { hash_sha256: sha256_hex(isi), etag, revisi }
+        VersiDokumen {
+            hash_sha256: sha256_hex(isi),
+            etag,
+            revisi,
+        }
     }
     pub fn dari_hash(hash_sha256: &str) -> Self {
-        VersiDokumen { hash_sha256: hash_sha256.to_string(), etag: None, revisi: None }
+        VersiDokumen {
+            hash_sha256: hash_sha256.to_string(),
+            etag: None,
+            revisi: None,
+        }
     }
     /// Isi sama bila hash sama, apa pun penanda revisinya.
     pub fn isi_sama(&self, lain: &VersiDokumen) -> bool {
@@ -108,8 +116,7 @@ pub fn rencanakan(
                 },
                 (true, true) => KeputusanSinkron {
                     rencana: Rencana::Konflik,
-                    alasan: "lokal dan jauh sama-sama berubah dari basis dengan isi berbeda"
-                        .into(),
+                    alasan: "lokal dan jauh sama-sama berubah dari basis dengan isi berbeda".into(),
                     butuh_konfirmasi: true,
                 },
                 (false, false) => KeputusanSinkron {
@@ -128,7 +135,10 @@ pub fn rencanakan(
 /// diubah (id sama, isi berbeda). Tanpa nilai rahasia; data jadwal saja.
 pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
     fn peta<T: std::fmt::Debug>(daftar: &[T], id: impl Fn(&T) -> &str) -> BTreeMap<String, String> {
-        daftar.iter().map(|x| (id(x).to_string(), format!("{x:?}"))).collect()
+        daftar
+            .iter()
+            .map(|x| (id(x).to_string(), format!("{x:?}")))
+            .collect()
     }
     let mut hasil = Vec::new();
     let mut banding = |nama: &str, a: BTreeMap<String, String>, b: BTreeMap<String, String>| {
@@ -145,15 +155,51 @@ pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
             }
         }
     };
-    banding("hari", peta(&lama.hari, |x| &x.id), peta(&baru.hari, |x| &x.id));
-    banding("slot", peta(&lama.slot, |x| &x.id), peta(&baru.slot, |x| &x.id));
-    banding("guru", peta(&lama.guru, |x| &x.id), peta(&baru.guru, |x| &x.id));
-    banding("mapel", peta(&lama.mapel, |x| &x.id), peta(&baru.mapel, |x| &x.id));
-    banding("rombel", peta(&lama.rombel, |x| &x.id), peta(&baru.rombel, |x| &x.id));
-    banding("kelompok", peta(&lama.kelompok, |x| &x.id), peta(&baru.kelompok, |x| &x.id));
-    banding("ruang", peta(&lama.ruang, |x| &x.id), peta(&baru.ruang, |x| &x.id));
-    banding("alokasi", peta(&lama.alokasi, |x| &x.id), peta(&baru.alokasi, |x| &x.id));
-    banding("aturan", peta(&lama.aturan, |x| &x.id), peta(&baru.aturan, |x| &x.id));
+    banding(
+        "hari",
+        peta(&lama.hari, |x| &x.id),
+        peta(&baru.hari, |x| &x.id),
+    );
+    banding(
+        "slot",
+        peta(&lama.slot, |x| &x.id),
+        peta(&baru.slot, |x| &x.id),
+    );
+    banding(
+        "guru",
+        peta(&lama.guru, |x| &x.id),
+        peta(&baru.guru, |x| &x.id),
+    );
+    banding(
+        "mapel",
+        peta(&lama.mapel, |x| &x.id),
+        peta(&baru.mapel, |x| &x.id),
+    );
+    banding(
+        "rombel",
+        peta(&lama.rombel, |x| &x.id),
+        peta(&baru.rombel, |x| &x.id),
+    );
+    banding(
+        "kelompok",
+        peta(&lama.kelompok, |x| &x.id),
+        peta(&baru.kelompok, |x| &x.id),
+    );
+    banding(
+        "ruang",
+        peta(&lama.ruang, |x| &x.id),
+        peta(&baru.ruang, |x| &x.id),
+    );
+    banding(
+        "alokasi",
+        peta(&lama.alokasi, |x| &x.id),
+        peta(&baru.alokasi, |x| &x.id),
+    );
+    banding(
+        "aturan",
+        peta(&lama.aturan, |x| &x.id),
+        peta(&baru.aturan, |x| &x.id),
+    );
     hasil
 }
 
@@ -161,9 +207,16 @@ pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
 /// token tidak pernah tertulis walau pemanggil ceroboh.
 pub fn samarkan(kunci: &str, nilai: &str) -> String {
     let k = kunci.to_lowercase();
-    if ["token", "secret", "password", "authorization", "kunci", "credential"]
-        .iter()
-        .any(|penanda| k.contains(penanda))
+    if [
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "kunci",
+        "credential",
+    ]
+    .iter()
+    .any(|penanda| k.contains(penanda))
     {
         "***".into()
     } else {
@@ -189,8 +242,14 @@ impl EntriAudit {
             ("waktu", self.waktu.clone()),
             ("aktor", self.aktor.clone()),
             ("aksi", self.aksi.clone()),
-            ("hash_sebelum", self.hash_sebelum.clone().unwrap_or_default()),
-            ("hash_sesudah", self.hash_sesudah.clone().unwrap_or_default()),
+            (
+                "hash_sebelum",
+                self.hash_sebelum.clone().unwrap_or_default(),
+            ),
+            (
+                "hash_sesudah",
+                self.hash_sesudah.clone().unwrap_or_default(),
+            ),
             ("hasil", self.hasil.clone()),
         ];
         pasangan
@@ -232,13 +291,25 @@ mod tests {
 
     #[test]
     fn rencana_tiga_arah() {
-        assert_eq!(rencanakan(&v("a"), &v("a"), None).rencana, Rencana::TidakBerubah);
-        assert_eq!(rencanakan(&v("b"), &v("a"), Some(&v("a"))).rencana, Rencana::Unggah);
-        assert_eq!(rencanakan(&v("a"), &v("b"), Some(&v("a"))).rencana, Rencana::Unduh);
+        assert_eq!(
+            rencanakan(&v("a"), &v("a"), None).rencana,
+            Rencana::TidakBerubah
+        );
+        assert_eq!(
+            rencanakan(&v("b"), &v("a"), Some(&v("a"))).rencana,
+            Rencana::Unggah
+        );
+        assert_eq!(
+            rencanakan(&v("a"), &v("b"), Some(&v("a"))).rencana,
+            Rencana::Unduh
+        );
         let konflik = rencanakan(&v("b"), &v("c"), Some(&v("a")));
         assert_eq!(konflik.rencana, Rencana::Konflik);
         assert!(konflik.butuh_konfirmasi);
-        assert_eq!(rencanakan(&v("b"), &v("c"), None).rencana, Rencana::PerluTinjau);
+        assert_eq!(
+            rencanakan(&v("b"), &v("c"), None).rencana,
+            Rencana::PerluTinjau
+        );
     }
 
     #[test]
