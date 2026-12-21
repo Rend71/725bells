@@ -1,10 +1,15 @@
-//! Generator data dummy deterministik untuk benchmark solver.
+//! Deterministic dummy-data generator for solver benchmarks.
 //!
-//! Seed dan ukuran yang sama selalu menghasilkan data yang sama persis
-//! (PRNG SplitMix64 mandiri, tanpa dependensi). Semua nama generik:
-//! guru, mapel, rombel, dan ruang hanya berkode urut. Kasus dirancang
-//! berjenjang — kecil, menengah, besar, sangat terkendala, dan mustahil —
-//! agar kinerja dan kejujuran status solver dapat dibuktikan berulang.
+//! The same seed and size always produce exactly the same data (a
+//! self-contained SplitMix64 PRNG, no dependencies). All names are
+//! generic: teachers, subjects, class groups, and rooms are only
+//! sequence-coded. Cases are designed in grades — small, medium,
+//! large, highly constrained, and impossible — so solver performance
+//! and status honesty can be proven repeatedly. Sample names stay in
+//! Indonesian as data; size values (`kecil`, `mustahil`, …) are the
+//! serialized names accepted by the CLI and are not renamed.
+//!
+//! ID: Generator data dummy deterministik untuk benchmark solver.
 
 use crate::model::*;
 
@@ -41,7 +46,7 @@ impl UkuranKasus {
     }
 }
 
-/// PRNG SplitMix64: kecil, deterministik, cukup untuk mengacak dummy.
+/// SplitMix64 PRNG: small, deterministic, enough to shuffle dummy data.
 struct Acak(u64);
 
 impl Acak {
@@ -52,7 +57,7 @@ impl Acak {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-    /// Bilangan dalam `0..batas` (batas > 0).
+    /// A number in `0..batas` (batas > 0).
     fn di_bawah(&mut self, batas: u64) -> u64 {
         self.berikut() % batas
     }
@@ -71,9 +76,9 @@ struct Parameter {
     alokasi_per_rombel: usize,
     jp_min: u32,
     jp_maks: u32,
-    /// Peluang persen alokasi memakai blok 2 (bila JP genap).
+    /// Percent chance an allocation uses a block of 2 (when periods are even).
     peluang_blok: u64,
-    /// Peluang persen alokasi membutuhkan ruang khusus.
+    /// Percent chance an allocation needs a special room.
     peluang_ruang: u64,
     kelompok_paralel: bool,
     aturan_ketat: bool,
@@ -144,15 +149,14 @@ fn parameter(ukuran: UkuranKasus) -> Parameter {
     }
 }
 
-/// Hasilkan satu kasus dummy. Deterministik penuh terhadap
-/// `(ukuran, seed)`.
+/// Generate one dummy case. Fully deterministic in `(ukuran, seed)`.
 pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
     let param = parameter(ukuran);
     let mut acak = Acak(seed ^ 0x725B_E11A_0000_0001);
     let mut d = Data::default();
 
-    // Lima hari bertanggal konkret, pola 3 belajar - istirahat - 3 belajar
-    // - istirahat - 2 belajar (8 slot belajar per hari).
+    // Five days with concrete dates, pattern 3 lesson slots - break -
+    // 3 lesson slots - break - 2 lesson slots (8 lesson slots per day).
     let nama_hari = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat"];
     let tanggal = [
         "2026-09-07",
@@ -215,7 +219,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
             jumlah_peserta: Some(jumlah),
         });
     }
-    // Ruang: dua lab berkapasitas berbeda, aula besar, lapangan tanpa batas.
+    // Rooms: two labs with different capacities, a large hall, an unbounded field.
     for (id, nama, kapasitas) in [
         ("LAB-1", "Laboratorium 1", Some(36)),
         ("LAB-2", "Laboratorium 2", Some(28)),
@@ -242,8 +246,9 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
         }
     }
 
-    // Alokasi per rombel. Guru dipilih bergilir menurut mapel agar beban
-    // tersebar; urutan mapel diacak per rombel menurut seed.
+    // Allocations per class group. Teachers are chosen in rotation by
+    // subject so the load spreads; subject order is shuffled per class
+    // group by seed.
     let mut nomor_alokasi = 0usize;
     let mut beban_guru = vec![0u32; param.guru];
     for (r, _) in jumlah_rombel.iter().enumerate().take(param.rombel) {
@@ -251,8 +256,9 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
         acak.acak_urutan(&mut mapel_urutan);
         for &m in mapel_urutan.iter().take(param.alokasi_per_rombel) {
             nomor_alokasi += 1;
-            // Guru paling ringan di antara guru yang "mengampu" mapel ini
-            // (indeks guru sekelas modulo jumlah mapel), agar beban rata.
+            // The lightest-loaded teacher among those who "teach" this
+            // subject (teacher index in the same residue class modulo the
+            // subject count), so the load stays even.
             let kandidat_guru: Vec<usize> = (0..param.guru)
                 .filter(|g| g % param.mapel == m % param.mapel || param.guru <= param.mapel)
                 .collect();
@@ -270,8 +276,8 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
             };
             let ruang_ids = if acak.di_bawah(100) < param.peluang_ruang {
                 if ukuran == UkuranKasus::Mustahil {
-                    // Semua alokasi berebut satu lab pada satu hari yang
-                    // sama (aturan di bawah): terbukti mustahil.
+                    // Every allocation competes for one lab on the same
+                    // day (rule below): provably impossible.
                     vec!["LAB-1".to_string()]
                 } else if jumlah_rombel[r] > 28 {
                     vec!["LAB-1".to_string(), "AULA".to_string()]
@@ -296,7 +302,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
     }
 
     if param.kelompok_paralel {
-        // Dua kelompok sejajar mulai bersamaan, guru khusus di ujung daftar.
+        // Two parallel groups starting together, special teachers at the list's end.
         let guru_a = param.guru - 1;
         let guru_b = param.guru - 2;
         for (id, kelompok, guru_idx, ruang) in [
@@ -325,7 +331,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
         });
     }
 
-    // Aturan keras umum: distribusi alokasi berblok dan maks JP guru/hari.
+    // General hard rules: distribution of blocked allocations and teacher periods/day maxima.
     for a in d.alokasi.clone() {
         if a.blok > 1 {
             d.aturan.push(Aturan {
@@ -353,8 +359,8 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
     }
 
     if param.aturan_ketat && ukuran != UkuranKasus::Mustahil {
-        // Dua guru berhalangan pada tanggal berbeda, satu lab ditutup
-        // sehari, dan sebagian mapel hanya pagi hari.
+        // Two teachers unavailable on different dates, one lab closed
+        // for a day, and some subjects only in the morning.
         d.pengecualian.push(PengecualianTanggal {
             id: "P-GURU-1".into(),
             tanggal: "2026-09-08".into(),
@@ -389,8 +395,9 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
     }
 
     if ukuran == UkuranKasus::Mustahil {
-        // Semua alokasi hanya boleh hari pertama dan berebut LAB-1 yang
-        // sama: 4 rombel x 6 JP tidak muat dalam 8 slot satu ruang.
+        // Every allocation may only use the first day and competes for
+        // the same LAB-1: 4 class groups x 6 periods do not fit in one
+        // room's 8 slots.
         for a in d.alokasi.clone() {
             d.aturan.push(Aturan {
                 id: format!("T-HARI-{}", a.id),
@@ -404,7 +411,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
         }
     }
 
-    // Aturan lunak: preferensi hari dan batas jam sebagian mapel.
+    // Soft rules: day preferences and time bounds for some subjects.
     d.aturan.push(Aturan {
         id: "T-LUNAK-M02-PAGI".into(),
         kekuatan: Kekuatan::Lunak,
@@ -440,11 +447,11 @@ mod tests {
             for seed in [1u64, 725, 2026] {
                 let a = hasilkan(ukuran, seed);
                 let b = hasilkan(ukuran, seed);
-                assert_eq!(a, b, "{} seed {seed} tidak deterministik", ukuran.as_str());
+                assert_eq!(a, b, "{} seed {seed} is not deterministic / tidak deterministik", ukuran.as_str());
                 let masalah = validasi(&a);
                 assert!(
                     !ada_galat(&masalah),
-                    "{} seed {seed}: {masalah:?}",
+                    "{} seed {seed}: problems/masalah: {masalah:?}",
                     ukuran.as_str()
                 );
             }

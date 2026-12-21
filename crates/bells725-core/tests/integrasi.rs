@@ -9,29 +9,29 @@ use bells725_core::validasi::{ada_galat, validasi};
 fn dummy_valid_dan_terpecahkan() {
     let data = dummy();
     let masalah = validasi(&data);
-    assert!(!ada_galat(&masalah), "masalah: {masalah:?}");
+    assert!(!ada_galat(&masalah), "problems/masalah: {masalah:?}");
     let hasil = selesaikan(&data, &KonfigurasiSolver::default());
     assert_eq!(
         hasil.status,
         StatusHasil::Berhasil,
-        "alasan: {:?}",
+        "reasons/alasan: {:?}",
         hasil.alasan_gagal
     );
-    // MAT 6 sesi, BHS 3, IPA 1, agama 2+2, OLA 3, SEN 1.
+    // MAT 6 sessions, BHS 3, IPA 1, religion 2+2, OLA 3, SEN 1.
     assert_eq!(hasil.penempatan.len(), 18);
-    // Tidak ada sesi menempati slot istirahat.
+    // No session occupies a break slot.
     for p in &hasil.penempatan {
         for slot_id in &p.slot_ids {
             let slot = data.cari_slot(slot_id).unwrap();
             assert_eq!(
                 slot.jenis,
                 JenisSlot::Belajar,
-                "sesi {} di istirahat",
+                "session {0} in a break / sesi {0} di istirahat",
                 p.alokasi_id
             );
         }
     }
-    // Kelompok agama mulai bersamaan per sesi.
+    // The religion groups start together per session.
     for sesi in 0..2 {
         let a = hasil
             .penempatan

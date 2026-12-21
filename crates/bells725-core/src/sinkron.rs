@@ -1,24 +1,27 @@
-//! Rencana sinkronisasi yang aman antara data induk lokal dan salinan
-//! jauh (mis. Google Sheets / berkas Excel versi jadi).
+//! Safe synchronization planning between local master data and a
+//! remote copy (e.g. Google Sheets / a finished Excel file).
 //!
-//! Modul ini hanya berisi tipe dan fungsi murni: tidak ada jaringan,
-//! tidak ada kredensial, tidak ada token. Keputusan sinkronisasi dibuat
-//! tiga arah terhadap versi basis (versi terakhir yang disepakati kedua
-//! sisi) sehingga perubahan di kedua sisi terdeteksi sebagai konflik dan
-//! tidak pernah ditimpa diam-diam. Desain lengkap: docs/sinkronisasi.md.
+//! This module holds only pure types and functions: no network, no
+//! credentials, no tokens. The synchronization decision is made
+//! three ways against the base version (the last version both sides
+//! agreed on), so changes on both sides are detected as a conflict
+//! and never silently overwritten. Full design: docs/sinkronisasi.md.
+//! Decision reasons are bilingual: English first, then Indonesian.
+//!
+//! ID: Rencana sinkronisasi aman tiga arah terhadap versi basis.
 
 use crate::hash::sha256_hex;
 use crate::model::Data;
 use std::collections::BTreeMap;
 
-/// Scope OAuth tersempit yang dirancang: akses hanya ke berkas yang
-/// dibuat/dibuka aplikasi ini sendiri.
+/// The narrowest designed OAuth scope: access only to files this
+/// application itself created or opened.
 pub const SCOPE_DRIVE_FILE: &str = "https://www.googleapis.com/auth/drive.file";
-/// Scope lembar kerja yang lebih luas; hanya bila benar-benar perlu
-/// membuka spreadsheet lama yang tidak dibuat aplikasi ini.
+/// The broader spreadsheet scope; only when an old spreadsheet not
+/// created by this application really must be opened.
 pub const SCOPE_SPREADSHEETS: &str = "https://www.googleapis.com/auth/spreadsheets";
 
-/// Scope seminimal mungkin untuk kebutuhan yang dinyatakan.
+/// The smallest possible scope for the stated need.
 pub fn scope_minimal(perlu_spreadsheet_lama: bool) -> Vec<String> {
     if perlu_spreadsheet_lama {
         vec![SCOPE_DRIVE_FILE.into(), SCOPE_SPREADSHEETS.into()]
@@ -27,9 +30,10 @@ pub fn scope_minimal(perlu_spreadsheet_lama: bool) -> Vec<String> {
     }
 }
 
-/// Identitas satu versi dokumen. `hash_sha256` atas isi kanonis;
-/// `etag`/`revisi` adalah penanda versi dari layanan jauh bila ada.
-/// Tidak ada medan token/rahasia di tipe ini, dengan sengaja.
+/// Identity of one document version. `hash_sha256` is over the
+/// canonical content; `etag`/`revisi` are the remote service's version
+/// markers when present. This type deliberately has no token/secret
+/// field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersiDokumen {
     pub hash_sha256: String,
@@ -52,7 +56,7 @@ impl VersiDokumen {
             revisi: None,
         }
     }
-    /// Isi sama bila hash sama, apa pun penanda revisinya.
+    /// Same content when the hash is the same, whatever the revision markers.
     pub fn isi_sama(&self, lain: &VersiDokumen) -> bool {
         self.hash_sha256 == lain.hash_sha256
     }
@@ -61,14 +65,14 @@ impl VersiDokumen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rencana {
     TidakBerubah,
-    /// Hanya lokal berubah dari basis: aman mengunggah.
+    /// Only the local side changed from the base: safe to upload.
     Unggah,
-    /// Hanya jauh berubah dari basis: aman mengunduh.
+    /// Only the remote side changed from the base: safe to download.
     Unduh,
-    /// Kedua sisi berubah dari basis dengan isi berbeda: berhenti,
-    /// tunjukkan diff, manusia memutuskan. Tidak menimpa diam-diam.
+    /// Both sides changed from the base with different content: stop,
+    /// show the diff, let a human decide. Never silently overwrite.
     Konflik,
-    /// Tidak ada basis dan isi berbeda: arah tidak dapat dipastikan.
+    /// No base and the contents differ: the direction cannot be determined.
     PerluTinjau,
 }
 
@@ -76,12 +80,12 @@ pub enum Rencana {
 pub struct KeputusanSinkron {
     pub rencana: Rencana,
     pub alasan: String,
-    /// True bila manusia harus menyetujui sebelum ada penulisan.
+    /// True when a human must approve before anything is written.
     pub butuh_konfirmasi: bool,
 }
 
-/// Rencanakan sinkronisasi tiga arah. Fungsi murni; pemanggil yang
-/// melakukan jaringan sesudah dry-run/diff ditampilkan dan disetujui.
+/// Plan a three-way synchronization. A pure function; the caller does
+/// the networking after the dry-run/diff has been shown and approved.
 pub fn rencanakan(
     lokal: &VersiDokumen,
     jauh: &VersiDokumen,
@@ -90,14 +94,14 @@ pub fn rencanakan(
     if lokal.isi_sama(jauh) {
         return KeputusanSinkron {
             rencana: Rencana::TidakBerubah,
-            alasan: "hash isi lokal dan jauh sama".into(),
+            alasan: "local and remote content hashes are the same / hash isi lokal dan jauh sama".into(),
             butuh_konfirmasi: false,
         };
     }
     match basis {
         None => KeputusanSinkron {
             rencana: Rencana::PerluTinjau,
-            alasan: "isi berbeda dan tidak ada versi basis; arah perubahan tidak pasti".into(),
+            alasan: "contents differ and there is no base version; the direction of change is uncertain / isi berbeda dan tidak ada versi basis; arah perubahan tidak pasti".into(),
             butuh_konfirmasi: true,
         },
         Some(basis) => {
@@ -106,24 +110,24 @@ pub fn rencanakan(
             match (lokal_berubah, jauh_berubah) {
                 (true, false) => KeputusanSinkron {
                     rencana: Rencana::Unggah,
-                    alasan: "hanya lokal berubah dari basis".into(),
+                    alasan: "only the local side changed from the base / hanya lokal berubah dari basis".into(),
                     butuh_konfirmasi: false,
                 },
                 (false, true) => KeputusanSinkron {
                     rencana: Rencana::Unduh,
-                    alasan: "hanya jauh berubah dari basis".into(),
+                    alasan: "only the remote side changed from the base / hanya jauh berubah dari basis".into(),
                     butuh_konfirmasi: false,
                 },
                 (true, true) => KeputusanSinkron {
                     rencana: Rencana::Konflik,
-                    alasan: "lokal dan jauh sama-sama berubah dari basis dengan isi berbeda".into(),
+                    alasan: "local and remote both changed from the base with different contents / lokal dan jauh sama-sama berubah dari basis dengan isi berbeda".into(),
                     butuh_konfirmasi: true,
                 },
                 (false, false) => KeputusanSinkron {
-                    // Tidak tercapai karena isi lokal != jauh, tetapi
-                    // jangan pernah menebak arah.
+                    // Unreachable because local content != remote, but
+                    // never guess a direction.
                     rencana: Rencana::PerluTinjau,
-                    alasan: "keadaan versi tidak konsisten".into(),
+                    alasan: "inconsistent version state / keadaan versi tidak konsisten".into(),
                     butuh_konfirmasi: true,
                 },
             }
@@ -131,8 +135,9 @@ pub fn rencanakan(
     }
 }
 
-/// Ringkasan diff per entitas untuk dry-run: yang ditambah, dihapus, dan
-/// diubah (id sama, isi berbeda). Tanpa nilai rahasia; data jadwal saja.
+/// Per-entity diff summary for a dry run: what was added, removed,
+/// and changed (same id, different content). No secret values;
+/// timetable data only. Entity labels are bilingual.
 pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
     fn peta<T: std::fmt::Debug>(daftar: &[T], id: impl Fn(&T) -> &str) -> BTreeMap<String, String> {
         daftar
@@ -156,7 +161,7 @@ pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
         }
     };
     banding(
-        "hari",
+        "day/hari",
         peta(&lama.hari, |x| &x.id),
         peta(&baru.hari, |x| &x.id),
     );
@@ -166,50 +171,50 @@ pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
         peta(&baru.slot, |x| &x.id),
     );
     banding(
-        "guru",
+        "teacher/guru",
         peta(&lama.guru, |x| &x.id),
         peta(&baru.guru, |x| &x.id),
     );
     banding(
-        "mapel",
+        "subject/mapel",
         peta(&lama.mapel, |x| &x.id),
         peta(&baru.mapel, |x| &x.id),
     );
     banding(
-        "rombel",
+        "class group/rombel",
         peta(&lama.rombel, |x| &x.id),
         peta(&baru.rombel, |x| &x.id),
     );
     banding(
-        "kelompok",
+        "group/kelompok",
         peta(&lama.kelompok, |x| &x.id),
         peta(&baru.kelompok, |x| &x.id),
     );
     banding(
-        "ruang",
+        "room/ruang",
         peta(&lama.ruang, |x| &x.id),
         peta(&baru.ruang, |x| &x.id),
     );
     banding(
-        "alokasi",
+        "allocation/alokasi",
         peta(&lama.alokasi, |x| &x.id),
         peta(&baru.alokasi, |x| &x.id),
     );
     banding(
-        "aturan",
+        "rule/aturan",
         peta(&lama.aturan, |x| &x.id),
         peta(&baru.aturan, |x| &x.id),
     );
     banding(
-        "pengecualian",
+        "exception/pengecualian",
         peta(&lama.pengecualian, |x| &x.id),
         peta(&baru.pengecualian, |x| &x.id),
     );
     hasil
 }
 
-/// Samarkan nilai bila kuncinya berbau rahasia. Dipakai audit log agar
-/// token tidak pernah tertulis walau pemanggil ceroboh.
+/// Mask a value when its key smells secret. Used by the audit log so
+/// a token is never written down even if the caller is careless.
 pub fn samarkan(kunci: &str, nilai: &str) -> String {
     let k = kunci.to_lowercase();
     if [
@@ -229,8 +234,8 @@ pub fn samarkan(kunci: &str, nilai: &str) -> String {
     }
 }
 
-/// Satu entri audit sinkronisasi. Medannya sengaja hanya metadata versi;
-/// tidak ada tempat untuk token.
+/// One synchronization audit entry. Its fields are deliberately only
+/// version metadata; there is nowhere for a token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntriAudit {
     pub waktu: String,
@@ -265,13 +270,14 @@ impl EntriAudit {
     }
 }
 
-/// Kebijakan sinkronisasi bawaan: dry-run dulu, scope minimal.
+/// Default synchronization policy: dry run first, minimal scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KebijakanSinkron {
     pub dry_run: bool,
     pub scope: Vec<String>,
-    /// Tulis hanya bila ETag/revisi jauh masih sama seperti saat dibaca
-    /// (optimistic concurrency); bila berubah, batalkan dan rencanakan ulang.
+    /// Write only when the remote ETag/revision is still the same as
+    /// when it was read (optimistic concurrency); when it changed,
+    /// cancel and plan again.
     pub wajib_etag_cocok: bool,
 }
 
@@ -355,8 +361,8 @@ mod tests {
             kapasitas: None,
         });
         let diff = ringkas_diff(&lama, &baru);
-        assert!(diff.contains(&"guru ~G-MAT".to_string()), "{diff:?}");
-        assert!(diff.contains(&"ruang +LAB-2".to_string()), "{diff:?}");
+        assert!(diff.contains(&"teacher/guru ~G-MAT".to_string()), "{diff:?}");
+        assert!(diff.contains(&"room/ruang +LAB-2".to_string()), "{diff:?}");
     }
 
     #[test]

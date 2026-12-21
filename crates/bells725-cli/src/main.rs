@@ -1,5 +1,10 @@
-//! CLI `725bells`: demo, validasi, solve, konversi JSON/CSV, hash versi,
-//! diff dry-run, dan perencana sinkronisasi (tanpa jaringan/kredensial).
+//! `725bells` CLI: demo, validation, solve, JSON/CSV conversion,
+//! version hash, dry-run diff, and a synchronization planner (no
+//! network/credentials). Command and flag names keep their original
+//! Indonesian spelling; help, labels, and errors are bilingual,
+//! English first, then Indonesian.
+//!
+//! ID: CLI 725bells; nama perintah/flag lama tidak diubah.
 
 use bells725_core::benchmark::jalankan_semua;
 use bells725_core::contoh::dummy;
@@ -14,48 +19,64 @@ use bells725_core::validasi::{ada_galat, validasi, Tingkat};
 use std::process::ExitCode;
 
 const BANTUAN: &str = "\
-725Bells — fondasi penjadwalan pelajaran (clean-room, data dummy generik)
+725Bells — lesson-timetabling foundation / fondasi penjadwalan pelajaran
+(clean-room, generic dummy data / data dummy generik)
 
-Pemakaian:
-  725bells demo [--json|--csv]          selesaikan contoh dummy bawaan
-  725bells contoh-json                  cetak contoh dummy sebagai JSON
-  725bells contoh-csv                   cetak contoh dummy sebagai CSV ber-seksi
-  725bells validasi <berkas.json|.csv>  periksa struktur data
+Usage/Pemakaian:
+  725bells demo [--json|--csv]          solve the built-in dummy example /
+                                        selesaikan contoh dummy bawaan
+  725bells contoh-json                  print the dummy example as JSON /
+                                        cetak contoh dummy sebagai JSON
+  725bells contoh-csv                   print the dummy example as sectioned CSV /
+                                        cetak contoh dummy sebagai CSV ber-seksi
+  725bells validasi <berkas.json|.csv>  check the data structure /
+                                        periksa struktur data
   725bells solve <berkas> [--keluar hasil.json] [--csv hasil.csv]
                         [--batas-node N] [--batas-waktu-detik N]
+                                        solve a data file / selesaikan berkas data
   725bells benchmark [--seed N] [--ukuran kecil|menengah|besar|sangat_terkendala|mustahil]
-                        jalankan suite benchmark dummy deterministik
-  725bells konversi <masuk> <keluar>    JSON <-> CSV menurut ekstensi
-  725bells hash <berkas>                hash SHA-256 isi berkas (versi dokumen)
-  725bells diff <lama> <baru>           ringkasan perbedaan data (dry-run)
+                                        run the deterministic dummy benchmark suite /
+                                        jalankan suite benchmark dummy deterministik
+  725bells konversi <masuk> <keluar>    JSON <-> CSV by file extension /
+                                        menurut ekstensi berkas
+  725bells hash <berkas>                SHA-256 hash of the file contents
+                                        (document version) / hash isi berkas
+                                        (versi dokumen)
+  725bells diff <lama> <baru>           data-difference summary (dry run) /
+                                        ringkasan perbedaan data (dry-run)
   725bells sinkron-rencana --lokal HASH --jauh HASH [--basis HASH]
-                                      rencana sinkronisasi tiga arah,
-                                      tanpa jaringan dan tanpa kredensial
+                                        three-way synchronization plan, with no
+                                        network and no credentials / rencana
+                                        sinkronisasi tiga arah, tanpa jaringan
+                                        dan tanpa kredensial
 
-Kode keluar: 0 berhasil, 1 data tidak valid / jadwal gagal, 2 galat pemakaian/IO.
+Exit codes/Kode keluar: 0 success/berhasil, 1 invalid data or failed timetable /
+data tidak valid / jadwal gagal, 2 usage/IO error / galat pemakaian/IO.
+Command, flag, and size names keep their original Indonesian spelling /
+Nama perintah, flag, dan ukuran memakai ejaan Indonesia aslinya.
 ";
 
 fn baca_data(path: &str) -> Result<Data, String> {
     let ukuran = std::fs::metadata(path)
-        .map_err(|e| format!("membaca {path}: {e}"))?
+        .map_err(|e| format!("reading {path} / membaca {path}: {e}"))?
         .len();
     if ukuran > 10 * 1024 * 1024 {
-        return Err(format!("{path}: berkas melebihi batas 10 MiB"));
+        return Err(format!("{path}: file exceeds the 10 MiB limit / berkas melebihi batas 10 MiB"));
     }
-    let isi = std::fs::read_to_string(path).map_err(|e| format!("membaca {path}: {e}"))?;
+    let isi = std::fs::read_to_string(path).map_err(|e| format!("reading {path} / membaca {path}: {e}"))?;
     if path.ends_with(".json") {
         data_dari_json(&parse(&isi)?)
     } else if path.ends_with(".csv") {
         data_dari_csv(&isi)
     } else {
-        Err(format!("{path}: ekstensi harus .json atau .csv"))
+        Err(format!("{path}: extension must be .json or .csv / ekstensi harus .json atau .csv"))
     }
 }
 
 fn cetak_hasil(data: &Data, hasil: &Hasil) {
     let status = hasil.status.as_str();
     println!(
-        "Status: {status} | sesi: {} | node: {} | backtrack: {} | bobot lunak: {}",
+        "Status: {status} | sessions/sesi: {0} | nodes/node: {1} | backtracks/backtrack: {2} | soft weight/bobot lunak: {3}",
         hasil.penempatan.len(),
         hasil.node,
         hasil.backtrack,
@@ -63,13 +84,13 @@ fn cetak_hasil(data: &Data, hasil: &Hasil) {
     );
     for masalah in &hasil.masalah_validasi {
         let tingkat = match masalah.tingkat {
-            Tingkat::Galat => "galat",
-            Tingkat::Peringatan => "peringatan",
+            Tingkat::Galat => "error/galat",
+            Tingkat::Peringatan => "warning/peringatan",
         };
         println!("[{tingkat}] {}", masalah.pesan);
     }
     if hasil.status != StatusHasil::Berhasil {
-        println!("Penempatan parsial terdalam (diagnosis, bukan jadwal jadi):");
+        println!("Deepest partial placements (diagnosis, not a finished timetable) / Penempatan parsial terdalam (diagnosis, bukan jadwal jadi):");
     }
     for p in &hasil.penempatan {
         let nama_hari = data
@@ -79,7 +100,7 @@ fn cetak_hasil(data: &Data, hasil: &Hasil) {
             .map(|h| h.nama.as_str())
             .unwrap_or(&p.hari_id);
         println!(
-            "{nama_hari:<7} {:<18} {:<9} {:<5} guru={:<9} peserta={:<14} ruang={}",
+            "{nama_hari:<7} {:<18} {:<9} {:<5} teacher/guru={:<9} participants/peserta={:<14} room/ruang={}",
             p.slot_ids.join("+"),
             p.alokasi_id,
             p.mapel_id,
@@ -89,13 +110,13 @@ fn cetak_hasil(data: &Data, hasil: &Hasil) {
         );
     }
     if !hasil.pelanggaran_lunak.is_empty() {
-        println!("Pelanggaran aturan lunak:");
+        println!("Soft-rule violations / Pelanggaran aturan lunak:");
         for p in &hasil.pelanggaran_lunak {
-            println!("  [{} bobot {}] {}", p.aturan_id, p.bobot, p.pesan);
+            println!("  [{} weight/bobot {}] {}", p.aturan_id, p.bobot, p.pesan);
         }
     }
     for alasan in &hasil.alasan_gagal {
-        println!("Alasan gagal: {alasan}");
+        println!("Failure reason / Alasan gagal: {alasan}");
     }
 }
 
@@ -138,34 +159,34 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         "validasi" => {
-            let path = args.get(1).ok_or("validasi butuh <berkas>")?;
+            let path = args.get(1).ok_or("validasi needs <berkas> (file) / validasi butuh <berkas>")?;
             let data = baca_data(path)?;
             let masalah = validasi(&data);
             if masalah.is_empty() {
-                println!("{path}: valid, tanpa masalah");
+                println!("{path}: valid, no problems / valid, tanpa masalah");
             }
             for m in &masalah {
                 let tingkat = match m.tingkat {
-                    Tingkat::Galat => "galat",
-                    Tingkat::Peringatan => "peringatan",
+                    Tingkat::Galat => "error/galat",
+                    Tingkat::Peringatan => "warning/peringatan",
                 };
                 println!("[{tingkat}] {}", m.pesan);
             }
             Ok(if ada_galat(&masalah) { 1 } else { 0 })
         }
         "solve" => {
-            let path = args.get(1).ok_or("solve butuh <berkas>")?;
+            let path = args.get(1).ok_or("solve needs <berkas> (file) / solve butuh <berkas>")?;
             let data = baca_data(path)?;
             let batas_node = match argumen_nilai(args, "--batas-node") {
                 Some(n) => n
                     .parse::<u64>()
-                    .map_err(|_| "--batas-node harus bilangan")?,
+                    .map_err(|_| "--batas-node must be a number / harus bilangan")?,
                 None => KonfigurasiSolver::default().batas_node,
             };
             let batas_waktu = match argumen_nilai(args, "--batas-waktu-detik") {
                 Some(n) => Some(std::time::Duration::from_secs(
                     n.parse::<u64>()
-                        .map_err(|_| "--batas-waktu-detik harus bilangan")?,
+                        .map_err(|_| "--batas-waktu-detik must be a number / harus bilangan")?,
                 )),
                 None => None,
             };
@@ -180,13 +201,13 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
             cetak_hasil(&data, &hasil);
             if let Some(keluar) = argumen_nilai(args, "--keluar") {
                 std::fs::write(&keluar, serialisasi(&hasil_ke_json(&hasil)))
-                    .map_err(|e| format!("menulis {keluar}: {e}"))?;
-                println!("Hasil JSON ditulis ke {keluar}");
+                    .map_err(|e| format!("writing {keluar} / menulis {keluar}: {e}"))?;
+                println!("JSON result written to {keluar} / Hasil JSON ditulis ke {keluar}");
             }
             if let Some(keluar) = argumen_nilai(args, "--csv") {
                 std::fs::write(&keluar, penempatan_ke_csv(&hasil.penempatan))
-                    .map_err(|e| format!("menulis {keluar}: {e}"))?;
-                println!("Hasil CSV ditulis ke {keluar}");
+                    .map_err(|e| format!("writing {keluar} / menulis {keluar}: {e}"))?;
+                println!("CSV result written to {keluar} / Hasil CSV ditulis ke {keluar}");
             }
             Ok(if hasil.status == StatusHasil::Berhasil {
                 0
@@ -196,49 +217,62 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
         }
         "benchmark" => {
             let seed = match argumen_nilai(args, "--seed") {
-                Some(n) => n.parse::<u64>().map_err(|_| "--seed harus bilangan")?,
+                Some(n) => n.parse::<u64>().map_err(|_| "--seed must be a number / harus bilangan")?,
                 None => 725,
             };
             let baris = match argumen_nilai(args, "--ukuran") {
                 Some(nama) => {
                     let ukuran = UkuranKasus::parse(&nama)
-                        .ok_or_else(|| format!("ukuran '{nama}' tidak dikenal"))?;
+                        .ok_or_else(|| format!("unknown size '{nama}' / ukuran '{nama}' tidak dikenal"))?;
                     vec![bells725_core::benchmark::jalankan(ukuran, seed)]
                 }
                 None => jalankan_semua(seed),
             };
-            println!(
-                "{:<18} {:>6} {:>6} {:>8} {:>6} {:>7} {:<16} {:>9} {:>10} {:>6} {:>10} {:<9}",
-                "ukuran",
-                "rombel",
-                "guru",
-                "alokasi",
-                "unit",
-                "totalJP",
-                "status",
-                "node",
-                "backtrack",
-                "bobot",
-                "waktu_ms",
-                "validator"
-            );
+            // Bilingual header: English row, then Indonesian row.
+            for kepala in [
+                [
+                    "size", "classes", "teachers", "allocations", "units", "totalJP", "status",
+                    "nodes", "backtrack", "weight", "time_ms", "validator",
+                ],
+                [
+                    "ukuran", "rombel", "guru", "alokasi", "unit", "totalJP", "status", "node",
+                    "backtrack", "bobot", "waktu_ms", "validator",
+                ],
+            ] {
+                println!(
+                    "{:<18} {:>7} {:>8} {:>12} {:>6} {:>7} {:<16} {:>9} {:>10} {:>7} {:>10} {:<28}",
+                    kepala[0],
+                    kepala[1],
+                    kepala[2],
+                    kepala[3],
+                    kepala[4],
+                    kepala[5],
+                    kepala[6],
+                    kepala[7],
+                    kepala[8],
+                    kepala[9],
+                    kepala[10],
+                    kepala[11]
+                );
+            }
             let mut semua_sah = true;
             for b in &baris {
-                // Validator menilai penempatan apa adanya: hasil parsial
-                // yang konsisten tetap sah sebagai diagnosis, tetapi
-                // statusnya menunjukkan belum jadi jadwal.
+                // The validator judges placements as they are: a
+                // consistent partial result is still valid as a
+                // diagnosis, but its status shows it is not yet a
+                // timetable.
                 let validator = if b.validator_sah {
                     if b.validator_lengkap {
-                        "sah+lengkap"
+                        "valid+complete / sah+lengkap"
                     } else {
-                        "sah-parsial"
+                        "valid+partial / sah-parsial"
                     }
                 } else {
                     semua_sah = false;
-                    "GAGAL"
+                    "FAILED/GAGAL"
                 };
                 println!(
-                    "{:<18} {:>6} {:>6} {:>8} {:>6} {:>7} {:<16} {:>9} {:>10} {:>6} {:>10.1} {:<9}",
+                    "{:<18} {:>7} {:>8} {:>12} {:>6} {:>7} {:<16} {:>9} {:>10} {:>7} {:>10.1} {:<28}",
                     b.ukuran.as_str(),
                     b.rombel,
                     b.guru,
@@ -256,36 +290,36 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
                     println!("  validator: {masalah}");
                 }
             }
-            println!("seed: {seed} (data dummy generik, deterministik)");
+            println!("seed: {seed} (generic dummy data, deterministic / data dummy generik, deterministik)");
             Ok(if semua_sah { 0 } else { 1 })
         }
         "konversi" => {
-            let masuk = args.get(1).ok_or("konversi butuh <masuk> <keluar>")?;
-            let keluar = args.get(2).ok_or("konversi butuh <masuk> <keluar>")?;
+            let masuk = args.get(1).ok_or("konversi needs <masuk> <keluar> (input, output) / konversi butuh <masuk> <keluar>")?;
+            let keluar = args.get(2).ok_or("konversi needs <masuk> <keluar> (input, output) / konversi butuh <masuk> <keluar>")?;
             let data = baca_data(masuk)?;
             let isi = if keluar.ends_with(".json") {
                 serialisasi(&data_ke_json(&data))
             } else if keluar.ends_with(".csv") {
                 data_ke_csv(&data)
             } else {
-                return Err(format!("{keluar}: ekstensi harus .json atau .csv"));
+                return Err(format!("{keluar}: extension must be .json or .csv / ekstensi harus .json atau .csv"));
             };
-            std::fs::write(keluar, isi).map_err(|e| format!("menulis {keluar}: {e}"))?;
+            std::fs::write(keluar, isi).map_err(|e| format!("writing {keluar} / menulis {keluar}: {e}"))?;
             println!("{masuk} -> {keluar}");
             Ok(0)
         }
         "hash" => {
-            let path = args.get(1).ok_or("hash butuh <berkas>")?;
-            let isi = std::fs::read(path).map_err(|e| format!("membaca {path}: {e}"))?;
+            let path = args.get(1).ok_or("hash needs <berkas> (file) / hash butuh <berkas>")?;
+            let isi = std::fs::read(path).map_err(|e| format!("reading {path} / membaca {path}: {e}"))?;
             println!("{}", sha256_hex(&isi));
             Ok(0)
         }
         "diff" => {
-            let lama = baca_data(args.get(1).ok_or("diff butuh <lama> <baru>")?)?;
-            let baru = baca_data(args.get(2).ok_or("diff butuh <lama> <baru>")?)?;
+            let lama = baca_data(args.get(1).ok_or("diff needs <lama> <baru> (old, new) / diff butuh <lama> <baru>")?)?;
+            let baru = baca_data(args.get(2).ok_or("diff needs <lama> <baru> (old, new) / diff butuh <lama> <baru>")?)?;
             let diff = ringkas_diff(&lama, &baru);
             if diff.is_empty() {
-                println!("tidak ada perbedaan");
+                println!("no differences / tidak ada perbedaan");
             }
             for baris in diff {
                 println!("{baris}");
@@ -293,33 +327,33 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         "sinkron-rencana" => {
-            let lokal = argumen_nilai(args, "--lokal").ok_or("butuh --lokal HASH")?;
-            let jauh = argumen_nilai(args, "--jauh").ok_or("butuh --jauh HASH")?;
+            let lokal = argumen_nilai(args, "--lokal").ok_or("needs --lokal HASH / butuh --lokal HASH")?;
+            let jauh = argumen_nilai(args, "--jauh").ok_or("needs --jauh HASH / butuh --jauh HASH")?;
             let basis = argumen_nilai(args, "--basis").map(|h| VersiDokumen::dari_hash(&h));
             let keputusan = rencanakan(
                 &VersiDokumen::dari_hash(&lokal),
                 &VersiDokumen::dari_hash(&jauh),
                 basis.as_ref(),
             );
-            println!("rencana: {:?}", keputusan.rencana);
-            println!("alasan: {}", keputusan.alasan);
+            println!("plan/rencana: {:?}", keputusan.rencana);
+            println!("reason/alasan: {}", keputusan.alasan);
             println!(
-                "butuh_konfirmasi: {}",
+                "needs_confirmation/butuh_konfirmasi: {}",
                 if keputusan.butuh_konfirmasi {
-                    "ya"
+                    "yes/ya"
                 } else {
-                    "tidak"
+                    "no/tidak"
                 }
             );
             Ok(0)
         }
-        lain => Err(format!("perintah '{lain}' tidak dikenal; lihat --help")),
+        lain => Err(format!("unknown command '{lain}'; see --help / perintah '{lain}' tidak dikenal; lihat --help")),
     }
 }
 
 fn main() -> ExitCode {
-    // Pipa tertutup (mis. `725bells demo | head`) harus mengakhiri proses
-    // dengan tenang, bukan panic broken-pipe dari println!.
+    // A closed pipe (e.g. `725bells demo | head`) must end the process
+    // quietly, not with a broken-pipe panic from println!.
     #[cfg(unix)]
     unsafe {
         extern "C" {
@@ -331,7 +365,7 @@ fn main() -> ExitCode {
     match jalankan(&args) {
         Ok(kode) => ExitCode::from(kode),
         Err(pesan) => {
-            eprintln!("galat: {pesan}");
+            eprintln!("error/galat: {pesan}");
             ExitCode::from(2)
         }
     }

@@ -1,5 +1,9 @@
-//! Validasi struktural data sebelum solver dijalankan. Solver menolak
-//! berjalan bila ada masalah bertingkat galat; peringatan tetap dilaporkan.
+//! Structural validation of the data before the solver runs. The
+//! solver refuses to run when any error-level problem exists;
+//! warnings are still reported. Problem messages are bilingual:
+//! English first, then Indonesian.
+//!
+//! ID: Validasi struktural data sebelum solver dijalankan.
 
 use crate::model::*;
 use std::collections::BTreeSet;
@@ -39,9 +43,9 @@ fn cek_unik(nama: &str, ids: &[Id], hasil: &mut Vec<Masalah>) {
     let mut terlihat = BTreeSet::new();
     for id in ids {
         if id.is_empty() {
-            hasil.push(Masalah::galat(format!("{nama}: id kosong")));
+            hasil.push(Masalah::galat(format!("{nama}: empty id / id kosong")));
         } else if !terlihat.insert(id.clone()) {
-            hasil.push(Masalah::galat(format!("{nama}: id duplikat '{id}'")));
+            hasil.push(Masalah::galat(format!("{nama}: duplicate id / id duplikat '{id}'")));
         }
     }
 }
@@ -51,7 +55,7 @@ fn cek_duplikat_daftar(konteks: &str, daftar: &[Id], hasil: &mut Vec<Masalah>) {
     for id in daftar {
         if !terlihat.insert(id.clone()) {
             hasil.push(Masalah::galat(format!(
-                "{konteks}: '{id}' disebut lebih dari sekali"
+                "{konteks}: '{id}' listed more than once / disebut lebih dari sekali"
             )));
         }
     }
@@ -75,7 +79,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     let mut hasil = Vec::new();
 
     cek_unik(
-        "hari",
+        "day/hari",
         &data.hari.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
@@ -85,22 +89,22 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         &mut hasil,
     );
     cek_unik(
-        "guru",
+        "teacher/guru",
         &data.guru.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
     cek_unik(
-        "mapel",
+        "subject/mapel",
         &data.mapel.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
     cek_unik(
-        "ruang",
+        "room/ruang",
         &data.ruang.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
     cek_unik(
-        "alokasi",
+        "allocation/alokasi",
         &data
             .alokasi
             .iter()
@@ -109,12 +113,12 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         &mut hasil,
     );
     cek_unik(
-        "aturan",
+        "rule/aturan",
         &data.aturan.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
     cek_unik(
-        "pengecualian",
+        "exception/pengecualian",
         &data
             .pengecualian
             .iter()
@@ -122,17 +126,17 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             .collect::<Vec<_>>(),
         &mut hasil,
     );
-    // Id peserta harus unik lintas rombel dan kelompok.
+    // Participant ids must be unique across class groups and groups.
     let peserta_ids: Vec<Id> = data
         .rombel
         .iter()
         .map(|x| x.id.clone())
         .chain(data.kelompok.iter().map(|x| x.id.clone()))
         .collect();
-    cek_unik("peserta (rombel/kelompok)", &peserta_ids, &mut hasil);
+    cek_unik("participants (class groups/groups) / peserta (rombel/kelompok)", &peserta_ids, &mut hasil);
 
     if data.hari.is_empty() {
-        hasil.push(Masalah::galat("tidak ada hari".into()));
+        hasil.push(Masalah::galat("no days / tidak ada hari".into()));
     }
     let hari_ids: BTreeSet<&str> = data.hari.iter().map(|h| h.id.as_str()).collect();
     let guru_ids: BTreeSet<&str> = data.guru.iter().map(|g| g.id.as_str()).collect();
@@ -147,7 +151,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         let slots = data.slot_hari(&hari.id);
         if slots.iter().all(|s| s.jenis != JenisSlot::Belajar) {
             hasil.push(Masalah::peringatan(format!(
-                "hari '{}' tidak punya slot belajar",
+                "day '{0}' has no lesson slots / hari '{0}' tidak punya slot belajar",
                 hari.id
             )));
         }
@@ -155,7 +159,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         for s in slots {
             if !urutan.insert(s.urutan) {
                 hasil.push(Masalah::galat(format!(
-                    "slot '{}': urutan {} duplikat pada hari '{}'",
+                    "slot '{0}': duplicate position {1} on day '{2}' / slot '{0}': urutan {1} duplikat pada hari '{2}'",
                     s.id, s.urutan, hari.id
                 )));
             }
@@ -166,12 +170,12 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         if let Some(tanggal) = &hari.tanggal {
             if !tanggal_valid(tanggal) {
                 hasil.push(Masalah::galat(format!(
-                    "hari '{}': tanggal '{tanggal}' bukan tanggal YYYY-MM-DD yang sah",
+                    "day '{0}': date '{tanggal}' is not a valid YYYY-MM-DD date / hari '{0}': tanggal '{tanggal}' bukan tanggal YYYY-MM-DD yang sah",
                     hari.id
                 )));
             } else if !tanggal_hari.insert(tanggal.clone()) {
                 hasil.push(Masalah::galat(format!(
-                    "tanggal {tanggal} dipakai lebih dari satu hari"
+                    "date {tanggal} is used by more than one day / tanggal {tanggal} dipakai lebih dari satu hari"
                 )));
             }
         }
@@ -179,18 +183,18 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     for s in &data.slot {
         if !hari_ids.contains(s.hari_id.as_str()) {
             hasil.push(Masalah::galat(format!(
-                "slot '{}': hari '{}' tidak dikenal",
+                "slot '{0}': unknown day '{1}' / slot '{0}': hari '{1}' tidak dikenal",
                 s.id, s.hari_id
             )));
         }
         if !jam_valid(&s.mulai) || !jam_valid(&s.selesai) {
             hasil.push(Masalah::galat(format!(
-                "slot '{}': jam harus HH:MM (mulai '{}', selesai '{}')",
+                "slot '{0}': times must be HH:MM (start '{1}', end '{2}') / slot '{0}': jam harus HH:MM (mulai '{1}', selesai '{2}')",
                 s.id, s.mulai, s.selesai
             )));
         } else if s.mulai >= s.selesai {
             hasil.push(Masalah::galat(format!(
-                "slot '{}': mulai {} tidak sebelum selesai {}",
+                "slot '{0}': start {1} is not before end {2} / slot '{0}': mulai {1} tidak sebelum selesai {2}",
                 s.id, s.mulai, s.selesai
             )));
         }
@@ -199,7 +203,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     for r in &data.rombel {
         if r.jumlah_peserta == Some(0) {
             hasil.push(Masalah::galat(format!(
-                "rombel '{}': jumlah_peserta nol",
+                "class group '{0}': jumlah_peserta is zero / rombel '{0}': jumlah_peserta nol",
                 r.id
             )));
         }
@@ -207,7 +211,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     for ruang in &data.ruang {
         if ruang.kapasitas == Some(0) {
             hasil.push(Masalah::galat(format!(
-                "ruang '{}': kapasitas nol",
+                "room '{0}': capacity is zero / ruang '{0}': kapasitas nol",
                 ruang.id
             )));
         }
@@ -215,32 +219,32 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     for k in &data.kelompok {
         if k.jumlah_peserta == Some(0) {
             hasil.push(Masalah::galat(format!(
-                "kelompok '{}': jumlah_peserta nol",
+                "group '{0}': jumlah_peserta is zero / kelompok '{0}': jumlah_peserta nol",
                 k.id
             )));
         }
         cek_duplikat_daftar(
-            &format!("kelompok '{}' rombel_ids", k.id),
+            &format!("group/kelompok '{}' rombel_ids", k.id),
             &k.rombel_ids,
             &mut hasil,
         );
         for r in &k.rombel_ids {
             if !rombel_ids.contains(r.as_str()) {
                 hasil.push(Masalah::galat(format!(
-                    "kelompok '{}': rombel asal '{}' tidak dikenal",
+                    "group '{0}': unknown origin class group '{1}' / kelompok '{0}': rombel asal '{1}' tidak dikenal",
                     k.id, r
                 )));
             }
         }
         if k.rombel_ids.is_empty() {
             hasil.push(Masalah::peringatan(format!(
-                "kelompok '{}' tanpa rombel asal; hanya bentrok dengan dirinya",
+                "group '{0}' has no origin class group; it only conflicts with itself / kelompok '{0}' tanpa rombel asal; hanya bentrok dengan dirinya",
                 k.id
             )));
         }
     }
 
-    // Panjang rentang belajar berurutan terpanjang (tanpa istirahat).
+    // Length of the longest run of consecutive lesson slots (no break).
     let mut rentang_terpanjang = 0u32;
     for hari in &data.hari {
         let mut jalan = 0u32;
@@ -261,44 +265,44 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
 
     for a in &data.alokasi {
         cek_duplikat_daftar(
-            &format!("alokasi '{}' guru_ids", a.id),
+            &format!("allocation/alokasi '{}' guru_ids", a.id),
             &a.guru_ids,
             &mut hasil,
         );
         cek_duplikat_daftar(
-            &format!("alokasi '{}' peserta", a.id),
+            &format!("allocation/alokasi '{}' peserta", a.id),
             &a.peserta,
             &mut hasil,
         );
         cek_duplikat_daftar(
-            &format!("alokasi '{}' ruang_ids", a.id),
+            &format!("allocation/alokasi '{}' ruang_ids", a.id),
             &a.ruang_ids,
             &mut hasil,
         );
         if !mapel_ids.contains(a.mapel_id.as_str()) {
             hasil.push(Masalah::galat(format!(
-                "alokasi '{}': mapel '{}' tidak dikenal",
+                "allocation '{0}': unknown subject '{1}' / alokasi '{0}': mapel '{1}' tidak dikenal",
                 a.id, a.mapel_id
             )));
         }
         if a.guru_ids.is_empty() {
-            hasil.push(Masalah::galat(format!("alokasi '{}': tanpa guru", a.id)));
+            hasil.push(Masalah::galat(format!("allocation '{0}': no teacher / alokasi '{0}': tanpa guru", a.id)));
         }
         for g in &a.guru_ids {
             if !guru_ids.contains(g.as_str()) {
                 hasil.push(Masalah::galat(format!(
-                    "alokasi '{}': guru '{}' tidak dikenal",
+                    "allocation '{0}': unknown teacher '{1}' / alokasi '{0}': guru '{1}' tidak dikenal",
                     a.id, g
                 )));
             }
         }
         if a.peserta.is_empty() {
-            hasil.push(Masalah::galat(format!("alokasi '{}': tanpa peserta", a.id)));
+            hasil.push(Masalah::galat(format!("allocation '{0}': no participants / alokasi '{0}': tanpa peserta", a.id)));
         }
         for p in &a.peserta {
             if !peserta_set.contains(p.as_str()) {
                 hasil.push(Masalah::galat(format!(
-                    "alokasi '{}': peserta '{}' tidak dikenal",
+                    "allocation '{0}': unknown participant '{1}' / alokasi '{0}': peserta '{1}' tidak dikenal",
                     a.id, p
                 )));
             }
@@ -306,13 +310,13 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         for r in &a.ruang_ids {
             if !ruang_ids.contains(r.as_str()) {
                 hasil.push(Masalah::galat(format!(
-                    "alokasi '{}': ruang '{}' tidak dikenal",
+                    "allocation '{0}': unknown room '{1}' / alokasi '{0}': ruang '{1}' tidak dikenal",
                     a.id, r
                 )));
             }
         }
-        // Kapasitas ruang adalah aturan keras. Bila jumlah peserta belum
-        // diketahui, ruang berkapasitas tidak dapat dibuktikan muat.
+        // Room capacity is a hard rule. When the participant count is
+        // not yet known, a room with a capacity cannot be proven to fit.
         let peserta_per_sesi: Vec<&[Id]> = match a.mode {
             ModeAlokasi::Gabungan => vec![a.peserta.as_slice()],
             ModeAlokasi::Terpisah => a.peserta.iter().map(std::slice::from_ref).collect(),
@@ -334,13 +338,13 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             }
             if ada_kapasitas_tak_terbukti && !ada_ruang_muat {
                 hasil.push(Masalah::peringatan(format!(
-                    "alokasi '{}': jumlah peserta {} belum diketahui, sehingga kapasitas ruang kandidat tidak dapat dibuktikan muat; isi jumlah_peserta atau kosongkan kapasitas ruang",
+                    "allocation '{0}': the participant count for {1} is not yet known, so candidate-room capacity cannot be proven to fit; fill in jumlah_peserta or clear the room capacity / alokasi '{0}': jumlah peserta {1} belum diketahui, sehingga kapasitas ruang kandidat tidak dapat dibuktikan muat; isi jumlah_peserta atau kosongkan kapasitas ruang",
                     a.id,
                     peserta.join("+")
                 )));
             } else if !ada_ruang_muat {
                 hasil.push(Masalah::galat(format!(
-                    "alokasi '{}': {} peserta {} tidak muat di ruang kandidat mana pun",
+                    "allocation '{0}': {1} participants ({2}) fit in no candidate room / alokasi '{0}': {1} peserta {2} tidak muat di ruang kandidat mana pun",
                     a.id,
                     jumlah.unwrap_or(0),
                     peserta.join("+")
@@ -348,11 +352,11 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             }
         }
         if a.total_jp == 0 {
-            hasil.push(Masalah::galat(format!("alokasi '{}': total_jp nol", a.id)));
+            hasil.push(Masalah::galat(format!("allocation '{0}': total_jp is zero / alokasi '{0}': total_jp nol", a.id)));
         }
         if a.blok > 1 && a.total_jp % a.blok != 0 {
             hasil.push(Masalah::peringatan(format!(
-                "alokasi '{}': {} JP blok {} menyisakan sesi terakhir {} JP",
+                "allocation '{0}': {1} periods in blocks of {2} leave a final session of {3} periods / alokasi '{0}': {1} JP blok {2} menyisakan sesi terakhir {3} JP",
                 a.id,
                 a.total_jp,
                 a.blok,
@@ -362,7 +366,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         let sesi_terpanjang = a.panjang_sesi().into_iter().max().unwrap_or(0);
         if sesi_terpanjang > rentang_terpanjang {
             hasil.push(Masalah::galat(format!(
-                "alokasi '{}': sesi {} JP tidak muat; rentang belajar berurutan terpanjang {} JP (blok tidak melintasi istirahat)",
+                "allocation '{0}': a {1}-period session does not fit; the longest run of consecutive lesson slots is {2} periods (a block never crosses a break) / alokasi '{0}': sesi {1} JP tidak muat; rentang belajar berurutan terpanjang {2} JP (blok tidak melintasi istirahat)",
                 a.id, sesi_terpanjang, rentang_terpanjang
             )));
         }
@@ -378,7 +382,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         };
         if !dikenal {
             hasil.push(Masalah::galat(format!(
-                "aturan '{aturan_id}': subjek '{}' tidak dikenal",
+                "rule '{aturan_id}': unknown subject '{0}' / aturan '{aturan_id}': subjek '{0}' tidak dikenal",
                 subjek.encode()
             )));
         }
@@ -388,14 +392,14 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             if let Some(h) = hari_id {
                 if !hari_ids.contains(h.as_str()) {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{aturan_id}': hari '{h}' tidak dikenal"
+                        "rule '{aturan_id}': unknown day '{h}' / aturan '{aturan_id}': hari '{h}' tidak dikenal"
                     )));
                 }
             }
             if let Some(s) = slot_id {
                 if !slot_ids.contains(s.as_str()) {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{aturan_id}': slot '{s}' tidak dikenal"
+                        "rule '{aturan_id}': unknown slot '{s}' / aturan '{aturan_id}': slot '{s}' tidak dikenal"
                     )));
                 }
             }
@@ -423,14 +427,14 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 if daftar.is_empty() {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{}': batas_hari tanpa hari",
+                        "rule '{0}': batas_hari without any day / aturan '{0}': batas_hari tanpa hari",
                         aturan.id
                     )));
                 }
                 for h in daftar {
                     if !hari_ids.contains(h.as_str()) {
                         hasil.push(Masalah::galat(format!(
-                            "aturan '{}': hari '{h}' tidak dikenal",
+                            "rule '{0}': unknown day '{h}' / aturan '{0}': hari '{h}' tidak dikenal",
                             aturan.id
                         )));
                     }
@@ -445,7 +449,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 if let (Some(min), Some(maks)) = (urutan_min, urutan_maks) {
                     if min > maks {
                         hasil.push(Masalah::galat(format!(
-                            "aturan '{}': batas_jam min {min} > maks {maks}",
+                            "rule '{0}': batas_jam min {min} > max {maks} / aturan '{0}': batas_jam min {min} > maks {maks}",
                             aturan.id
                         )));
                     }
@@ -459,7 +463,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             } => {
                 if daftar.is_empty() {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{}': {} tanpa alokasi",
+                        "rule '{0}': {1} without any allocation / aturan '{0}': {1} tanpa alokasi",
                         aturan.id,
                         aturan.jenis.nama()
                     )));
@@ -467,7 +471,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 for id in daftar {
                     if !alokasi_ids.contains(id.as_str()) {
                         hasil.push(Masalah::galat(format!(
-                            "aturan '{}': alokasi '{id}' tidak dikenal",
+                            "rule '{0}': unknown allocation '{id}' / aturan '{0}': alokasi '{id}' tidak dikenal",
                             aturan.id
                         )));
                     }
@@ -480,7 +484,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                         .collect();
                     if panjang.len() > 1 {
                         hasil.push(Masalah::peringatan(format!(
-                            "aturan '{}': mulai_bersamaan dengan pola panjang sesi berbeda; hanya sesi yang sama indeksnya yang disamakan mulai",
+                            "rule '{0}': mulai_bersamaan with differing session-length patterns; only sessions with the same index are made to start together / aturan '{0}': mulai_bersamaan dengan pola panjang sesi berbeda; hanya sesi yang sama indeksnya yang disamakan mulai",
                             aturan.id
                         )));
                     }
@@ -490,7 +494,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 for id in [sebelum, sesudah] {
                     if !alokasi_ids.contains(id.as_str()) {
                         hasil.push(Masalah::galat(format!(
-                            "aturan '{}': alokasi '{id}' tidak dikenal",
+                            "rule '{0}': unknown allocation '{id}' / aturan '{0}': alokasi '{id}' tidak dikenal",
                             aturan.id
                         )));
                     }
@@ -499,7 +503,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 {
                     if a.panjang_sesi().len() != b.panjang_sesi().len() {
                         hasil.push(Masalah::galat(format!(
-                            "aturan '{}': berurutan butuh jumlah sesi sama ('{}' {} sesi, '{}' {} sesi)",
+                            "rule '{0}': berurutan needs equal session counts ('{1}' has {2} sessions, '{3}' has {4} sessions) / aturan '{0}': berurutan butuh jumlah sesi sama ('{1}' {2} sesi, '{3}' {4} sesi)",
                             aturan.id,
                             sebelum,
                             a.panjang_sesi().len(),
@@ -515,13 +519,13 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             } => {
                 if !alokasi_ids.contains(alokasi_id.as_str()) {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{}': alokasi '{alokasi_id}' tidak dikenal",
+                        "rule '{0}': unknown allocation '{alokasi_id}' / aturan '{0}': alokasi '{alokasi_id}' tidak dikenal",
                         aturan.id
                     )));
                 }
                 if *maks_jp_per_hari == 0 {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{}': distribusi maks_jp_per_hari nol",
+                        "rule '{0}': distribusi maks_jp_per_hari is zero / aturan '{0}': distribusi maks_jp_per_hari nol",
                         aturan.id
                     )));
                 }
@@ -534,7 +538,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 cek_subjek(&aturan.id, subjek, &mut hasil);
                 if maks_per_hari.is_none() && maks_per_minggu.is_none() {
                     hasil.push(Masalah::galat(format!(
-                        "aturan '{}': maks_jp tanpa batas",
+                        "rule '{0}': maks_jp without any limit / aturan '{0}': maks_jp tanpa batas",
                         aturan.id
                     )));
                 }
@@ -545,7 +549,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     for pengecualian in &data.pengecualian {
         if !tanggal_valid(&pengecualian.tanggal) {
             hasil.push(Masalah::galat(format!(
-                "pengecualian '{}': tanggal '{}' bukan tanggal YYYY-MM-DD yang sah",
+                "exception '{0}': date '{1}' is not a valid YYYY-MM-DD date / pengecualian '{0}': tanggal '{1}' bukan tanggal YYYY-MM-DD yang sah",
                 pengecualian.id, pengecualian.tanggal
             )));
             continue;
@@ -560,14 +564,14 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             };
             if !dikenal {
                 hasil.push(Masalah::galat(format!(
-                    "pengecualian '{}': subjek '{}' tidak dikenal",
+                    "exception '{0}': unknown subject '{1}' / pengecualian '{0}': subjek '{1}' tidak dikenal",
                     pengecualian.id,
                     subjek.encode()
                 )));
             }
         }
         cek_duplikat_daftar(
-            &format!("pengecualian '{}' slot_ids", pengecualian.id),
+            &format!("exception/pengecualian '{}' slot_ids", pengecualian.id),
             &pengecualian.slot_ids,
             &mut hasil,
         );
@@ -577,14 +581,14 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             .find(|h| h.tanggal.as_deref() == Some(pengecualian.tanggal.as_str()));
         if hari_cocok.is_none() {
             hasil.push(Masalah::peringatan(format!(
-                "pengecualian '{}' tanggal {} tidak cocok dengan tanggal hari mana pun; tidak berpengaruh pada data ini",
+                "exception '{0}' date {1} matches no day's date; it has no effect on this data / pengecualian '{0}' tanggal {1} tidak cocok dengan tanggal hari mana pun; tidak berpengaruh pada data ini",
                 pengecualian.id, pengecualian.tanggal
             )));
         }
         for slot_id in &pengecualian.slot_ids {
             match data.cari_slot(slot_id) {
                 None => hasil.push(Masalah::galat(format!(
-                    "pengecualian '{}': slot '{slot_id}' tidak dikenal",
+                    "exception '{0}': unknown slot '{slot_id}' / pengecualian '{0}': slot '{slot_id}' tidak dikenal",
                     pengecualian.id
                 ))),
                 Some(slot) => {
@@ -593,7 +597,7 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                         .and_then(|h| h.tanggal.as_deref());
                     if tanggal_slot != Some(pengecualian.tanggal.as_str()) {
                         hasil.push(Masalah::galat(format!(
-                            "pengecualian '{}': slot '{slot_id}' bukan berasal dari tanggal {}",
+                            "exception '{0}': slot '{slot_id}' does not belong to date {1} / pengecualian '{0}': slot '{slot_id}' bukan berasal dari tanggal {1}",
                             pengecualian.id, pengecualian.tanggal
                         )));
                     }

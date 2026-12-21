@@ -1,5 +1,10 @@
-//! Data dummy generik untuk demo dan uji. Bukan data sekolah nyata:
-//! nama guru diganti kode peran, rombel dan kelompok hanya contoh pola.
+//! Generic dummy data for demos and tests. Not real school data:
+//! teacher names are role labels, and class groups (rombel) and groups
+//! are only pattern examples. The sample names themselves stay in
+//! Indonesian: they are data, and changing them would change the
+//! canonical document hash shared with the interface test vector.
+//!
+//! ID: Data dummy generik untuk demo dan uji, bukan data nyata.
 
 use crate::model::*;
 
@@ -13,7 +18,7 @@ pub fn dummy() -> Data {
         "2026-09-10",
         "2026-09-11",
     ];
-    // Pola hari: 3 belajar, istirahat, 3 belajar, istirahat, 2 belajar.
+    // Day pattern: 3 lesson slots, break, 3 lesson slots, break, 2 lesson slots.
     let pola = [
         JenisSlot::Belajar,
         JenisSlot::Belajar,
@@ -132,7 +137,7 @@ pub fn dummy() -> Data {
         mode,
         grup_paralel: grup.map(|s| s.to_string()),
     };
-    // Terpisah: tiap rombel sesi sendiri, guru yang sama.
+    // Separate mode: each class group gets its own session, same teacher.
     d.alokasi.push(alokasi(
         "A-MAT",
         "MAT",
@@ -144,7 +149,7 @@ pub fn dummy() -> Data {
         ModeAlokasi::Terpisah,
         None,
     ));
-    // Gabungan paralel lintas rombel.
+    // Combined parallel session across class groups.
     d.alokasi.push(alokasi(
         "A-BHS",
         "BHS",
@@ -167,7 +172,7 @@ pub fn dummy() -> Data {
         ModeAlokasi::Terpisah,
         None,
     ));
-    // Kelompok agama paralel, mulai bersamaan.
+    // Parallel religion groups, starting together.
     d.alokasi.push(alokasi(
         "A-AGM-A",
         "AGM",

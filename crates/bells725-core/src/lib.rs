@@ -1,8 +1,11 @@
-//! Inti penjadwalan pelajaran: model, validasi, solver deterministik,
-//! impor/ekspor JSON dan CSV, serta rencana sinkronisasi yang aman.
+//! Lesson-timetabling core: model, validation, a deterministic solver,
+//! JSON and CSV import/export, and safe synchronization planning.
 //!
-//! Implementasi clean-room dari kebutuhan generik penjadwalan sekolah.
-//! Tanpa dependensi eksternal; hanya pustaka standar Rust.
+//! A clean-room implementation of generic school-timetabling needs.
+//! No external dependencies; Rust standard library only.
+//!
+//! ID: Inti penjadwalan pelajaran — model, validasi, solver
+//! deterministik, impor/ekspor JSON/CSV, rencana sinkronisasi aman.
 
 pub mod benchmark;
 pub mod contoh;

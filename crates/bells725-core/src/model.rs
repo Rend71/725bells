@@ -1,5 +1,9 @@
-//! Model data penjadwalan. Semua id berupa teks bebas yang unik per jenis
-//! entitas (id peserta unik lintas rombel dan kelompok).
+//! Timetabling data model. Every id is free text, unique per entity
+//! kind (participant ids are unique across class groups (rombel) and
+//! groups). Identifiers, field names, and serialized enum values keep
+//! their Indonesian names: they are the public API and file schema.
+//!
+//! ID: Model data penjadwalan; nama API dan skema berkas tidak diubah.
 
 use std::collections::BTreeSet;
 
@@ -10,10 +14,10 @@ pub struct Hari {
     pub id: Id,
     pub nama: String,
     pub urutan: u32,
-    /// Tanggal konkret `YYYY-MM-DD` bila hari ini mewakili satu tanggal
-    /// tertentu (mis. satu pekan nyata). `None` berarti pola berulang
-    /// tanpa tanggal; pengecualian bertanggal hanya berpengaruh pada hari
-    /// yang tanggalnya cocok persis.
+    /// Concrete `YYYY-MM-DD` date when this day stands for one specific
+    /// date (e.g. one real week). `None` means a repeating pattern with
+    /// no date; a dated exception only affects a day whose date matches
+    /// exactly.
     pub tanggal: Option<String>,
 }
 
@@ -39,9 +43,10 @@ impl JenisSlot {
     }
 }
 
-/// Satu jam pada satu hari. `urutan` adalah posisi dalam hari termasuk
-/// istirahat, sehingga blok berurutan harus menempati urutan berturutan
-/// dan semuanya berjenis belajar — blok tidak melintasi istirahat.
+/// One period within a day. `urutan` is the position in the day
+/// including breaks, so a consecutive block must occupy consecutive
+/// positions and all of them must be lesson slots — a block never
+/// crosses a break.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub id: Id,
@@ -68,24 +73,25 @@ pub struct Mapel {
 pub struct Rombel {
     pub id: Id,
     pub nama: String,
-    /// Jumlah orang dalam rombel, untuk menegakkan kapasitas ruang.
-    /// `None` berarti belum diketahui; ruang berkapasitas tidak dapat
-    /// dibuktikan muat untuk peserta yang jumlahnya tidak diketahui.
+    /// Number of people in the class group, for enforcing room
+    /// capacity. `None` means not yet known; a room with a capacity
+    /// cannot be proven to fit participants whose count is unknown.
     pub jumlah_peserta: Option<u32>,
 }
 
-/// Kelompok peserta generik: peminatan, kelompok agama, pilihan, dan
-/// sejenisnya. `jenis` teks bebas agar tidak mengunci taksonomi tertentu.
-/// `rombel_ids` menyatakan rombel asal anggotanya. Kelompok berjenis sama
-/// dianggap partisi murid yang saling lepas; lihat
-/// `Data::peserta_satuan_bentrok` untuk semantik bentrok lengkapnya.
+/// A generic participant group: a specialization track, a religion
+/// group, an elective, and the like. `jenis` is free text so no
+/// particular taxonomy is locked in. `rombel_ids` names the class
+/// groups its members come from. Groups of the same kind are treated
+/// as a disjoint partition of students; see
+/// `Data::peserta_satuan_bentrok` for the full conflict semantics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kelompok {
     pub id: Id,
     pub nama: String,
     pub jenis: String,
     pub rombel_ids: Vec<Id>,
-    /// Jumlah orang dalam kelompok ini, untuk kapasitas ruang.
+    /// Number of people in this group, for room capacity.
     pub jumlah_peserta: Option<u32>,
 }
 
@@ -98,10 +104,10 @@ pub struct Ruang {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeAlokasi {
-    /// Tiap peserta mendapat sesi sendiri; boleh beda waktu.
+    /// Each participant gets its own session; times may differ.
     Terpisah,
-    /// Semua peserta bersama dalam sesi yang sama (gabungan paralel
-    /// lintas rombel/kelompok).
+    /// All participants together in the same session (a parallel
+    /// combination across class groups/groups).
     Gabungan,
 }
 
@@ -121,15 +127,16 @@ impl ModeAlokasi {
     }
 }
 
-/// Kebutuhan terjadwal satu mata pelajaran.
+/// The scheduled requirement for one subject.
 ///
-/// `blok`: 0 atau 1 berarti tanpa blok (sesi 1 JP); 2/3/4/… berarti sesi
-/// berurutan sepanjang itu. Bila `total_jp` tidak habis dibagi blok, sesi
-/// terakhir adalah sisanya (mis. 5 JP blok 2 → 2+2+1).
-/// `ruang_ids`: kandidat ruang; kosong berarti tidak butuh ruang khusus.
-/// `grup_paralel`: label pengelompok alokasi yang berjalan sejajar;
-/// penegakan "mulai bersamaan" dilakukan lewat aturan, label ini membantu
-/// pengurutan solver dan pelaporan.
+/// `blok`: 0 or 1 means no block (1-period sessions); 2/3/4/… means
+/// consecutive sessions of that length. When `total_jp` is not evenly
+/// divisible by the block, the last session is the remainder
+/// (e.g. 5 periods in blocks of 2 → 2+2+1).
+/// `ruang_ids`: candidate rooms; empty means no special room is needed.
+/// `grup_paralel`: a grouping label for allocations that run in
+/// parallel; "start together" is enforced through rules, while this
+/// label helps solver ordering and reporting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Alokasi {
     pub id: Id,
@@ -144,7 +151,7 @@ pub struct Alokasi {
 }
 
 impl Alokasi {
-    /// Panjang tiap sesi menurut blok, mis. total 5 blok 2 → [2, 2, 1].
+    /// Length of each session by block, e.g. total 5, block 2 → [2, 2, 1].
     pub fn panjang_sesi(&self) -> Vec<u32> {
         let blok = if self.blok == 0 { 1 } else { self.blok };
         let mut sisa = self.total_jp;
@@ -180,7 +187,7 @@ impl Kekuatan {
     }
 }
 
-/// Subjek aturan. Peserta dapat berupa id rombel atau id kelompok.
+/// The subject of a rule. A participant may be a class-group id or a group id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Subjek {
     Guru(Id),
@@ -225,50 +232,50 @@ impl Subjek {
     }
 }
 
-/// Jenis aturan. Semantik tiap varian didokumentasikan di docs/arsitektur.md
-/// dan ditegakkan solver untuk kekuatan keras; kekuatan lunak dihitung
-/// sebagai pelanggaran berbobot pada hasil.
+/// Rule kinds. Each variant's semantics are documented in
+/// docs/arsitektur.md and enforced by the solver at hard strength;
+/// soft strength is counted as a weighted violation in the result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AturanJenis {
-    /// Subjek tidak boleh terjadwal pada hari dan/atau slot tertentu.
-    /// Keduanya kosong berarti larangan total (biasanya hanya masuk akal
-    /// sebagai aturan lunak).
+    /// The subject must not be scheduled on the given day(s) and/or
+    /// slot(s). Both empty means a total ban (usually only sensible as
+    /// a soft rule).
     Larangan {
         subjek: Subjek,
         hari_id: Option<Id>,
         slot_id: Option<Id>,
     },
-    /// Subjek hanya boleh terjadwal pada hari-hari ini.
+    /// The subject may only be scheduled on these days.
     BatasHari { subjek: Subjek, hari_ids: Vec<Id> },
-    /// Subjek hanya boleh terjadwal pada slot belajar dengan urutan dalam
-    /// rentang inklusif ini (batas jam).
+    /// The subject may only be scheduled in lesson slots whose position
+    /// lies in this inclusive range (a time-of-day bound).
     BatasJam {
         subjek: Subjek,
         urutan_min: Option<u32>,
         urutan_maks: Option<u32>,
     },
-    /// Subjek lebih disukai pada hari dan/atau slot tertentu; penempatan
-    /// di luarnya adalah pelanggaran (umumnya lunak).
+    /// The subject is preferred on the given day(s) and/or slot(s);
+    /// placement outside them is a violation (usually soft).
     Preferensi {
         subjek: Subjek,
         hari_id: Option<Id>,
         slot_id: Option<Id>,
     },
-    /// Sesi-sesi alokasi yang disebut tidak boleh berbagi hari yang sama.
-    /// Satu alokasi berarti sesi-sesinya sendiri beda hari.
+    /// Sessions of the named allocations must not share a day. A single
+    /// allocation means its own sessions fall on different days.
     TidakHariSama { alokasi_ids: Vec<Id> },
-    /// Setiap sesi `sesudah` mulai tepat setelah satu sesi `sebelum`
-    /// selesai pada hari yang sama (dan sebaliknya). Jumlah sesi kedua
-    /// alokasi harus sama.
+    /// Every `sesudah` (after) session starts immediately after a
+    /// `sebelum` (before) session ends on the same day (and vice
+    /// versa). Both allocations must have the same number of sessions.
     Berurutan { sebelum: Id, sesudah: Id },
-    /// Sesi ke-i semua alokasi yang disebut mulai pada slot yang sama.
+    /// Session i of every named allocation starts in the same slot.
     MulaiBersamaan { alokasi_ids: Vec<Id> },
-    /// Satu alokasi paling banyak `maks_jp_per_hari` JP pada satu hari.
+    /// One allocation has at most `maks_jp_per_hari` periods per day.
     Distribusi {
         alokasi_id: Id,
         maks_jp_per_hari: u32,
     },
-    /// Subjek paling banyak sekian JP per hari dan/atau per minggu.
+    /// The subject has at most this many periods per day and/or per week.
     MaksJp {
         subjek: Subjek,
         maks_per_hari: Option<u32>,
@@ -296,20 +303,22 @@ impl AturanJenis {
 pub struct Aturan {
     pub id: Id,
     pub kekuatan: Kekuatan,
-    /// Bobot pelanggaran untuk aturan lunak (diabaikan aturan keras).
+    /// Violation weight for a soft rule (ignored by hard rules).
     pub bobot: u32,
     pub jenis: AturanJenis,
 }
 
-/// Ketidaktersediaan pada satu tanggal konkret: hari libur, pengajar
-/// berhalangan, peserta kegiatan lain, atau ruang dipakai pihak lain.
+/// Unavailability on one concrete date: a holiday, a teacher who
+/// cannot teach, participants at another activity, or a room used by
+/// someone else.
 ///
-/// Semantiknya selalu keras. Pengecualian hanya berpengaruh bila ada
-/// `Hari` yang `tanggal`-nya sama persis dengan `tanggal` pengecualian;
-/// pola berulang tanpa tanggal tidak terpengaruh. `subjek: None` berarti
-/// semua kegiatan terlarang (mis. hari libur). `slot_ids` kosong berarti
-/// sepanjang hari itu; bila terisi, hanya slot yang disebut yang terlarang
-/// dan slot itu harus berasal dari hari bertanggal sama.
+/// Its semantics are always hard. An exception only takes effect when
+/// some `Hari` has a `tanggal` exactly equal to the exception's
+/// `tanggal`; a repeating pattern without dates is unaffected.
+/// `subjek: None` means every activity is banned (e.g. a holiday).
+/// An empty `slot_ids` means the whole day; when filled, only the
+/// named slots are banned, and those slots must belong to the day with
+/// the same date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PengecualianTanggal {
     pub id: Id,
@@ -320,8 +329,8 @@ pub struct PengecualianTanggal {
     pub keterangan: Option<String>,
 }
 
-/// Apakah teks adalah tanggal kalender `YYYY-MM-DD` yang sah, termasuk
-/// tahun kabisat.
+/// Whether the text is a valid `YYYY-MM-DD` calendar date, including
+/// leap years.
 pub fn tanggal_valid(s: &str) -> bool {
     let bytes = s.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
@@ -389,8 +398,8 @@ impl Data {
         self.ruang.iter().find(|r| r.id == id)
     }
 
-    /// Jumlah peserta satu id rombel/kelompok; `None` bila id tidak
-    /// dikenal atau jumlahnya belum diisi.
+    /// Participant count for one class-group/group id; `None` when the
+    /// id is unknown or its count has not been filled in.
     pub fn jumlah_peserta_satuan(&self, peserta_id: &str) -> Option<u32> {
         if let Some(r) = self.rombel.iter().find(|r| r.id == peserta_id) {
             return r.jumlah_peserta;
@@ -401,9 +410,9 @@ impl Data {
             .and_then(|k| k.jumlah_peserta)
     }
 
-    /// Jumlah seluruh peserta dalam daftar. `None` bila salah satu jumlah
-    /// tidak diketahui atau penjumlahannya meluap; kapasitas ruang tidak
-    /// boleh ditebak dari jumlah yang tidak lengkap.
+    /// Total participants in the list. `None` when any count is unknown
+    /// or the sum overflows; room capacity must never be guessed from
+    /// an incomplete total.
     pub fn jumlah_peserta(&self, peserta: &[Id]) -> Option<u32> {
         let mut total = 0u32;
         for id in peserta {
@@ -412,9 +421,10 @@ impl Data {
         Some(total)
     }
 
-    /// Himpunan rombel asal satu peserta: rombel itu sendiri, atau rombel
-    /// asal kelompoknya. Kelompok tanpa rombel asal diwakili id-nya sendiri
-    /// agar tetap bentrok dengan dirinya.
+    /// The set of origin class groups of one participant: the class
+    /// group itself, or its group's origin class groups. A group with
+    /// no origin class group is represented by its own id so it still
+    /// conflicts with itself.
     pub fn rombel_asal(&self, peserta_id: &str) -> BTreeSet<Id> {
         if self.rombel.iter().any(|r| r.id == peserta_id) {
             return BTreeSet::from([peserta_id.to_string()]);
@@ -428,15 +438,18 @@ impl Data {
         BTreeSet::from([peserta_id.to_string()])
     }
 
-    /// Dua peserta satuan bentrok menurut semantik partisi:
-    /// - rombel vs rombel: hanya bila id sama;
-    /// - rombel vs kelompok: bila rombel termasuk rombel asal kelompok
-    ///   (pelajaran rombel utuh tidak dapat sejajar dengan kelompoknya);
-    /// - kelompok vs kelompok: bila id sama, atau jenisnya berbeda dan
-    ///   berbagi rombel asal. Kelompok berjenis sama dianggap partisi
-    ///   murid yang saling lepas (mis. kelompok agama A dan B dari rombel
-    ///   yang sama dapat berjalan sejajar), sedangkan kelompok beda jenis
-    ///   berpotensi berbagi murid sehingga dianggap bentrok.
+    /// Whether two single participants conflict under partition
+    /// semantics:
+    /// - class group vs class group: only when the ids are equal;
+    /// - class group vs group: when the class group is among the
+    ///   group's origins (a whole-class lesson cannot run parallel to
+    ///   one of its groups);
+    /// - group vs group: when the ids are equal, or the kinds differ
+    ///   and they share an origin class group. Groups of the same kind
+    ///   are treated as a disjoint partition of students (e.g. religion
+    ///   groups A and B from the same class group may run in parallel),
+    ///   while groups of different kinds may share students and are
+    ///   therefore treated as conflicting.
     pub fn peserta_satuan_bentrok(&self, a: &str, b: &str) -> bool {
         if a == b {
             return true;
@@ -453,14 +466,14 @@ impl Data {
         }
     }
 
-    /// Dua daftar peserta bentrok bila ada pasangan satuan yang bentrok.
+    /// Two participant lists conflict when any single pair conflicts.
     pub fn peserta_bentrok(&self, a: &[Id], b: &[Id]) -> bool {
         a.iter()
             .any(|x| b.iter().any(|y| self.peserta_satuan_bentrok(x, y)))
     }
 }
 
-/// Satu sesi yang sudah ditempatkan solver.
+/// One session already placed by the solver.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Penempatan {
     pub alokasi_id: Id,
@@ -471,7 +484,7 @@ pub struct Penempatan {
     pub hari_id: Id,
     pub slot_mulai_id: Id,
     pub slot_ids: Vec<Id>,
-    /// Indeks sesi dalam alokasi (untuk mode terpisah: dalam peserta itu).
+    /// Session index within the allocation (in separate mode: within that participant).
     pub sesi_ke: u32,
     pub panjang: u32,
 }
@@ -550,7 +563,7 @@ mod tests {
         });
         assert!(d.peserta_bentrok(&["K1".into()], &["R1".into()]));
         assert!(!d.peserta_bentrok(&["K1".into()], &["R2".into()]));
-        // Kelompok sejenis = partisi saling lepas; beda jenis = bentrok.
+        // Same-kind groups = disjoint partition; different kinds = conflict.
         d.kelompok.push(Kelompok {
             id: "K2".into(),
             nama: "Kelompok 2".into(),

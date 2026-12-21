@@ -1,16 +1,18 @@
-//! Pemeriksaan kelayakan sebelum solver dijalankan (Fase 2).
+//! Feasibility checks before the solver runs (Phase 2).
 //!
-//! Ini pemeriksaan syarat perlu yang murah dan jujur, bukan bukti
-//! jadwal pasti ada: bila satu temuan `Mustahil` muncul, tidak ada
-//! penempatan yang memenuhi aturan keras, dan alasannya disebut
-//! dengan angka (kebutuhan vs kapasitas) agar penyusun dapat
-//! memperbaikinya tanpa menunggu solver gagal. `Peringatan` berarti
-//! mungkin mustahil tetapi datanya belum cukup untuk memutuskannya
-//! (mis. jumlah peserta belum diisi untuk ruang berkapasitas).
+//! These are cheap, honest necessary-condition checks, not proof that
+//! a timetable exists: when a `Mustahil` (impossible) finding appears,
+//! no placement satisfies the hard rules, and the reason is stated
+//! with numbers (need vs capacity) so the planner can fix it without
+//! waiting for the solver to fail. `Peringatan` (warning) means it may
+//! be impossible but the data is not enough to decide (e.g. the
+//! participant count has not been filled in for a room with capacity).
 //!
-//! Kode temuan stabil dan sama dengan cermin antarmuka
-//! (`periksaKelayakan` di app/ui/logic.mjs) agar teks ID/EN di UI
-//! tidak bergantung pada kalimat Rust.
+//! Finding codes are stable and match the interface mirror
+//! (`periksaKelayakan` in app/ui/logic.mjs) so the ID/EN text in the UI
+//! does not depend on the Rust sentences, which are bilingual.
+//!
+//! ID: Pemeriksaan kelayakan sebelum solver dijalankan.
 
 use crate::model::*;
 use std::collections::BTreeMap;
@@ -33,9 +35,9 @@ impl TingkatKelayakan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemuanKelayakan {
     pub tingkat: TingkatKelayakan,
-    /// Kode stabil untuk i18n antarmuka, mis. "kelayakan.guruPenuh".
+    /// Stable code for interface i18n, e.g. "kelayakan.guruPenuh".
     pub kode: &'static str,
-    /// Nama/id subjek yang dibicarakan (guru, rombel, ruang, alokasi).
+    /// Name/id of the subject discussed (teacher, class group, room, allocation).
     pub subjek: String,
     pub kebutuhan: u32,
     pub kapasitas: u32,
@@ -60,8 +62,8 @@ fn temuan(
     }
 }
 
-/// Slot belajar per pekan (semua hari). Satu peserta/guru/ruang paling
-/// banyak menempati sekian JP.
+/// Lesson slots per week (all days). One participant/teacher/room can
+/// occupy at most this many periods.
 pub fn kapasitas_slot(data: &Data) -> u32 {
     data.slot
         .iter()
@@ -69,8 +71,8 @@ pub fn kapasitas_slot(data: &Data) -> u32 {
         .count() as u32
 }
 
-/// Rentang belajar berurutan terpanjang pada satu hari (blok tidak
-/// boleh melintasi istirahat).
+/// Longest run of consecutive lesson slots in one day (a block must
+/// not cross a break).
 pub fn rentang_belajar_terpanjang(data: &Data) -> u32 {
     let mut terbaik = 0;
     for hari in &data.hari {
@@ -93,8 +95,8 @@ pub fn rentang_belajar_terpanjang(data: &Data) -> u32 {
     terbaik
 }
 
-/// Beban JP/minggu tiap guru: mode gabungan dihitung sekali, mode
-/// terpisah dihitung per peserta.
+/// Each teacher's periods-per-week load: combined mode counts once,
+/// separate mode counts per participant.
 pub fn beban_guru(data: &Data) -> BTreeMap<Id, u32> {
     let mut beban: BTreeMap<Id, u32> = BTreeMap::new();
     for a in &data.alokasi {
@@ -109,9 +111,9 @@ pub fn beban_guru(data: &Data) -> BTreeMap<Id, u32> {
     beban
 }
 
-/// Kebutuhan JP/minggu tiap peserta (rombel/kelompok): peserta
-/// menghadiri seluruh JP alokasi yang memuatnya, gabungan maupun
-/// terpisah.
+/// Each participant's (class group/group) periods-per-week need: a
+/// participant attends every period of an allocation containing it,
+/// combined or separate.
 pub fn kebutuhan_peserta(data: &Data) -> BTreeMap<Id, u32> {
     let mut kebutuhan: BTreeMap<Id, u32> = BTreeMap::new();
     for a in &data.alokasi {
@@ -122,8 +124,8 @@ pub fn kebutuhan_peserta(data: &Data) -> BTreeMap<Id, u32> {
     kebutuhan
 }
 
-/// Slot belajar yang masih tersedia untuk satu guru sesudah aturan
-/// keras larangan/batas hari/batas jam, dibatasi maks JP/minggu.
+/// Lesson slots still available to one teacher after hard ban /
+/// day-bound / time-bound rules, capped by the weekly period maximum.
 fn ketersediaan_guru(data: &Data, guru_id: &str) -> u32 {
     let mut tersedia: Vec<&Slot> = data
         .slot
@@ -183,7 +185,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
     let kapasitas = kapasitas_slot(data);
     let rentang = rentang_belajar_terpanjang(data);
 
-    // Blok yang tidak muat di rentang belajar mana pun.
+    // Blocks that fit in no lesson-slot run.
     for a in &data.alokasi {
         let sesi_terpanjang = a.panjang_sesi().into_iter().max().unwrap_or(0);
         if sesi_terpanjang > rentang {
@@ -194,12 +196,12 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                 sesi_terpanjang,
                 rentang,
                 format!(
-                    "alokasi '{}': sesi {} JP tidak muat; rentang belajar berurutan terpanjang {} JP",
+                    "allocation '{0}': a {1}-period session does not fit; the longest run of consecutive lesson slots is {2} periods / alokasi '{0}': sesi {1} JP tidak muat; rentang belajar berurutan terpanjang {2} JP",
                     a.id, sesi_terpanjang, rentang
                 ),
             ));
         }
-        // Ruang kandidat: kapasitas vs jumlah peserta.
+        // Candidate rooms: capacity vs participant count.
         if !a.ruang_ids.is_empty() {
             match data.jumlah_peserta(&a.peserta) {
                 Some(jumlah) => {
@@ -221,7 +223,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                             jumlah,
                             terbesar,
                             format!(
-                                "alokasi '{}': {} peserta tidak muat di ruang kandidat mana pun (terbesar {})",
+                                "allocation '{0}': {1} participants fit in no candidate room (largest {2}) / alokasi '{0}': {1} peserta tidak muat di ruang kandidat mana pun (terbesar {2})",
                                 a.id, jumlah, terbesar
                             ),
                         ));
@@ -239,7 +241,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                             0,
                             0,
                             format!(
-                                "alokasi '{}': jumlah peserta belum diisi, kapasitas ruang belum dapat dibuktikan",
+                                "allocation '{0}': the participant count has not been filled in, so room capacity cannot yet be proven / alokasi '{0}': jumlah peserta belum diisi, kapasitas ruang belum dapat dibuktikan",
                                 a.id
                             ),
                         ));
@@ -249,7 +251,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
         }
     }
 
-    // Peserta: kebutuhan JP vs slot belajar sepekan.
+    // Participants: period need vs lesson slots in a week.
     let nama_peserta = |id: &str| {
         data.rombel
             .iter()
@@ -272,7 +274,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                 kebutuhan,
                 kapasitas,
                 format!(
-                    "peserta '{}' butuh {} JP/minggu, slot belajar hanya {}",
+                    "participant '{0}' needs {1} periods/week, but there are only {2} lesson slots / peserta '{0}' butuh {1} JP/minggu, slot belajar hanya {2}",
                     nama_peserta(&peserta),
                     kebutuhan,
                     kapasitas
@@ -281,7 +283,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
         }
     }
 
-    // Guru: beban vs ketersediaan (slot dikurangi larangan/batas keras).
+    // Teachers: load vs availability (slots minus hard bans/bounds).
     for guru in &data.guru {
         let beban = beban_guru(data).get(&guru.id).copied().unwrap_or(0);
         let tersedia = ketersediaan_guru(data, &guru.id);
@@ -293,15 +295,15 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                 beban,
                 tersedia,
                 format!(
-                    "guru '{}' beban {} JP/minggu, slot tersedia hanya {} (guru mustahil tanpa bentrok)",
+                    "teacher '{0}' has a load of {1} periods/week, but only {2} slots are available (the teacher cannot avoid conflicts) / guru '{0}' beban {1} JP/minggu, slot tersedia hanya {2} (guru mustahil tanpa bentrok)",
                     guru.nama, beban, tersedia
                 ),
             ));
         }
     }
 
-    // Ruang tunggal kandidat: kebutuhan JP vs slot sepekan. Alokasi
-    // dengan beberapa kandidat tidak dibebankan ke satu ruang.
+    // Single candidate room: period need vs slots in a week. An
+    // allocation with several candidates is not charged to one room.
     let mut kebutuhan_ruang: BTreeMap<Id, u32> = BTreeMap::new();
     for a in &data.alokasi {
         if a.ruang_ids.len() == 1 {
@@ -325,7 +327,7 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                 kebutuhan,
                 kapasitas,
                 format!(
-                    "ruang '{}' dibutuhkan {} JP/minggu, slot belajar hanya {}",
+                    "room '{0}' is needed for {1} periods/week, but there are only {2} lesson slots / ruang '{0}' dibutuhkan {1} JP/minggu, slot belajar hanya {2}",
                     nama, kebutuhan, kapasitas
                 ),
             ));
@@ -354,7 +356,7 @@ mod tests {
     #[test]
     fn guru_dan_peserta_melebihi_slot_mustahil() {
         let mut data = contoh::dummy();
-        // Satu alokasi raksasa untuk guru+rombel yang sama.
+        // One giant allocation for the same teacher and class group.
         let kapasitas = kapasitas_slot(&data);
         data.alokasi[0].total_jp = kapasitas + 5;
         data.alokasi[0].blok = 1;
@@ -368,7 +370,7 @@ mod tests {
     fn larangan_keras_mengurangi_ketersediaan_guru() {
         let mut data = contoh::dummy();
         let guru_id = data.alokasi[0].guru_ids[0].clone();
-        // Larang guru itu di semua hari kecuali hari pertama.
+        // Ban that teacher on every day except the first.
         let hari_lain: Vec<Id> = data.hari.iter().skip(1).map(|h| h.id.clone()).collect();
         data.aturan.push(Aturan {
             id: "ATURAN-UJI".into(),
@@ -381,7 +383,7 @@ mod tests {
         });
         let _ = hari_lain;
         let temuan = periksa_kelayakan(&data);
-        // Beban guru itu melampaui slot satu hari pada dummy.
+        // That teacher's load exceeds one day's slots in the dummy.
         assert!(
             temuan.iter().any(|t| t.kode == "kelayakan.guruPenuh"),
             "{temuan:?}"
@@ -391,7 +393,7 @@ mod tests {
     #[test]
     fn ruang_kecil_dan_jumlah_belum_diisi() {
         let mut data = contoh::dummy();
-        // Kecilkan semua ruang berkapasitas menjadi 1.
+        // Shrink every room with a capacity to 1.
         for ruang in &mut data.ruang {
             if ruang.kapasitas.is_some() {
                 ruang.kapasitas = Some(1);
@@ -399,7 +401,7 @@ mod tests {
         }
         let temuan = periksa_kelayakan(&data);
         assert!(temuan.iter().any(|t| t.kode == "kelayakan.ruangKecil"));
-        // Kosongkan jumlah peserta rombel: jadi peringatan, bukan mustahil.
+        // Clear the class groups' participant counts: a warning, not impossible.
         for rombel in &mut data.rombel {
             rombel.jumlah_peserta = None;
         }

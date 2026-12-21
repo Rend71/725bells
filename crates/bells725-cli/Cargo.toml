@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Antarmuka baris perintah untuk bells725-core"
+description = "Command-line interface for bells725-core / Antarmuka baris perintah untuk bells725-core"
 
 [[bin]]
 name = "725bells"

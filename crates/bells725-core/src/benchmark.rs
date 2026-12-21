@@ -1,7 +1,9 @@
-//! Suite benchmark solver: jalankan kasus dummy berjenjang, catat ukuran,
-//! node, backtrack, status, bobot lunak, waktu jalan, dan putusan
-//! validator independen. Waktu adalah laporan, bukan asersi; yang
-//! mengikat adalah batas node dan batas waktu tiap kasus.
+//! Solver benchmark suite: run graded dummy cases and record size,
+//! nodes, backtracks, status, soft weight, run time, and the verdict
+//! of the independent validator. Time is reported, not asserted; what
+//! binds is each case's node limit and time limit.
+//!
+//! ID: Suite benchmark solver atas kasus dummy berjenjang.
 
 use crate::generator::{hasilkan, UkuranKasus};
 use crate::model::{Data, ModeAlokasi};
@@ -28,8 +30,9 @@ pub struct BarisBenchmark {
     pub masalah_validator: Vec<String>,
 }
 
-/// Jumlah unit sesi sesudah alokasi dikembangkan (mode terpisah per
-/// peserta, mode gabungan satu unit per sesi).
+/// Number of session units after allocations are expanded
+/// (separate mode: per participant; combined mode: one unit per
+/// session).
 pub fn jumlah_unit(data: &Data) -> usize {
     data.alokasi
         .iter()
@@ -43,9 +46,8 @@ pub fn jumlah_unit(data: &Data) -> usize {
         .sum()
 }
 
-/// Batas pencarian tiap ukuran: cukup longgar untuk membuktikan kasus
-/// yang memang dapat diselesaikan, cukup tegas agar benchmark tidak
-/// menggantung tanpa akhir.
+/// Search limits per size: loose enough to prove cases that really
+/// can be solved, firm enough that the benchmark never hangs forever.
 pub fn konfigurasi_benchmark(ukuran: UkuranKasus) -> KonfigurasiSolver {
     let (batas_node, detik) = match ukuran {
         UkuranKasus::Kecil => (200_000, 10),
@@ -125,7 +127,7 @@ mod tests {
                 baris.node,
                 baris.backtrack
             );
-            assert!(baris.validator_sah, "{:?}", baris.masalah_validator);
+            assert!(baris.validator_sah, "validator problems / masalah validator: {:?}", baris.masalah_validator);
             assert!(baris.validator_lengkap);
         }
     }
@@ -134,7 +136,7 @@ mod tests {
     fn mustahil_terbukti_gagal() {
         let baris = jalankan(UkuranKasus::Mustahil, 725);
         assert_eq!(baris.status, StatusHasil::Gagal);
-        assert!(baris.validator_sah, "{:?}", baris.masalah_validator);
+        assert!(baris.validator_sah, "validator problems / masalah validator: {:?}", baris.masalah_validator);
         assert!(!baris.validator_lengkap);
     }
 }

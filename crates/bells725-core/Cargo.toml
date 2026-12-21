@@ -4,8 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Inti model, validasi, dan solver penjadwalan pelajaran (clean-room, tanpa dependensi eksternal)"
+description = "Lesson-timetabling model, validation, and solver core (clean-room, no external dependencies) / Inti model, validasi, dan solver penjadwalan pelajaran"
 
-# Sengaja tanpa dependensi eksternal: build offline, audit lisensi sederhana,
-# dan tidak ada kode pihak ketiga yang dijalankan di luar pustaka standar Rust.
+# Deliberately no external dependencies: offline builds, a simple licence
+# audit, and no third-party code running beyond the Rust standard library.
+# ID: Sengaja tanpa dependensi eksternal.
 [dependencies]

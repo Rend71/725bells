@@ -1,6 +1,8 @@
-//! SHA-256 (FIPS 180-4) implementasi mandiri agar crate tetap tanpa
-//! dependensi eksternal. Dipakai untuk hash versi dokumen pada
-//! sinkronisasi; diuji terhadap vektor uji baku.
+//! A self-contained SHA-256 (FIPS 180-4) implementation so the crate
+//! stays free of external dependencies. Used for document-version
+//! hashes in synchronization; tested against the standard test vectors.
+//!
+//! ID: SHA-256 mandiri untuk hash versi dokumen sinkronisasi.
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -13,7 +15,7 @@ const K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-/// Hash SHA-256 dari `data` sebagai heksadesimal huruf kecil (64 karakter).
+/// SHA-256 hash of `data` as lowercase hexadecimal (64 characters).
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut h: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,

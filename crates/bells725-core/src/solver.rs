@@ -1,11 +1,16 @@
-//! Solver deterministik: backtracking dengan pengurutan unit paling
-//! terkendala lebih dulu, pengurutan kandidat menurut pelanggaran lunak,
-//! dan pemeriksaan maju (forward checking) sederhana.
+//! Deterministic solver: backtracking with most-constrained units
+//! first, candidates ordered by soft violations, and simple forward
+//! checking.
 //!
-//! Deterministik berarti data yang sama selalu menghasilkan penempatan
-//! yang sama: semua pengurutan punya kunci pemutus seri yang tetap dan
-//! tidak ada keacakan. Kegagalan dilaporkan jujur beserta alasan penolakan
-//! yang paling sering muncul pada kedalaman terdalam yang dicapai.
+//! Deterministic means the same data always yields the same
+//! placements: every ordering has a fixed tie-breaking key and there
+//! is no randomness. Failure is reported honestly together with the
+//! rejection reasons that appeared most often at the deepest depth
+//! reached. Status values (`berhasil`, `gagal`, …) are serialized
+//! names and stay Indonesian; reasons and violation messages are
+//! bilingual, English first, then Indonesian.
+//!
+//! ID: Solver deterministik dengan backtracking dan forward checking.
 
 use crate::model::*;
 use crate::validasi::{ada_galat, validasi, Masalah, Tingkat};
@@ -14,10 +19,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Token pembatalan kooperatif: antarmuka memegang salinannya dan dapat
-/// meminta solver berhenti dari utas lain. Solver memeriksanya berkala
-/// selama pencarian; berhenti menghasilkan status `Dibatalkan` dan
-/// penempatan parsial berlabel diagnosis, bukan jadwal jadi.
+/// Cooperative cancellation token: the interface holds a copy and can
+/// ask the solver to stop from another thread. The solver checks it
+/// periodically during the search; stopping yields the `Dibatalkan`
+/// status and partial placements labelled as diagnosis, not a
+/// finished timetable.
 #[derive(Clone, Debug, Default)]
 pub struct TokenBatal {
     bendera: Arc<AtomicBool>,
@@ -37,20 +43,20 @@ impl TokenBatal {
 
 #[derive(Clone, Debug)]
 pub struct KonfigurasiSolver {
-    /// Batas node pencarian; melampauinya menghasilkan status BatasNode,
-    /// bukan klaim bahwa jadwal mustahil.
+    /// Search node limit; exceeding it yields the BatasNode status,
+    /// not a claim that a timetable is impossible.
     pub batas_node: u64,
-    /// Batas waktu dinding pencarian. `None` berarti tanpa batas waktu
-    /// (hanya batas node dan pembatalan yang menghentikan). Antarmuka
-    /// interaktif sebaiknya selalu mengisinya.
+    /// Wall-clock search time limit. `None` means no time limit (only
+    /// the node limit and cancellation stop the search). An interactive
+    /// interface should always set it.
     pub batas_waktu: Option<Duration>,
-    /// Token pembatalan dari pemanggil, bila ada.
+    /// The caller's cancellation token, when present.
     pub token_batal: Option<TokenBatal>,
-    /// Callback progres dipanggil tiap sekian node (0 = hanya awal/akhir).
+    /// Progress callback called every this many nodes (0 = start/end only).
     pub interval_progres: u64,
-    /// Penempatan terkunci (kunci sel Fase 2): unit yang disebut hanya
-    /// boleh mendarat persis di posisi/ruang ini. Kunci yang tidak
-    /// cocok dengan unit alokasi adalah galat jujur, bukan diabaikan.
+    /// Locked placements (Phase 2 cell locks): a named unit may only
+    /// land exactly at this position/room. A lock that does not match
+    /// an allocation unit is an honest error, not ignored.
     pub penempatan_terkunci: Vec<Penempatan>,
 }
 
@@ -66,9 +72,9 @@ impl Default for KonfigurasiSolver {
     }
 }
 
-/// Potret progres pencarian untuk antarmuka. `kedalaman` adalah unit yang
-/// sedang terpasang pada jalur pencarian saat ini; `terdalam` adalah
-/// penempatan parsial terdalam yang pernah dicapai.
+/// Search-progress snapshot for the interface. `kedalaman` is the
+/// units currently placed on the present search path; `terdalam` is
+/// the deepest partial placement ever reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProgresSolver {
     pub node: u64,
@@ -82,14 +88,14 @@ pub struct ProgresSolver {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusHasil {
     Berhasil,
-    /// Terbukti tidak ada penempatan yang memenuhi semua aturan keras
-    /// (dalam ruang pencarian yang didefinisikan model).
+    /// Proven: no placement satisfies every hard rule (within the
+    /// search space the model defines).
     Gagal,
-    /// Pencarian dihentikan batas node; belum terbukti mustahil.
+    /// The search was stopped by the node limit; not yet proven impossible.
     BatasNode,
-    /// Pencarian dihentikan batas waktu; belum terbukti mustahil.
+    /// The search was stopped by the time limit; not yet proven impossible.
     BatasWaktu,
-    /// Pencarian dibatalkan pemanggil; belum terbukti mustahil.
+    /// The search was cancelled by the caller; not yet proven impossible.
     Dibatalkan,
 }
 
@@ -115,12 +121,12 @@ pub struct Pelanggaran {
 #[derive(Clone, Debug)]
 pub struct Hasil {
     pub status: StatusHasil,
-    /// Penempatan lengkap bila berhasil; penempatan parsial terdalam bila
-    /// gagal/dihentikan (untuk diagnosis, bukan jadwal jadi).
+    /// Complete placements on success; the deepest partial placements
+    /// on failure/stop (for diagnosis, not a finished timetable).
     pub penempatan: Vec<Penempatan>,
-    /// `true` bila penempatan bukan jadwal jadi yang lengkap. Antarmuka
-    /// wajib melabelinya diagnosis/parsial, tidak boleh menampilkannya
-    /// sebagai jadwal final.
+    /// `true` when the placements are not a complete finished
+    /// timetable. The interface must label them diagnosis/partial and
+    /// must not display them as a final timetable.
     pub penempatan_parsial: bool,
     pub pelanggaran_lunak: Vec<Pelanggaran>,
     pub total_bobot_lunak: u32,
@@ -195,8 +201,8 @@ fn kandidat_unit(data: &Data, unit: &Unit) -> Vec<Kandidat> {
             if mulai.jenis != JenisSlot::Belajar {
                 continue;
             }
-            // Blok: urutan berturutan, semuanya belajar. Istirahat di
-            // tengah memutus rentang sehingga blok tidak melintasinya.
+            // Block: consecutive positions, all lesson slots. A break
+            // in the middle cuts the run so a block never crosses it.
             let mut slot_ids = Vec::new();
             let mut valid = true;
             for k in 0..unit.panjang {
@@ -260,8 +266,9 @@ fn urutan_penempatan(data: &Data, p: &Penempatan) -> Option<(u32, u32)> {
     Some((mulai.urutan, mulai.urutan + p.panjang - 1))
 }
 
-/// Alasan penolakan aturan keras + bentrok sumber daya untuk satu kandidat.
-/// Kosong berarti kandidat boleh ditempatkan di atas `terpasang`.
+/// Hard-rule rejection reasons plus resource conflicts for one
+/// candidate. Empty means the candidate may be placed over
+/// `terpasang`.
 fn alasan_tolak(
     data: &Data,
     unit: &Unit,
@@ -276,35 +283,35 @@ fn alasan_tolak(
     for p in tumpang_tindih {
         for g in &alokasi.guru_ids {
             if p.guru_ids.contains(g) {
-                alasan.push(format!("bentrok guru {g} dengan alokasi {}", p.alokasi_id));
+                alasan.push(format!("teacher conflict {g} with allocation {0} / bentrok guru {g} dengan alokasi {0}", p.alokasi_id));
             }
         }
         if data.peserta_bentrok(&unit.peserta, &p.peserta) {
             alasan.push(format!(
-                "bentrok peserta {} dengan alokasi {}",
+                "participant conflict {0} with allocation {1} / bentrok peserta {0} dengan alokasi {1}",
                 unit.peserta.join("+"),
                 p.alokasi_id
             ));
         }
         if let (Some(r), Some(rp)) = (&kandidat.ruang_id, &p.ruang_id) {
             if r == rp {
-                alasan.push(format!("bentrok ruang {r} dengan alokasi {}", p.alokasi_id));
+                alasan.push(format!("room conflict {r} with allocation {0} / bentrok ruang {r} dengan alokasi {0}", p.alokasi_id));
             }
         }
     }
 
-    // Kapasitas ruang: keras. Jumlah peserta yang tidak diketahui tidak
-    // boleh dianggap muat di ruang berkapasitas.
+    // Room capacity: hard. An unknown participant count must not be
+    // assumed to fit a room with a capacity.
     if let Some(ruang_id) = &kandidat.ruang_id {
         if let Some(ruang) = data.cari_ruang(ruang_id) {
             if let Some(kapasitas) = ruang.kapasitas {
                 match data.jumlah_peserta(&unit.peserta) {
                     Some(jumlah) if jumlah > kapasitas => alasan.push(format!(
-                        "kapasitas ruang {ruang_id} {kapasitas} terlampaui oleh {jumlah} peserta {}",
+                        "room {ruang_id} capacity {kapasitas} is exceeded by {jumlah} participants ({0}) / kapasitas ruang {ruang_id} {kapasitas} terlampaui oleh {jumlah} peserta {0}",
                         unit.peserta.join("+")
                     )),
                     None => alasan.push(format!(
-                        "jumlah peserta {} tidak diketahui; kapasitas ruang {ruang_id} {kapasitas} tidak dapat dibuktikan muat",
+                        "participant count for {0} is unknown; room {ruang_id} capacity {kapasitas} cannot be proven to fit / jumlah peserta {0} tidak diketahui; kapasitas ruang {ruang_id} {kapasitas} tidak dapat dibuktikan muat",
                         unit.peserta.join("+")
                     )),
                     _ => {}
@@ -313,7 +320,7 @@ fn alasan_tolak(
         }
     }
 
-    // Pengecualian bertanggal: keras, hanya pada hari bertanggal cocok.
+    // Dated exceptions: hard, only on a day with a matching date.
     if let Some(tanggal) = data
         .cari_hari(&kandidat.hari_id)
         .and_then(|h| h.tanggal.as_deref())
@@ -332,14 +339,14 @@ fn alasan_tolak(
                     .any(|s| kandidat.slot_ids.contains(s));
             if subjek_kena && slot_kena {
                 alasan.push(format!(
-                    "pengecualian {} tanggal {} ({})",
+                    "exception {0} dated {1} ({2}) / pengecualian {0} tanggal {1} ({2})",
                     pengecualian.id,
                     pengecualian.tanggal,
                     pengecualian
                         .subjek
                         .as_ref()
                         .map(|s| s.encode())
-                        .unwrap_or_else(|| "semua kegiatan".into())
+                        .unwrap_or_else(|| "all activities / semua kegiatan".into())
                 ));
             }
         }
@@ -364,7 +371,7 @@ fn alasan_tolak(
                         .unwrap_or(true)
                 {
                     alasan.push(format!(
-                        "aturan {} (larangan {})",
+                        "rule {0} (ban/larangan {1}) / aturan {0} (larangan {1})",
                         aturan.id,
                         subjek.encode()
                     ));
@@ -375,7 +382,7 @@ fn alasan_tolak(
                     && !hari_ids.contains(&kandidat.hari_id)
                 {
                     alasan.push(format!(
-                        "aturan {} (batas_hari {})",
+                        "rule {0} (day bound/batas_hari {1}) / aturan {0} (batas_hari {1})",
                         aturan.id,
                         subjek.encode()
                     ));
@@ -395,7 +402,7 @@ fn alasan_tolak(
                             .unwrap_or(false))
                 {
                     alasan.push(format!(
-                        "aturan {} (batas_jam {})",
+                        "rule {0} (time bound/batas_jam {1}) / aturan {0} (batas_jam {1})",
                         aturan.id,
                         subjek.encode()
                     ));
@@ -417,7 +424,7 @@ fn alasan_tolak(
                             .unwrap_or(true))
                 {
                     alasan.push(format!(
-                        "aturan {} (preferensi keras {})",
+                        "rule {0} (hard preference/preferensi keras {1}) / aturan {0} (preferensi keras {1})",
                         aturan.id,
                         subjek.encode()
                     ));
@@ -429,7 +436,7 @@ fn alasan_tolak(
                         alokasi_ids.contains(&p.alokasi_id) && p.hari_id == kandidat.hari_id
                     })
                 {
-                    alasan.push(format!("aturan {} (tidak_hari_sama)", aturan.id));
+                    alasan.push(format!("rule {0} (not-same-day/tidak_hari_sama) / aturan {0} (tidak_hari_sama)", aturan.id));
                 }
             }
             AturanJenis::Berurutan { sebelum, sesudah } => {
@@ -445,7 +452,7 @@ fn alasan_tolak(
                             })
                             .unwrap_or(false);
                         if !pas {
-                            alasan.push(format!("aturan {} (berurutan)", aturan.id));
+                            alasan.push(format!("rule {0} (consecutive/berurutan) / aturan {0} (berurutan)", aturan.id));
                         }
                     }
                 }
@@ -461,7 +468,7 @@ fn alasan_tolak(
                             })
                             .unwrap_or(false);
                         if !pas {
-                            alasan.push(format!("aturan {} (berurutan)", aturan.id));
+                            alasan.push(format!("rule {0} (consecutive/berurutan) / aturan {0} (berurutan)", aturan.id));
                         }
                     }
                 }
@@ -476,7 +483,7 @@ fn alasan_tolak(
                                 || p.slot_mulai_id != kandidat.slot_mulai_id)
                     });
                     if beda {
-                        alasan.push(format!("aturan {} (mulai_bersamaan)", aturan.id));
+                        alasan.push(format!("rule {0} (start-together/mulai_bersamaan) / aturan {0} (mulai_bersamaan)", aturan.id));
                     }
                 }
             }
@@ -495,7 +502,7 @@ fn alasan_tolak(
                         .map(|p| p.panjang)
                         .sum();
                     if sudah + unit.panjang > *maks_jp_per_hari {
-                        alasan.push(format!("aturan {} (distribusi)", aturan.id));
+                        alasan.push(format!("rule {0} (distribution/distribusi) / aturan {0} (distribusi)", aturan.id));
                     }
                 }
             }
@@ -526,7 +533,7 @@ fn alasan_tolak(
                             .unwrap_or(false)
                     {
                         alasan.push(format!(
-                            "aturan {} (maks_jp {})",
+                            "rule {0} (period maximum/maks_jp {1}) / aturan {0} (maks_jp {1})",
                             aturan.id,
                             subjek.encode()
                         ));
@@ -554,15 +561,15 @@ fn ke_penempatan(data: &Data, unit: &Unit, kandidat: &Kandidat) -> Penempatan {
     }
 }
 
-/// Hitung pelanggaran aturan lunak atas sekumpulan penempatan (boleh
-/// parsial; dipakai juga untuk mengurutkan kandidat).
+/// Count soft-rule violations over a set of placements (may be
+/// partial; also used to order candidates).
 pub fn pelanggaran_lunak(data: &Data, penempatan: &[Penempatan]) -> Vec<Pelanggaran> {
     pelanggaran_lunak_terfilter(data, penempatan, None)
 }
 
-/// Seperti `pelanggaran_lunak`, tetapi hanya aturan pada indeks yang
-/// disebut. Dipakai solver untuk menghitung delta kandidat tanpa menilai
-/// ulang aturan yang tidak mungkin berubah oleh kandidat itu.
+/// Like `pelanggaran_lunak`, but only the rules at the named indices.
+/// Used by the solver to compute a candidate's delta without
+/// re-scoring rules that candidate cannot change.
 fn pelanggaran_lunak_terfilter(
     data: &Data,
     penempatan: &[Penempatan],
@@ -602,7 +609,7 @@ fn pelanggaran_lunak_terfilter(
                         tambah(
                             aturan.bobot,
                             format!(
-                                "{} terjadwal pada larangan {}",
+                                "{0} is scheduled under ban {1} / terjadwal pada larangan {1}",
                                 p.alokasi_id,
                                 subjek.encode()
                             ),
@@ -615,7 +622,7 @@ fn pelanggaran_lunak_terfilter(
                     if subjek_cocok_penempatan(data, subjek, p) && !hari_ids.contains(&p.hari_id) {
                         tambah(
                             aturan.bobot,
-                            format!("{} di luar batas hari {}", p.alokasi_id, subjek.encode()),
+                            format!("{0} is outside the day bound for {1} / di luar batas hari {1}", p.alokasi_id, subjek.encode()),
                         );
                     }
                 }
@@ -634,7 +641,7 @@ fn pelanggaran_lunak_terfilter(
                                 tambah(
                                     aturan.bobot,
                                     format!(
-                                        "{} di luar batas jam {}",
+                                        "{0} is outside the time bound for {1} / di luar batas jam {1}",
                                         p.alokasi_id,
                                         subjek.encode()
                                     ),
@@ -659,7 +666,7 @@ fn pelanggaran_lunak_terfilter(
                     {
                         tambah(
                             aturan.bobot,
-                            format!("{} tidak pada preferensi {}", p.alokasi_id, subjek.encode()),
+                            format!("{0} is not at the preference for {1} / tidak pada preferensi {1}", p.alokasi_id, subjek.encode()),
                         );
                     }
                 }
@@ -676,7 +683,7 @@ fn pelanggaran_lunak_terfilter(
                     if jumlah > 1 {
                         tambah(
                             aturan.bobot * (jumlah - 1),
-                            format!("{jumlah} sesi berbagi hari {hari}"),
+                            format!("{jumlah} sessions share day {hari} / sesi berbagi hari {hari}"),
                         );
                     }
                 }
@@ -698,7 +705,7 @@ fn pelanggaran_lunak_terfilter(
                     if !pas {
                         tambah(
                             aturan.bobot,
-                            format!("sesi {} {sesudah} tidak tepat sesudah {sebelum}", p.sesi_ke),
+                            format!("session {0} of {sesudah} is not immediately after {sebelum} / sesi {0} {sesudah} tidak tepat sesudah {sebelum}", p.sesi_ke),
                         );
                     }
                 }
@@ -721,7 +728,7 @@ fn pelanggaran_lunak_terfilter(
                     if unik.len() > 1 {
                         tambah(
                             aturan.bobot * (unik.len() as u32 - 1),
-                            format!("sesi {sesi} mulai pada {} waktu berbeda", unik.len()),
+                            format!("session {sesi} starts at {0} different times / mulai pada {0} waktu berbeda", unik.len()),
                         );
                     }
                 }
@@ -740,7 +747,7 @@ fn pelanggaran_lunak_terfilter(
                         tambah(
                             aturan.bobot * (jp - maks_jp_per_hari),
                             format!(
-                                "{alokasi_id} untuk {peserta} {jp} JP pada {hari}, maks {maks_jp_per_hari}"
+                                "{alokasi_id} for {peserta} has {jp} periods on {hari}, max {maks_jp_per_hari} / untuk {peserta} {jp} JP pada {hari}, maks {maks_jp_per_hari}"
                             ),
                         );
                     }
@@ -763,7 +770,7 @@ fn pelanggaran_lunak_terfilter(
                         if jp > *maks {
                             tambah(
                                 aturan.bobot * (jp - maks),
-                                format!("{} {jp} JP pada {hari}, maks {maks}", subjek.encode()),
+                                format!("{0} has {jp} periods on {hari}, max {maks} / {jp} JP pada {hari}, maks {maks}", subjek.encode()),
                             );
                         }
                     }
@@ -777,7 +784,7 @@ fn pelanggaran_lunak_terfilter(
                     if jp > *maks {
                         tambah(
                             aturan.bobot * (jp - maks),
-                            format!("{} {jp} JP seminggu, maks {maks}", subjek.encode()),
+                            format!("{0} has {jp} periods a week, max {maks} / {jp} JP seminggu, maks {maks}", subjek.encode()),
                         );
                     }
                 }
@@ -787,9 +794,9 @@ fn pelanggaran_lunak_terfilter(
     hasil
 }
 
-/// Indeks aturan berkekuatan tertentu yang dapat dipengaruhi unit ini.
-/// Aturan lain tidak mungkin berubah oleh penempatan unit ini, sehingga
-/// aman dilewati pada jalur panas pencarian.
+/// Indices of rules of a given strength that this unit can affect.
+/// Other rules cannot change because of this unit's placement, so they
+/// are safe to skip on the search hot path.
 fn aturan_relevan(
     data: &Data,
     unit: &Unit,
@@ -831,7 +838,7 @@ struct Pencari<'a> {
     units: Vec<Unit>,
     kandidat: Vec<Vec<Kandidat>>,
     terpasang: Vec<Penempatan>,
-    /// Indeks penempatan per slot, untuk cek bentrok tanpa memindai semua.
+    /// Placement index per slot, for conflict checks without scanning all.
     per_slot: BTreeMap<Id, Vec<usize>>,
     aturan_keras_relevan: Vec<Vec<usize>>,
     aturan_lunak_relevan: Vec<Vec<usize>>,
@@ -862,8 +869,8 @@ impl<'a> Pencari<'a> {
         }
     }
 
-    /// Periksa token batal dan batas waktu. Mengembalikan `true` bila
-    /// pencarian harus berhenti; alasannya disimpan di `berhenti`.
+    /// Check the cancellation token and time limit. Returns `true`
+    /// when the search must stop; the reason is stored in `berhenti`.
     fn cek_berhenti(&mut self) -> bool {
         if self.berhenti.is_some() {
             return true;
@@ -939,8 +946,9 @@ impl<'a> Pencari<'a> {
         }
     }
 
-    /// Urutkan kandidat: tambahan bobot lunak terkecil, lalu sebaran
-    /// (JP alokasi yang sama pada hari itu), lalu posisi waktu, lalu ruang.
+    /// Order candidates: smallest added soft weight, then spread
+    /// (periods of the same allocation that day), then time position,
+    /// then room.
     fn kandidat_terurut(&self, idx: usize) -> Vec<Kandidat> {
         let unit = &self.units[idx];
         let relevan = &self.aturan_lunak_relevan[idx];
@@ -988,8 +996,8 @@ impl<'a> Pencari<'a> {
         dinilai.into_iter().map(|x| x.5).collect()
     }
 
-    /// Pemeriksaan maju: tiap unit tersisa harus masih punya minimal satu
-    /// kandidat yang tidak ditolak penempatan saat ini.
+    /// Forward checking: every remaining unit must still have at least
+    /// one candidate not rejected by the current placements.
     fn maju_masih_mungkin(&mut self, dari: usize) -> Option<String> {
         for idx in dari..self.units.len() {
             let unit = self.units[idx].clone();
@@ -998,7 +1006,7 @@ impl<'a> Pencari<'a> {
             for k in self.kandidat[idx].clone() {
                 self.pemeriksaan += 1;
                 if self.pemeriksaan % 512 == 0 && self.cek_berhenti() {
-                    return Some("pencarian dihentikan".into());
+                    return Some("search stopped / pencarian dihentikan".into());
                 }
                 let tumpang = self.tumpang_tindih(&k);
                 let alasan = alasan_tolak(
@@ -1023,10 +1031,10 @@ impl<'a> Pencari<'a> {
                 let sebab: Vec<String> = daftar
                     .into_iter()
                     .take(4)
-                    .map(|(alasan, jumlah)| format!("{alasan} ({jumlah} kandidat)"))
+                    .map(|(alasan, jumlah)| format!("{alasan} ({jumlah} candidates/kandidat)"))
                     .collect();
                 return Some(format!(
-                    "unit alokasi {} sesi {} untuk {} kehabisan kandidat: {}",
+                    "allocation {0} session {1} for {2} ran out of candidates / unit alokasi {0} sesi {1} untuk {2} kehabisan kandidat: {3}",
                     self.data.alokasi[unit.alokasi_idx].id,
                     unit.sesi_ke,
                     unit.peserta.join("+"),
@@ -1106,7 +1114,7 @@ impl<'a> Pencari<'a> {
                 .take(8)
                 .map(|(alasan, jumlah)| {
                     format!(
-                        "alokasi {} sesi {} ({}): {alasan} — {jumlah} kandidat ditolak",
+                        "allocation {0} session {1} ({2}) / alokasi {0} sesi {1} ({2}): {alasan} — {jumlah} candidates rejected / kandidat ditolak",
                         self.data.alokasi[unit.alokasi_idx].id,
                         unit.sesi_ke,
                         unit.peserta.join("+")
@@ -1123,9 +1131,9 @@ pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
     selesaikan_dengan_progres(data, konfigurasi, &mut |_| true)
 }
 
-/// Seperti `selesaikan`, tetapi memanggil `progres` pada awal, tiap
-/// `interval_progres` node, dan akhir pencarian. Callback mengembalikan
-/// `false` untuk membatalkan secara kooperatif.
+/// Like `selesaikan`, but calls `progres` at the start, every
+/// `interval_progres` nodes, and at the end of the search. The
+/// callback returns `false` to cancel cooperatively.
 pub fn selesaikan_dengan_progres(
     data: &Data,
     konfigurasi: &KonfigurasiSolver,
@@ -1154,9 +1162,9 @@ pub fn selesaikan_dengan_progres(
     let mut units = kembangkan_unit(data);
     let mut kandidat: Vec<Vec<Kandidat>> = units.iter().map(|u| kandidat_unit(data, u)).collect();
 
-    // Kunci sel: saring kandidat unit terkunci menjadi tepat posisi
-    // terkuncinya. Kunci asing/tidak cocok menghentikan solver dengan
-    // alasan tertulis agar pengguna membuka kunci atau memperbaikinya.
+    // Cell locks: filter a locked unit's candidates to exactly its
+    // locked position. A foreign/mismatched lock stops the solver with
+    // a written reason so the user unlocks or fixes it.
     if !konfigurasi.penempatan_terkunci.is_empty() {
         let mut galat_kunci: Vec<String> = Vec::new();
         for terkunci in &konfigurasi.penempatan_terkunci {
@@ -1168,7 +1176,7 @@ pub fn selesaikan_dengan_progres(
             });
             match posisi {
                 None => galat_kunci.push(format!(
-                    "kunci sel alokasi {} sesi {} tidak cocok dengan unit alokasi saat ini; buka kunci atau perbaiki alokasinya",
+                    "cell lock for allocation {0} session {1} does not match a current allocation unit; unlock it or fix the allocation / kunci sel alokasi {0} sesi {1} tidak cocok dengan unit alokasi saat ini; buka kunci atau perbaiki alokasinya",
                     terkunci.alokasi_id, terkunci.sesi_ke
                 )),
                 Some(idx) => {
@@ -1184,7 +1192,7 @@ pub fn selesaikan_dengan_progres(
                         .collect();
                     if cocok.is_empty() {
                         galat_kunci.push(format!(
-                            "kunci sel alokasi {} sesi {} menunjuk slot/ruang yang bukan kandidat sah; buka kunci atau pindahkan kartunya",
+                            "cell lock for allocation {0} session {1} names a slot/room that is not a valid candidate; unlock it or move the card / kunci sel alokasi {0} sesi {1} menunjuk slot/ruang yang bukan kandidat sah; buka kunci atau pindahkan kartunya",
                             terkunci.alokasi_id, terkunci.sesi_ke
                         ));
                     } else {
@@ -1208,8 +1216,9 @@ pub fn selesaikan_dengan_progres(
         }
     }
 
-    // Unit paling terkendala lebih dulu; unit yang terikat aturan
-    // mulai_bersamaan/berurutan didahulukan agar pasangannya cepat terkunci.
+    // Most-constrained units first; units bound by
+    // mulai_bersamaan/berurutan rules go earlier so their partners
+    // lock in quickly.
     let terikat = |unit: &Unit| -> bool {
         let id = &data.alokasi[unit.alokasi_idx].id;
         data.aturan.iter().any(|a| match &a.jenis {
@@ -1283,8 +1292,8 @@ pub fn selesaikan_dengan_progres(
         urutkan_penempatan(data, &mut p);
         (StatusHasil::Berhasil, p, Vec::new())
     } else if let Some(status_berhenti) = pencari.berhenti {
-        // Penempatan parsial terdalam; bila pencarian berhenti saat jalur
-        // saat ini lebih dalam, pakai jalur itu sebagai diagnosis.
+        // Deepest partial placements; when the search stopped while the
+        // current path was deeper, use that path as the diagnosis.
         let mut p = if pencari.terpasang.len() > pencari.terdalam.len() {
             pencari.terpasang.clone()
         } else {
@@ -1293,17 +1302,17 @@ pub fn selesaikan_dengan_progres(
         urutkan_penempatan(data, &mut p);
         let alasan = match status_berhenti {
             StatusHasil::BatasNode => format!(
-                "batas node {} tercapai; belum terbukti mustahil — naikkan batas atau longgarkan aturan keras",
+                "node limit {0} reached; not yet proven impossible — raise the limit or loosen the hard rules / batas node {0} tercapai; belum terbukti mustahil — naikkan batas atau longgarkan aturan keras",
                 konfigurasi.batas_node
             ),
             StatusHasil::BatasWaktu => format!(
-                "batas waktu {:?} tercapai; belum terbukti mustahil",
+                "time limit {0:?} reached; not yet proven impossible / batas waktu {0:?} tercapai; belum terbukti mustahil",
                 konfigurasi.batas_waktu.unwrap_or_default()
             ),
             StatusHasil::Dibatalkan => {
-                "pencarian dibatalkan pemanggil; belum terbukti mustahil".into()
+                "search cancelled by the caller; not yet proven impossible / pencarian dibatalkan pemanggil; belum terbukti mustahil".into()
             }
-            _ => "pencarian dihentikan; belum terbukti mustahil".into(),
+            _ => "search stopped; not yet proven impossible / pencarian dihentikan; belum terbukti mustahil".into(),
         };
         (status_berhenti, p, vec![alasan])
     } else {
@@ -1311,7 +1320,7 @@ pub fn selesaikan_dengan_progres(
         urutkan_penempatan(data, &mut p);
         let mut alasan = pencari.alasan_terdalam.clone();
         if alasan.is_empty() {
-            alasan.push("tidak ada penempatan yang memenuhi semua aturan keras".into());
+            alasan.push("no placement satisfies every hard rule / tidak ada penempatan yang memenuhi semua aturan keras".into());
         }
         (StatusHasil::Gagal, p, alasan)
     };
@@ -1359,7 +1368,7 @@ fn urutkan_penempatan(data: &Data, penempatan: &mut [Penempatan]) {
 mod tests {
     use super::*;
 
-    /// Dua hari, masing-masing: belajar, belajar, istirahat, belajar, belajar.
+    /// Two days, each: lesson, lesson, break, lesson, lesson.
     fn data_dasar() -> Data {
         let mut d = Data::default();
         for (hari, urutan) in [("H1", 1), ("H2", 2)] {
@@ -1457,7 +1466,7 @@ mod tests {
         assert!(
             slot == &vec!["H1-S1".to_string(), "H1-S2".to_string()]
                 || slot == &vec!["H1-S4".to_string(), "H1-S5".to_string()],
-            "blok melintasi istirahat: {slot:?}"
+            "block crosses a break / blok melintasi istirahat: {slot:?}"
         );
     }
 
@@ -1466,7 +1475,7 @@ mod tests {
         let mut d = data_dasar();
         d.hari.retain(|h| h.id == "H1");
         d.slot.retain(|s| s.hari_id == "H1");
-        // 4 slot belajar; dua alokasi guru sama masing-masing 4 JP.
+        // 4 lesson slots; two allocations with the same teacher, 4 periods each.
         d.alokasi
             .push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
         d.alokasi
@@ -1475,7 +1484,7 @@ mod tests {
         assert_eq!(h.status, StatusHasil::Gagal);
         assert!(
             h.alasan_gagal.iter().any(|a| a.contains("bentrok guru G1")),
-            "alasan: {:?}",
+            "reasons/alasan: {:?}",
             h.alasan_gagal
         );
     }
@@ -1538,7 +1547,7 @@ mod tests {
                 alokasi_ids: vec!["A1".into(), "A2".into()],
             },
         ));
-        // Kunci A1 ke H1-S4; A2 harus ikut.
+        // Lock A1 to H1-S4; A2 must follow.
         d.aturan.push(aturan(
             "T2",
             Kekuatan::Keras,
@@ -1704,7 +1713,7 @@ mod tests {
         let mut a = alokasi("A1", "G1", &["R1"], 1, 0, ModeAlokasi::Terpisah);
         a.ruang_ids = vec!["LAB".into()];
         d.alokasi.push(a);
-        // R1 berisi 30 peserta, lab hanya muat 20: validasi sudah galat.
+        // R1 holds 30 participants, the lab only fits 20: validation already errors.
         let h = selesaikan(&d, &KonfigurasiSolver::default());
         assert_eq!(h.status, StatusHasil::Gagal);
         assert!(
@@ -1713,7 +1722,7 @@ mod tests {
             h.alasan_gagal
         );
 
-        // Jumlah tidak diketahui juga tidak boleh dianggap muat.
+        // An unknown count must not be assumed to fit either.
         d.rombel[0].jumlah_peserta = None;
         let h = selesaikan(&d, &KonfigurasiSolver::default());
         assert_eq!(h.status, StatusHasil::Gagal);
@@ -1725,7 +1734,7 @@ mod tests {
             h.alasan_gagal
         );
 
-        // Sesudah jumlah diisi dan muat, berhasil.
+        // Once the count is filled in and fits, it succeeds.
         d.rombel[0].jumlah_peserta = Some(18);
         let h = selesaikan(&d, &KonfigurasiSolver::default());
         assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
@@ -1736,8 +1745,8 @@ mod tests {
         let mut d = data_dasar();
         d.alokasi
             .push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
-        // G1 berhalangan sepanjang tanggal hari pertama; 4 JP harus muat
-        // di hari kedua (4 slot belajar).
+        // G1 is unavailable for the whole first day's date; 4 periods
+        // must fit on the second day (4 lesson slots).
         d.pengecualian.push(PengecualianTanggal {
             id: "P1".into(),
             tanggal: "2026-09-07".into(),
@@ -1749,7 +1758,7 @@ mod tests {
         assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
         assert!(h.penempatan.iter().all(|p| p.hari_id == "H2"));
 
-        // Libur total pada kedua tanggal membuat mustahil.
+        // A total holiday on both dates makes it impossible.
         d.pengecualian.push(PengecualianTanggal {
             id: "P2".into(),
             tanggal: "2026-09-08".into(),
@@ -1834,7 +1843,7 @@ mod tests {
             .push(alokasi("A1", "G1", &["R1"], 2, 0, ModeAlokasi::Terpisah));
         let awal = selesaikan(&d, &KonfigurasiSolver::default());
         assert_eq!(awal.status, StatusHasil::Berhasil);
-        // Kunci sesi 0 pada posisinya; solver ulang wajib mempertahankannya.
+        // Lock session 0 at its position; re-solving must keep it.
         let terkunci = awal.penempatan[0].clone();
         let h = selesaikan(
             &d,
@@ -1845,7 +1854,7 @@ mod tests {
         );
         assert_eq!(h.status, StatusHasil::Berhasil);
         assert!(h.penempatan.contains(&terkunci));
-        // Kunci asing ditolak jujur, tidak diabaikan.
+        // A foreign lock is honestly rejected, not ignored.
         let mut asing = terkunci.clone();
         asing.sesi_ke = 99;
         let h = selesaikan(

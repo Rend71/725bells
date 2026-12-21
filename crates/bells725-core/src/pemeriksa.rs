@@ -1,11 +1,15 @@
-//! Validator independen untuk hasil solver.
+//! Independent validator for solver results.
 //!
-//! Modul ini sengaja tidak memakai fungsi penolakan/pelanggaran solver:
-//! unit yang diharapkan dikembangkan ulang dari alokasi, lalu setiap
-//! penempatan diperiksa dari nol — kelengkapan, kesesuaian medan, blok,
-//! bentrok guru/peserta/ruang, kapasitas ruang, pengecualian bertanggal,
-//! aturan keras, dan hitung ulang pelanggaran lunak. Tujuannya menangkap
-//! kesalahan solver, bukan mengulang kesimpulannya.
+//! This module deliberately does not use the solver's rejection /
+//! violation functions: expected units are re-expanded from the
+//! allocations, then every placement is checked from zero —
+//! completeness, field fit, blocks, teacher/participant/room
+//! conflicts, room capacity, dated exceptions, hard rules, and a
+//! recount of soft violations. The point is to catch solver mistakes,
+//! not to repeat its conclusions. Problem and violation messages are
+//! bilingual: English first, then Indonesian.
+//!
+//! ID: Validator independen untuk hasil solver.
 
 use crate::model::*;
 use crate::solver::Pelanggaran;
@@ -13,9 +17,9 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaporanPemeriksaan {
-    /// Tidak ada masalah keras yang ditemukan.
+    /// No hard problem was found.
     pub sah: bool,
-    /// Semua unit yang diharapkan hadir tepat satu kali.
+    /// Every expected unit is present exactly once.
     pub lengkap: bool,
     pub masalah: Vec<String>,
     pub pelanggaran_lunak: Vec<Pelanggaran>,
@@ -58,9 +62,9 @@ fn rentang_urutan(data: &Data, p: &Penempatan) -> Option<(u32, u32)> {
     Some((mulai.urutan, mulai.urutan + p.panjang.saturating_sub(1)))
 }
 
-/// Periksa penempatan. Bila `wajib_lengkap` benar, unit yang hilang atau
-/// berlebih adalah masalah; bila salah, penempatan parsial diperiksa apa
-/// adanya (untuk diagnosis) dan `lengkap` melaporkan keadaannya.
+/// Check placements. When `wajib_lengkap` is true, a missing or extra
+/// unit is a problem; when false, partial placements are checked as
+/// they are (for diagnosis) and `lengkap` reports the state.
 pub fn periksa_penempatan(
     data: &Data,
     penempatan: &[Penempatan],
@@ -68,7 +72,7 @@ pub fn periksa_penempatan(
 ) -> LaporanPemeriksaan {
     let mut masalah: Vec<String> = Vec::new();
 
-    // --- Kelengkapan unit ---
+    // --- Unit completeness / Kelengkapan unit ---
     let mut diharapkan: BTreeMap<KunciUnit, u32> = BTreeMap::new();
     for kunci in unit_diharapkan(data) {
         *diharapkan.entry(kunci).or_default() += 1;
@@ -91,7 +95,7 @@ pub fn periksa_penempatan(
             lengkap = false;
             if wajib_lengkap {
                 masalah.push(format!(
-                    "unit alokasi {} peserta {} sesi {} ({} JP): diharapkan {jumlah}, ditemukan {ada}",
+                    "allocation {0} participants {1} session {2} ({3} periods) unit: expected {jumlah}, found {ada} / unit alokasi {0} peserta {1} sesi {2} ({3} JP): diharapkan {jumlah}, ditemukan {ada}",
                     kunci.0,
                     kunci.1.join("+"),
                     kunci.2,
@@ -104,7 +108,7 @@ pub fn periksa_penempatan(
         if !diharapkan.contains_key(kunci) {
             lengkap = false;
             masalah.push(format!(
-                "penempatan tidak diharapkan: alokasi {} peserta {} sesi {} ({} JP)",
+                "unexpected placement: allocation {0} participants {1} session {2} ({3} periods) / penempatan tidak diharapkan: alokasi {0} peserta {1} sesi {2} ({3} JP)",
                 kunci.0,
                 kunci.1.join("+"),
                 kunci.2,
@@ -113,26 +117,26 @@ pub fn periksa_penempatan(
         }
     }
 
-    // --- Per penempatan ---
+    // --- Per placement / Per penempatan ---
     for p in penempatan {
-        let label = format!("{} sesi {}", p.alokasi_id, p.sesi_ke);
+        let label = format!("{} session/sesi {}", p.alokasi_id, p.sesi_ke);
         match data.cari_alokasi(&p.alokasi_id) {
-            None => masalah.push(format!("{label}: alokasi tidak dikenal")),
+            None => masalah.push(format!("{label}: unknown allocation / alokasi tidak dikenal")),
             Some(a) => {
                 if p.mapel_id != a.mapel_id {
                     masalah.push(format!(
-                        "{label}: mapel {} tidak sama dengan alokasi {}",
+                        "{label}: subject {0} differs from the allocation's {1} / mapel {0} tidak sama dengan alokasi {1}",
                         p.mapel_id, a.mapel_id
                     ));
                 }
                 if p.guru_ids != a.guru_ids {
-                    masalah.push(format!("{label}: guru tidak sama dengan alokasi"));
+                    masalah.push(format!("{label}: teachers differ from the allocation / guru tidak sama dengan alokasi"));
                 }
                 if !a.ruang_ids.is_empty() {
                     match &p.ruang_id {
                         Some(r) if a.ruang_ids.contains(r) => {}
                         _ => masalah.push(format!(
-                            "{label}: ruang {:?} bukan kandidat alokasi",
+                            "{label}: room {0:?} is not an allocation candidate / ruang {0:?} bukan kandidat alokasi",
                             p.ruang_id
                         )),
                     }
@@ -140,36 +144,36 @@ pub fn periksa_penempatan(
             }
         }
         if data.cari_hari(&p.hari_id).is_none() {
-            masalah.push(format!("{label}: hari {} tidak dikenal", p.hari_id));
+            masalah.push(format!("{label}: unknown day {0} / hari {0} tidak dikenal", p.hari_id));
         }
         if p.slot_ids.len() as u32 != p.panjang {
             masalah.push(format!(
-                "{label}: {} slot untuk sesi {} JP",
+                "{label}: {0} slots for a {1}-period session / {0} slot untuk sesi {1} JP",
                 p.slot_ids.len(),
                 p.panjang
             ));
         }
         if p.slot_ids.first().map(|s| s.as_str()) != Some(p.slot_mulai_id.as_str()) {
-            masalah.push(format!("{label}: slot_mulai_id bukan slot pertama"));
+            masalah.push(format!("{label}: slot_mulai_id is not the first slot / bukan slot pertama"));
         }
         let mut urutan_sebelum: Option<u32> = None;
         for slot_id in &p.slot_ids {
             match data.cari_slot(slot_id) {
-                None => masalah.push(format!("{label}: slot {slot_id} tidak dikenal")),
+                None => masalah.push(format!("{label}: unknown slot {slot_id} / slot {slot_id} tidak dikenal")),
                 Some(slot) => {
                     if slot.hari_id != p.hari_id {
                         masalah.push(format!(
-                            "{label}: slot {slot_id} berasal dari hari {}",
+                            "{label}: slot {slot_id} belongs to day {0} / berasal dari hari {0}",
                             slot.hari_id
                         ));
                     }
                     if slot.jenis != JenisSlot::Belajar {
-                        masalah.push(format!("{label}: menempati slot istirahat {slot_id}"));
+                        masalah.push(format!("{label}: occupies break slot {slot_id} / menempati slot istirahat {slot_id}"));
                     }
                     if let Some(sebelum) = urutan_sebelum {
                         if slot.urutan != sebelum + 1 {
                             masalah
-                                .push(format!("{label}: blok tidak berurutan di slot {slot_id}"));
+                                .push(format!("{label}: block is not consecutive at slot {slot_id} / blok tidak berurutan di slot {slot_id}"));
                         }
                     }
                     urutan_sebelum = Some(slot.urutan);
@@ -177,18 +181,18 @@ pub fn periksa_penempatan(
             }
         }
 
-        // Kapasitas ruang.
+        // Room capacity.
         if let Some(ruang_id) = &p.ruang_id {
             match data.cari_ruang(ruang_id) {
-                None => masalah.push(format!("{label}: ruang {ruang_id} tidak dikenal")),
+                None => masalah.push(format!("{label}: unknown room {ruang_id} / ruang {ruang_id} tidak dikenal")),
                 Some(ruang) => {
                     if let Some(kapasitas) = ruang.kapasitas {
                         match data.jumlah_peserta(&p.peserta) {
                             Some(jumlah) if jumlah > kapasitas => masalah.push(format!(
-                                "{label}: {jumlah} peserta melebihi kapasitas ruang {ruang_id} {kapasitas}"
+                                "{label}: {jumlah} participants exceed room {ruang_id} capacity {kapasitas} / {jumlah} peserta melebihi kapasitas ruang {ruang_id} {kapasitas}"
                             )),
                             None => masalah.push(format!(
-                                "{label}: jumlah peserta tidak diketahui; kapasitas ruang {ruang_id} tidak terbukti muat"
+                                "{label}: participant count unknown; room {ruang_id} capacity is not proven to fit / jumlah peserta tidak diketahui; kapasitas ruang {ruang_id} tidak terbukti muat"
                             )),
                             _ => {}
                         }
@@ -197,7 +201,7 @@ pub fn periksa_penempatan(
             }
         }
 
-        // Pengecualian bertanggal.
+        // Dated exceptions.
         if let Some(tanggal) = data
             .cari_hari(&p.hari_id)
             .and_then(|h| h.tanggal.as_deref())
@@ -211,7 +215,7 @@ pub fn periksa_penempatan(
                     || pengecualian.slot_ids.iter().any(|s| p.slot_ids.contains(s));
                 if subjek_kena && slot_kena {
                     masalah.push(format!(
-                        "{label}: melanggar pengecualian {} tanggal {}",
+                        "{label}: violates exception {0} dated {1} / melanggar pengecualian {0} tanggal {1}",
                         pengecualian.id, pengecualian.tanggal
                     ));
                 }
@@ -219,7 +223,7 @@ pub fn periksa_penempatan(
         }
     }
 
-    // --- Bentrok antarpenempatan ---
+    // --- Conflicts between placements / Bentrok antarpenempatan ---
     for i in 0..penempatan.len() {
         for j in (i + 1)..penempatan.len() {
             let (a, b) = (&penempatan[i], &penempatan[j]);
@@ -229,14 +233,14 @@ pub fn periksa_penempatan(
             for g in &a.guru_ids {
                 if b.guru_ids.contains(g) {
                     masalah.push(format!(
-                        "bentrok guru {g}: {} sesi {} dengan {} sesi {}",
+                        "teacher conflict {g}: {0} session {1} with {2} session {3} / bentrok guru {g}: {0} sesi {1} dengan {2} sesi {3}",
                         a.alokasi_id, a.sesi_ke, b.alokasi_id, b.sesi_ke
                     ));
                 }
             }
             if data.peserta_bentrok(&a.peserta, &b.peserta) {
                 masalah.push(format!(
-                    "bentrok peserta {} dengan {}: {} sesi {} / {} sesi {}",
+                    "participant conflict {0} with {1}: {2} session {3} / {4} session {5} / bentrok peserta {0} dengan {1}: {2} sesi {3} / {4} sesi {5}",
                     a.peserta.join("+"),
                     b.peserta.join("+"),
                     a.alokasi_id,
@@ -248,7 +252,7 @@ pub fn periksa_penempatan(
             if let (Some(ra), Some(rb)) = (&a.ruang_id, &b.ruang_id) {
                 if ra == rb {
                     masalah.push(format!(
-                        "bentrok ruang {ra}: {} sesi {} dengan {} sesi {}",
+                        "room conflict {ra}: {0} session {1} with {2} session {3} / bentrok ruang {ra}: {0} sesi {1} dengan {2} sesi {3}",
                         a.alokasi_id, a.sesi_ke, b.alokasi_id, b.sesi_ke
                     ));
                 }
@@ -256,13 +260,13 @@ pub fn periksa_penempatan(
         }
     }
 
-    // --- Aturan keras dan hitung ulang lunak ---
+    // --- Hard rules and soft recount / Aturan keras dan hitung ulang lunak ---
     let mut pelanggaran: Vec<Pelanggaran> = Vec::new();
     for aturan in &data.aturan {
         let keras = aturan.kekuatan == Kekuatan::Keras;
         let mut catat = |bobot: u32, pesan: String, masalah: &mut Vec<String>| {
             if keras {
-                masalah.push(format!("aturan keras {} dilanggar: {pesan}", aturan.id));
+                masalah.push(format!("hard rule {0} violated / aturan keras {0} dilanggar: {pesan}", aturan.id));
             } else {
                 pelanggaran.push(Pelanggaran {
                     aturan_id: aturan.id.clone(),
@@ -287,7 +291,7 @@ pub fn periksa_penempatan(
                     {
                         catat(
                             aturan.bobot,
-                            format!("{} pada larangan {}", p.alokasi_id, subjek.encode()),
+                            format!("{0} falls under ban {1} / pada larangan {1}", p.alokasi_id, subjek.encode()),
                             &mut masalah,
                         );
                     }
@@ -298,7 +302,7 @@ pub fn periksa_penempatan(
                     if subjek_cocok(data, subjek, p) && !hari_ids.contains(&p.hari_id) {
                         catat(
                             aturan.bobot,
-                            format!("{} di luar batas hari {}", p.alokasi_id, subjek.encode()),
+                            format!("{0} is outside the day bound for {1} / di luar batas hari {1}", p.alokasi_id, subjek.encode()),
                             &mut masalah,
                         );
                     }
@@ -318,7 +322,7 @@ pub fn periksa_penempatan(
                                 catat(
                                     aturan.bobot,
                                     format!(
-                                        "{} di luar batas jam {}",
+                                        "{0} is outside the time bound for {1} / di luar batas jam {1}",
                                         p.alokasi_id,
                                         subjek.encode()
                                     ),
@@ -344,7 +348,7 @@ pub fn periksa_penempatan(
                     {
                         catat(
                             aturan.bobot,
-                            format!("{} tidak pada preferensi {}", p.alokasi_id, subjek.encode()),
+                            format!("{0} is not at the preference for {1} / tidak pada preferensi {1}", p.alokasi_id, subjek.encode()),
                             &mut masalah,
                         );
                     }
@@ -362,7 +366,7 @@ pub fn periksa_penempatan(
                     if jumlah > 1 {
                         catat(
                             aturan.bobot * (jumlah - 1),
-                            format!("{jumlah} sesi berbagi hari {hari}"),
+                            format!("{jumlah} sessions share day {hari} / sesi berbagi hari {hari}"),
                             &mut masalah,
                         );
                     }
@@ -385,7 +389,7 @@ pub fn periksa_penempatan(
                                 catat(
                                     aturan.bobot,
                                     format!(
-                                        "sesi {} {sesudah} tidak tepat sesudah {sebelum}",
+                                        "session {0} of {sesudah} is not immediately after {sebelum} / sesi {0} {sesudah} tidak tepat sesudah {sebelum}",
                                         p.sesi_ke
                                     ),
                                     &mut masalah,
@@ -395,7 +399,7 @@ pub fn periksa_penempatan(
                         None if wajib_lengkap => {
                             catat(
                                 aturan.bobot,
-                                format!("pasangan {sebelum} sesi {} hilang", p.sesi_ke),
+                                format!("the {sebelum} partner for session {0} is missing / pasangan {sebelum} sesi {0} hilang", p.sesi_ke),
                                 &mut masalah,
                             );
                         }
@@ -421,7 +425,7 @@ pub fn periksa_penempatan(
                     if unik.len() > 1 {
                         catat(
                             aturan.bobot * (unik.len() as u32 - 1),
-                            format!("sesi {sesi} mulai pada {} waktu berbeda", unik.len()),
+                            format!("session {sesi} starts at {0} different times / mulai pada {0} waktu berbeda", unik.len()),
                             &mut masalah,
                         );
                     }
@@ -441,7 +445,7 @@ pub fn periksa_penempatan(
                         catat(
                             aturan.bobot * (jp - maks_jp_per_hari),
                             format!(
-                                "{alokasi_id} untuk {peserta} {jp} JP pada {hari}, maks {maks_jp_per_hari}"
+                                "{alokasi_id} for {peserta} has {jp} periods on {hari}, max {maks_jp_per_hari} / untuk {peserta} {jp} JP pada {hari}, maks {maks_jp_per_hari}"
                             ),
                             &mut masalah,
                         );
@@ -462,7 +466,7 @@ pub fn periksa_penempatan(
                         if jp > *maks {
                             catat(
                                 aturan.bobot * (jp - maks),
-                                format!("{} {jp} JP pada {hari}, maks {maks}", subjek.encode()),
+                                format!("{0} has {jp} periods on {hari}, max {maks} / {jp} JP pada {hari}, maks {maks}", subjek.encode()),
                                 &mut masalah,
                             );
                         }
@@ -477,7 +481,7 @@ pub fn periksa_penempatan(
                     if jp > *maks {
                         catat(
                             aturan.bobot * (jp - maks),
-                            format!("{} {jp} JP seminggu, maks {maks}", subjek.encode()),
+                            format!("{0} has {jp} periods a week, max {maks} / {jp} JP seminggu, maks {maks}", subjek.encode()),
                             &mut masalah,
                         );
                     }
@@ -508,7 +512,7 @@ mod tests {
         let hasil = selesaikan(&data, &KonfigurasiSolver::default());
         assert_eq!(hasil.status, StatusHasil::Berhasil);
         let laporan = periksa_penempatan(&data, &hasil.penempatan, true);
-        assert!(laporan.sah, "{:?}", laporan.masalah);
+        assert!(laporan.sah, "problems/masalah: {:?}", laporan.masalah);
         assert!(laporan.lengkap);
         assert_eq!(laporan.total_bobot_lunak, hasil.total_bobot_lunak);
     }
@@ -517,7 +521,7 @@ mod tests {
     fn penempatan_rusak_tertangkap() {
         let data = dummy();
         let hasil = selesaikan(&data, &KonfigurasiSolver::default());
-        // Hilangkan satu unit dan gandakan unit lain.
+        // Remove one unit and duplicate another.
         let mut rusak = hasil.penempatan.clone();
         rusak.remove(0);
         let ganda = rusak[0].clone();
@@ -539,6 +543,6 @@ mod tests {
         let parsial = &hasil.penempatan[..3];
         let laporan = periksa_penempatan(&data, parsial, false);
         assert!(!laporan.lengkap);
-        assert!(laporan.sah, "{:?}", laporan.masalah);
+        assert!(laporan.sah, "problems/masalah: {:?}", laporan.masalah);
     }
 }
