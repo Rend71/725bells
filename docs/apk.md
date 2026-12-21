@@ -1,7 +1,8 @@
 # Rencana Aplikasi Android, Windows, dan Linux
 
-Status: rencana. Belum ada kode aplikasi grafis di repo ini;
-`bells725-core` memang dirancang agar dapat dipakai ulang apa adanya.
+Status: prototipe Tauri lokal ada di `app/` (lihat
+`docs/tauri-prototipe.md`); rilis Android/Windows/Linux bertanda tangan
+masih rencana. `bells725-core` dipakai ulang apa adanya oleh prototipe.
 
 Sasaran distribusi publik adalah APK Android, EXE/MSI Windows, dan paket
 Linux yang steril: tanpa alamat server, kredensial, logo organisasi, tema
@@ -18,8 +19,9 @@ database; klien publik tidak pernah mengakses database mentah langsung.
    tipis, antarmuka Kotlin/Jetpack Compose. Solver dan model tetap satu
    sumber kebenaran dengan CLI.
 2. **Tauri mobile / webview**: antarmuka web di atas inti Rust yang sama.
-   Lebih cepat untuk tampilan tabel jadwal, tetapi ukuran dan perilaku
-   webview perlu diuji di perangkat kelas bawah.
+   Prototipe desktop lokal sudah membuktikan grid, ketuk-pindah/seret,
+   solver di perangkat, dan draf offline; ukuran dan perilaku webview
+   Android kelas bawah masih wajib diuji sebelum diputuskan final.
 3. **Flutter + FFI**: masuk akal hanya bila tim sudah memakai Flutter;
    jembatan FFI manual lebih banyak pekerjaan daripada UniFFI.
 

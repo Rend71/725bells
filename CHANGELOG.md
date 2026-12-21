@@ -1,5 +1,20 @@
 # Changelog
 
+## Belum dirilis — prototipe Tauri lokal
+
+- Kulit aplikasi Tauri 2 di `app/`: frontend vanilla tanpa dependensi
+  npm, crate aplikasi terpisah agar inti tetap nol dependensi.
+- Grid jadwal lima hari terang/gelap responsif desktop/tablet/ponsel,
+  jalur kartu paralel, blok sebagai kesatuan, ketuk-pindah dan
+  seret-dan-letakkan, urungkan, penandaan bentrok ikon + label teks.
+- Solver dan benchmark berjalan di perangkat lewat perintah Tauri
+  (utas pekerja, progres, batas waktu, pembatalan, validator independen).
+- Draf lokal offline, impor JSON/CSV dry-run diff dengan konfirmasi
+  manusia, ekspor eksplisit.
+- Setup profil server dummy yang aman: hanya HTTPS, peringatan alamat
+  lokal/privat, layar konfirmasi identitas sebelum kredensial; belum
+  ada koneksi atau login jaringan.
+
 ## Belum dirilis — tahap bukti solver
 
 - Kapasitas ruang ditegakkan sebagai aturan keras dari jumlah peserta

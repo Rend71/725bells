@@ -28,21 +28,26 @@ pengguna mana pun.
 Fondasi awal (versi 0.1.0): model data, validasi, solver deterministik
 (backtracking dengan heuristik, batas node/waktu, pembatalan, progres),
 validator independen, generator dan benchmark dummy berjenjang,
-impor/ekspor JSON dan CSV dengan batas payload, contoh dummy, serta
-desain sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe,
-fungsi perencana, dan dokumen — belum menghubungkan akun apa pun).
+impor/ekspor JSON dan CSV dengan batas payload, contoh dummy, desain
+sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe, fungsi
+perencana, dan dokumen — belum menghubungkan akun apa pun), serta
+prototipe kulit aplikasi Tauri lokal di `app/` (grid jadwal responsif
+terang/gelap, solver di perangkat, draf offline, setup profil server
+dummy; belum login jaringan dan belum rilis platform).
 
 ## Struktur
 
 ```
 crates/bells725-core/   model + validasi + solver + validator + benchmark + JSON/CSV + sinkronisasi
 crates/bells725-cli/    biner `725bells`
+app/                  prototipe Tauri (frontend vanilla + crate aplikasi terpisah)
 contoh/               data dummy generik (JSON dan CSV)
-docs/                 arsitektur, sinkronisasi, dan rencana APK
+docs/                 arsitektur, sinkronisasi, rencana APK, prototipe Tauri
 ```
 
-Tanpa dependensi eksternal: hanya pustaka standar Rust, sehingga build
-berjalan offline dan audit lisensi tetap sederhana.
+Inti dan CLI tanpa dependensi eksternal: hanya pustaka standar Rust,
+sehingga build berjalan offline dan audit lisensi tetap sederhana.
+Dependensi Tauri hanya hidup di crate aplikasi `app/src-tauri`.
 
 ## Menjalankan
 
@@ -54,6 +59,8 @@ cargo run -p bells725-cli -- solve contoh/dummy.json
 cargo run --release -p bells725-cli -- benchmark --seed 725
 cargo run -p bells725-cli -- konversi contoh/dummy.json contoh/dummy.csv
 cargo run -p bells725-cli -- hash contoh/dummy.json
+cd app/src-tauri && cargo run --release   # prototipe Tauri lokal
+node --test app/tests/logic.test.mjs      # uji logika antarmuka
 ```
 
 ## Model ringkas
