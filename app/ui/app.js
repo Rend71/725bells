@@ -20,6 +20,8 @@ import {
   rujukanEntitas,
   uraiImporMassal,
   halamanCetak,
+  klienServer,
+  rencanaSinkronServer,
   pdfJadwal,
   ringkasanTeks,
   xlsxJadwal,
@@ -2819,7 +2821,7 @@ async function cekAutosave() {
 }
 
 // --- Profil server -------------------------------------------------------------
-// EN: Server profile (shape validation only, no network): HTTPS only, no embedded URL credentials, explicit warnings for local/private addresses, and service identity must be confirmed before any password/token is sent. The prototype only assesses the address and computes a configuration fingerprint for the confirmation screen.
+// EN: Server profile: HTTPS only, no embedded URL credentials, warnings for local/private addresses, identity confirmation before any token is sent (Phase 6).
 $$('input[name="mode-profil"]').forEach((radio) =>
   radio.addEventListener("change", () => {
     keadaan.modeProfil = radio.checked ? radio.value : keadaan.modeProfil;
@@ -2874,6 +2876,86 @@ $("#tombol-periksa-alamat").addEventListener("click", async () => {
 $("#centang-konfirmasi").addEventListener("change", (e) => {
   $("#tombol-login").disabled = true;
   if (e.target.checked) spanduk("info", "profil.konfirmasiDicatat");
+});
+
+
+// --- Fase 6: koneksi server, token memori, sinkron dokumen -------------------
+// EN: Phase 6 server connection: token stays in memory, identity confirmation gates every call, conflicts stop for a human.
+let revisiServerTerakhir = null;
+function klienDariFormulir() {
+  if (!keadaan.hasilAlamat?.diterima || !$("#centang-konfirmasi").checked) {
+    throw new Error("profil.perluKonfirmasi");
+  }
+  return klienServer({
+    alamat: $("#alamat-server").value.trim(),
+    token: $("#token-server").value,
+  });
+}
+function statusServer(pesan, parameter = {}) {
+  $("#status-server").textContent = t(pesan, parameter);
+}
+$("#tombol-uji-koneksi").addEventListener("click", async () => {
+  try {
+    const versi = await klienDariFormulir().version();
+    statusServer("profil.koneksiOk", {
+      layanan: versi.service || "-", versi: versi.version || "-",
+      lingkungan: versi.environment || "-",
+    });
+  } catch (e) {
+    statusServer("profil.koneksiGagal", { galat: galatTampil(e) });
+  }
+});
+$("#tombol-simpan-server").addEventListener("click", async () => {
+  try {
+    const klien = klienDariFormulir();
+    const id = $("#id-dokumen-server").value.trim() || "jadwal-utama";
+    const dok = dokumen();
+    const konten = JSON.parse(dokumenKeTeks(dok));
+    let hasil;
+    try {
+      hasil = revisiServerTerakhir == null
+        ? await klien.buatDokumen(id, t("cetak.judul"), konten)
+        : await klien.simpanDokumen(id, t("cetak.judul"), konten, revisiServerTerakhir);
+    } catch (e) {
+      if (e.status === 409 && revisiServerTerakhir == null) {
+        const jauh = await klien.muatDokumen(id);
+        const rencana = rencanaSinkronServer({
+          dasar: null,
+          lokal: { hash: hashDokumenCache(dok) },
+          jauh: { hash: jauh.content_hash, revisi: jauh.revision },
+        });
+        if (rencana.aksi !== "sama") {
+          statusServer("profil.konflikServer");
+          return;
+        }
+        hasil = jauh;
+      } else throw e;
+    }
+    revisiServerTerakhir = hasil.revision;
+    statusServer("profil.tersimpanServer", { revisi: hasil.revision });
+  } catch (e) {
+    if (e.status === 409) statusServer("profil.konflikServer");
+    else statusServer("profil.koneksiGagal", { galat: galatTampil(e) });
+  }
+});
+$("#tombol-muat-server").addEventListener("click", async () => {
+  try {
+    const klien = klienDariFormulir();
+    const id = $("#id-dokumen-server").value.trim() || "jadwal-utama";
+    const jauh = await klien.muatDokumen(id);
+    const dokBaru = dokumenDariTeks(JSON.stringify(jauh.content));
+    keadaan.dataDummy = false;
+    jalankanPerintah({
+      jenis: "ganti-data", data: dokBaru.data, penempatan: dokBaru.penempatan,
+      parsial: dokBaru.parsial, kunci: dokBaru.kunci,
+    });
+    revisiServerTerakhir = jauh.revision;
+    segarkanOpsiCetak();
+    statusServer("profil.termuaServer", { revisi: jauh.revision });
+    tampilView(penempatanAktif().length ? "jadwal" : "susun");
+  } catch (e) {
+    statusServer("profil.koneksiGagal", { galat: galatTampil(e) });
+  }
 });
 
 // --- Muat awal -------------------------------------------------------------------

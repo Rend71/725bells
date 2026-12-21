@@ -2,6 +2,20 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Phase 6: backend and server sync
+
+- Document-service client in logic.mjs: health/version, list/
+  load/create/save documents with base_revision, 409 conflicts
+  stop for a human. The server profile is user-configured with
+  no embedded address or credentials; the token lives only in
+  session memory.
+- Profile UI: token, document ID, connection test, save/load,
+  gated by address check and identity confirmation.
+- Three-way sync plan (same/upload/download/conflict) tested
+  without a network. The existing dev service answers
+  health/version; the worker CORS deploy awaits approval, so
+  cross-origin browser calls to it are not live-verified yet.
+
 ## Unreleased — Phase 5: packaging
 
 - GitHub Actions CI: Linux/Windows/macOS CLI, Tauri Linux

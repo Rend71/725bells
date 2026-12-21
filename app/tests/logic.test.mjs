@@ -475,3 +475,34 @@ test("Fase 4 PDF: kop, footer halaman, A4/F4, hitam-putih dan warna", () => {
   assert.ok(teksGuru.includes("/MediaBox [0 0 609.45 935.43]"));
   assert.ok(teksGuru.includes(`(Page ${data.guru.length} / ${data.guru.length})`));
 });
+
+// --- Fase 6 ------------------------------------------------------------------
+// EN: Phase 6.
+import { klienServer, rencanaSinkronServer } from "../ui/logic.mjs";
+
+test("Fase 6 klien server: header token, konflik 409, alamat non-HTTPS ditolak", async () => {
+  const panggilan = [];
+  const fetchPalsu = async (url, opsi) => {
+    panggilan.push({ url, opsi });
+    if (url.endsWith("/version")) {
+      return { ok: true, status: 200, json: async () => ({ service: "contoh", version: "0.2.0", environment: "dev" }) };
+    }
+    return { ok: false, status: 409, json: async () => ({ error: "revision_conflict" }) };
+  };
+  const klien = klienServer({ alamat: "https://jadwal.contoh.org/", token: "rahasia-uji", fetchImpl: fetchPalsu });
+  assert.equal((await klien.version()).service, "contoh");
+  await assert.rejects(() => klien.simpanDokumen("jadwal-utama", "Jadwal", {}, 1),
+    (e) => e.status === 409);
+  assert.equal(panggilan[1].opsi.headers.authorization, "Bearer rahasia-uji");
+  assert.equal(JSON.parse(panggilan[1].opsi.body).base_revision, 1);
+  assert.throws(() => klienServer({ alamat: "http://jadwal.contoh.org" }), /alamat\.hanyaHttps/);
+});
+
+test("Fase 6 rencana sinkron tiga arah: sama/unggah/unduh/konflik", () => {
+  assert.equal(rencanaSinkronServer({ dasar: null, lokal: { hash: "a" }, jauh: null }).aksi, "buat-baru");
+  assert.equal(rencanaSinkronServer({ dasar: { hash: "a", revisi: 1 }, lokal: { hash: "a" }, jauh: { hash: "a", revisi: 1 } }).aksi, "sama");
+  assert.equal(rencanaSinkronServer({ dasar: { hash: "a", revisi: 1 }, lokal: { hash: "b" }, jauh: { hash: "a", revisi: 1 } }).aksi, "unggah");
+  assert.equal(rencanaSinkronServer({ dasar: { hash: "a", revisi: 1 }, lokal: { hash: "a" }, jauh: { hash: "c", revisi: 2 } }).aksi, "unduh");
+  assert.equal(rencanaSinkronServer({ dasar: { hash: "a", revisi: 1 }, lokal: { hash: "b" }, jauh: { hash: "c", revisi: 2 } }).aksi, "konflik");
+  assert.equal(rencanaSinkronServer({ dasar: null, lokal: { hash: "b" }, jauh: { hash: "c", revisi: 2 } }).aksi, "konflik");
+});

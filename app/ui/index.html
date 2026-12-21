@@ -328,8 +328,21 @@
               <div><dt data-i18n="profil.versiApi">Versi API</dt><dd data-i18n="profil.belumTerverifikasi">Belum terverifikasi</dd></div>
             </dl>
             <label class="centang"><input type="checkbox" id="centang-konfirmasi"> <span data-i18n="profil.sayaMengenali">Saya mengenali alamat dan sidik ini sebagai server saya.</span></label>
+            <div class="baris-form">
+              <label><span data-i18n="profil.token">Token akses</span>
+                <input id="token-server" type="password" autocomplete="off">
+              </label>
+              <label><span data-i18n="profil.idDokumen">ID dokumen server</span>
+                <input id="id-dokumen-server" type="text" value="jadwal-utama" maxlength="128">
+              </label>
+              <button id="tombol-uji-koneksi" class="tombol" type="button" data-i18n="profil.ujiKoneksi">Uji koneksi</button>
+              <button id="tombol-simpan-server" class="tombol tombol-utama" type="button" data-i18n="profil.simpanServer">Simpan ke server</button>
+              <button id="tombol-muat-server" class="tombol" type="button" data-i18n="profil.muatServer">Muat dari server</button>
+            </div>
+            <p class="catatan" data-i18n="profil.tokenCatatan">Token hanya hidup di memori sesi ini.</p>
+            <p class="catatan" id="status-server" aria-live="polite"></p>
             <button id="tombol-login" class="tombol tombol-utama" type="button" disabled data-i18n="profil.masuk">Masuk</button>
-            <p class="catatan" data-i18n="profil.loginCatatan">Login jaringan belum ada pada prototipe. Pada versi nyata, kata sandi/token hanya dikirim sesudah identitas layanan dan versi API terverifikasi serta Anda mengonfirmasi layar ini. Token refresh kelak disimpan di penyimpanan aman platform (Keychain/Keystore/Credential Manager), bukan berkas teks.</p>
+            <p class="catatan" data-i18n="profil.loginCatatan">Token hanya dikirim sesudah alamat diperiksa, koneksi diuji, dan identitas layanan dikonfirmasi.</p>
           </div>
         </div>
       </div>

@@ -2,6 +2,19 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — Fase 6: backend dan sinkron server
+
+- Klien layanan dokumen di logic.mjs: health/version, daftar/muat/
+  buat/simpan dokumen dengan base_revision, konflik 409 berhenti
+  untuk manusia. Profil server diatur pengguna, tanpa alamat atau
+  kredensial tertanam; token hanya di memori sesi.
+- UI Profil: token, ID dokumen, uji koneksi, simpan/muat server,
+  sesudah pemeriksaan alamat dan konfirmasi identitas.
+- Rencana sinkron tiga arah (sama/unggah/unduh/konflik) teruji
+  tanpa jaringan. Layanan dev yang ada menjawab health/version;
+  deploy CORS worker menunggu persetujuan, jadi panggilan browser
+  lintas origin ke layanan itu belum terverifikasi live.
+
 ## Belum dirilis — Fase 5: packaging
 
 - CI GitHub Actions: CLI Linux/Windows/macOS, bundle Tauri Linux

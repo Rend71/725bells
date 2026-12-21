@@ -2050,3 +2050,70 @@ export function pdfJadwal(data, penempatan, opsi = {}) {
   pdf += `trailer\n<< /Size ${objek.length + 1} /Root ${idKatalog} 0 R >>\nstartxref\n${awalXref}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
 }
+
+// --- Fase 6: backend + login token + sinkron server --------------------------
+//
+// Profil server diatur pengguna; tidak ada alamat atau kredensial
+// tertanam. Token hanya hidup di memori pemanggil dan dikirim sebagai
+// header Authorization ke alamat HTTPS yang sudah dikonfirmasi.
+// EN: Phase 6 backend: the server profile is user-configured; no embedded address or credentials. The token lives only in caller memory and is sent as an Authorization header to the confirmed HTTPS address.
+
+/// Klien layanan dokumen: health/version publik, dokumen wajib token.
+/// fetchImpl disuntikkan agar teruji tanpa jaringan.
+/// EN: Document-service client: public health/version, token-required documents. fetchImpl is injected so it is testable without a network.
+export function klienServer({ alamat, token = "", fetchImpl = fetch } = {}) {
+  const dasar = String(alamat || "").replace(/\/+$/, "");
+  const nilai = nilaiAlamatServer(dasar);
+  if (!nilai.diterima) throw new Error(nilai.galat?.[0] || "profil.alamatTidakSah");
+  async function panggil(jalur, opsi = {}) {
+    const respons = await fetchImpl(dasar + jalur, {
+      ...opsi,
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(opsi.headers || {}),
+      },
+    });
+    let isi = null;
+    try { isi = await respons.json(); } catch { /* badan kosong / empty body */ }
+    if (!respons.ok) {
+      const galat = new Error(isi?.error || `HTTP ${respons.status}`);
+      galat.status = respons.status;
+      galat.isi = isi;
+      throw galat;
+    }
+    return isi;
+  }
+  return {
+    alamat: dasar,
+    health: () => panggil("/health"),
+    version: () => panggil("/version"),
+    daftarDokumen: () => panggil("/documents"),
+    muatDokumen: (id) => panggil(`/documents/${encodeURIComponent(id)}`),
+    buatDokumen: (id, judul, konten) => panggil("/documents", {
+      method: "POST", body: JSON.stringify({ id, title: judul, content: konten }),
+    }),
+    simpanDokumen: (id, judul, konten, revisiDasar) => panggil(
+      `/documents/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ title: judul, content: konten, base_revision: revisiDasar }),
+      }),
+    revisiDokumen: (id) => panggil(`/documents/${encodeURIComponent(id)}/revisions`),
+  };
+}
+
+/// Rencana sinkron tiga arah atas revisi/hash: sama, unggah, unduh,
+/// atau konflik berhenti untuk manusia. Tidak pernah menimpa diam-diam.
+/// EN: Three-way sync plan over revision/hash: same, upload, download, or conflict stopping for a human. Never overwrites silently.
+export function rencanaSinkronServer({ dasar, lokal, jauh }) {
+  if (!jauh) return { aksi: "buat-baru" };
+  if (lokal.hash === jauh.hash) return { aksi: "sama" };
+  if (dasar && lokal.hash === dasar.hash && jauh.revisi !== dasar.revisi) {
+    return { aksi: "unduh", revisiJauh: jauh.revisi };
+  }
+  if (dasar && jauh.hash === dasar.hash && lokal.hash !== dasar.hash) {
+    return { aksi: "unggah", revisiDasar: jauh.revisi };
+  }
+  if (!dasar) return { aksi: "konflik", sebab: "tanpa-dasar" };
+  return { aksi: "konflik", sebab: "dua-sisi-berubah" };
+}
