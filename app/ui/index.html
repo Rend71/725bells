@@ -83,6 +83,10 @@
           <h2 data-i18n="jadwal.kartuTerpilih">Kartu terpilih</h2>
           <p class="catatan" data-i18n="jadwal.belumDipilih">Belum ada kartu dipilih. Ketuk satu kartu pada grid.</p>
         </div>
+        <div class="kartu-panel" id="panel-belum">
+          <h2 data-i18n="belum.judul">Belum terpasang</h2>
+          <div id="isi-belum"><p class="catatan" data-i18n="belum.aman">✓ Semua unit alokasi sudah terpasang.</p></div>
+        </div>
         <div class="kartu-panel" id="panel-bentrok">
           <h2 data-i18n="jadwal.bentrok">Bentrok</h2>
           <p class="catatan" id="isi-bentrok" data-i18n="jadwal.tidakAdaBentrok">Tidak ada bentrok guru, peserta, atau ruang.</p>
@@ -92,6 +96,51 @@
 
     <!-- ALOKASI -->
     <section class="view" id="view-alokasi">
+      <div class="kartu-panel" id="panel-kelayakan">
+        <h2 data-i18n="kelayakan.judul">Pemeriksaan kelayakan</h2>
+        <p class="catatan" data-i18n="kelayakan.catatan">Syarat perlu sebelum solver.</p>
+        <div id="isi-kelayakan" aria-live="polite"></div>
+      </div>
+      <div class="kartu-panel" id="panel-editor">
+        <h2 data-i18n="nav.alokasi">Editor</h2>
+        <p class="catatan" data-i18n="editor.catatan">Tambah, ubah, atau hapus data induk dan alokasi.</p>
+        <div class="segmen" id="segmen-entitas" role="group" aria-label="Jenis data" data-i18n-aria="editor.entitasLabel"></div>
+        <div class="tabel-bungkus">
+          <table class="tabel" id="tabel-editor"><thead></thead><tbody></tbody></table>
+        </div>
+        <form id="form-editor" aria-label="Formulir editor"></form>
+      </div>
+      <div class="kartu-panel" id="panel-impor-massal">
+        <h2 data-i18n="imporMassal.judul">Impor massal per jenis data (dry-run)</h2>
+        <p class="catatan" data-i18n="imporMassal.catatan">Tempel CSV/JSON atau pilih berkas.</p>
+        <div class="baris-form">
+          <label><span data-i18n="imporMassal.entitas">Jenis data</span>
+            <select id="impor-massal-entitas"></select>
+          </label>
+          <label><span data-i18n="imporMassal.format">Format</span>
+            <select id="impor-massal-format"><option value="csv">CSV</option><option value="json">JSON</option></select>
+          </label>
+          <label><span data-i18n="imporMassal.berkas">Atau berkas</span>
+            <input id="impor-massal-berkas" type="file" accept=".json,.csv,application/json,text/csv">
+          </label>
+        </div>
+        <p class="catatan" id="impor-massal-kolom"></p>
+        <label class="label-tempel"><span data-i18n="imporMassal.tempel">Tempel isi CSV/JSON</span>
+          <textarea id="impor-massal-tempel" rows="6" spellcheck="false" data-i18n-placeholder="imporMassal.tempelPlaceholder" placeholder="id,nama"></textarea>
+        </label>
+        <div class="baris-form">
+          <button id="impor-massal-periksa" class="tombol" type="button" data-i18n="imporMassal.periksa">Periksa &amp; bandingkan</button>
+          <button id="impor-massal-terapkan" class="tombol tombol-utama" type="button" disabled data-i18n="imporMassal.terapkan">Terapkan impor</button>
+        </div>
+        <div id="impor-massal-hasil" aria-live="polite"></div>
+      </div>
+      <div class="kartu-panel" id="panel-matriks">
+        <h2 data-i18n="matriks.judul">Matriks beban guru × peserta</h2>
+        <p class="catatan" id="matriks-catatan"></p>
+        <div class="tabel-bungkus"><table class="tabel tabel-matriks" id="tabel-matriks"></table></div>
+        <h3 data-i18n="matriks.bebanPeserta">Beban peserta melawan kapasitas</h3>
+        <div class="tabel-bungkus"><table class="tabel" id="tabel-beban-peserta"></table></div>
+      </div>
       <div class="kartu-panel">
         <h2 data-i18n="alokasi.daftar">Daftar alokasi</h2>
         <p class="catatan" data-i18n="alokasi.catatan">Mode gabungan berarti semua peserta belajar bersama dalam sesi yang sama. Blok 0 berarti tanpa blok.</p>
@@ -182,7 +231,12 @@
           <button id="ekspor-json" class="tombol" type="button" data-i18n="data.unduhJson">Unduh JSON</button>
           <button id="ekspor-csv" class="tombol" type="button" data-i18n="data.unduhCsv">Unduh CSV</button>
           <button id="ekspor-csv-penempatan" class="tombol" type="button" data-i18n="data.unduhCsvPenempatan">Unduh CSV penempatan</button>
+          <button id="ekspor-csv-matriks" class="tombol" type="button" data-i18n="data.unduhCsvMatriks">Unduh CSV matriks</button>
+          <button id="ekspor-xlsx" class="tombol" type="button" data-i18n="data.unduhXlsx">Unduh Excel (.xlsx)</button>
+          <button id="tombol-cetak" class="tombol" type="button" data-i18n="cetak.tombol">Cetak / PDF</button>
+          <button id="tombol-bagikan" class="tombol" type="button" data-i18n="data.bagikan">Bagikan dokumen</button>
         </div>
+        <p class="catatan" data-i18n="cetak.catatan">Cetak memakai proyeksi yang sama dengan grid.</p>
         <p class="catatan" data-i18n="data.eksporCatatan">Ekspor adalah tindakan sadar pengguna. Sinkronisasi lembar kerja otomatis tidak ada pada prototipe ini.</p>
       </div>
       <div class="kartu-panel">
@@ -197,6 +251,10 @@
           <button id="tombol-muat-draf" class="tombol" type="button" data-i18n="draf.muat">Muat draf</button>
         </div>
         <p class="catatan" id="status-draf">—</p>
+        <div class="baris-form">
+          <button id="tombol-muat-autosave" class="tombol tersembunyi" type="button" data-i18n="draf.muatAutosave">Muat autosave</button>
+          <p class="catatan" id="status-autosave" aria-live="polite"></p>
+        </div>
       </div>
     </section>
 
@@ -242,6 +300,7 @@
     <button class="nav-butir" data-view="profil"><span data-i18n="nav.profil">Profil</span></button>
   </nav>
 </div>
+<section id="area-cetak" aria-hidden="true"></section>
 <dialog id="dialog-pindah" aria-labelledby="dialog-pindah-judul">
   <form method="dialog" id="form-pindah">
     <h2 id="dialog-pindah-judul" data-i18n="dialog.pindahJudul">Pindah kartu</h2>

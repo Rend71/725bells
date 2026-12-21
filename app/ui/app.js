@@ -8,6 +8,17 @@
 // tertanam dan menyatakan solver Tauri tidak tersedia secara jujur.
 import {
   bebanGuru,
+  csvMatriks,
+  daftarBelumTerpasang,
+  idBaru,
+  KOLOM_IMPOR_MASSAL,
+  matriksBeban,
+  matriksJadwal,
+  periksaKelayakan,
+  rencanaImporMassal,
+  rujukanEntitas,
+  uraiImporMassal,
+  xlsxMatriks,
   buatDokumen,
   buatIndeksBentrok,
   buatMesinPerintah,
@@ -67,6 +78,13 @@ const keadaan = {
   progres: null,
   konfirmasiTertunda: null,
   generasiValidasi: 0,
+  entitasEditor: "guru",
+  suntingId: null,
+  hapusTertunda: null,
+  imporMassalTertunda: null,
+  autosaveAktif: false,
+  autosaveTimer: null,
+  statusAutosave: null,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -81,6 +99,7 @@ function hashDokumenCache(dok) {
 }
 const dataAktif = () => dokumen().data;
 const penempatanAktif = () => dokumen().penempatan;
+const kunciSet = () => new Set(dokumen().kunci || []);
 
 let t = buatPenerjemah("id");
 const pesanRust = (pesan) => terjemahkanPesanRust(pesan, keadaan.bahasa);
@@ -238,13 +257,16 @@ function terapkanBahasa(bahasa, simpan = true) {
   $("#lencana-mode").textContent = t(keadaan.modeProfil === "server" ? "mode.serverBelum" : "mode.lokalOffline");
   if (keadaan.mesin) {
     renderAlokasi();
+    renderPanelFase2();
     renderGrid();
   }
   renderHasilSolver();
   renderPratinjauSolver();
   renderBenchmark();
   renderHasilImpor();
+  renderImporMassalHasil();
   renderStatusDraf();
+  renderStatusAutosave();
   renderHasilAlamat();
   segarkanDaftarDraf();
 }
@@ -300,8 +322,53 @@ function sesudahDokumenBerubah(opsi = {}) {
   renderSumber();
   segarkanTombolRiwayat();
   renderAlokasi();
+  renderPanelFase2();
   renderGrid(opsi);
   segarkanStatusValidator();
+  if (!opsi.tanpaAutosave) jadwalkanAutosave();
+}
+
+// Autosave draf dokumen kanonis (Fase 2): debounce sesudah perintah
+// pengguna. Muat awal dummy tidak mengaktifkan autosave agar autosave
+// sesi sebelumnya tidak tertimpa sebelum pengguna memilih memuatnya.
+function jadwalkanAutosave() {
+  if (!keadaan.autosaveAktif || !keadaan.mesin) return;
+  clearTimeout(keadaan.autosaveTimer);
+  keadaan.autosaveTimer = setTimeout(simpanAutosave, 800);
+}
+async function simpanAutosave() {
+  if (!keadaan.mesin) return;
+  try {
+    const teksDokumen = dokumenKeTeks(dokumen());
+    if (invoke) {
+      await invoke("simpan_draf", { nama: "autosave", dataJson: teksDokumen });
+    } else {
+      localStorage.setItem("725bells-draf:autosave", teksDokumen);
+      const daftar = JSON.parse(localStorage.getItem("725bells-draf-nama") || "[]");
+      if (!daftar.includes("autosave")) daftar.push("autosave");
+      localStorage.setItem("725bells-draf-nama", JSON.stringify(daftar));
+    }
+    keadaan.statusAutosave = {
+      kunci: "draf.autosaveStatus",
+      parameter: {
+        waktu: new Date().toLocaleTimeString(keadaan.bahasa === "en" ? "en-GB" : "id-ID"),
+        revisi: dokumen().revisi,
+      },
+    };
+  } catch (e) {
+    keadaan.statusAutosave = {
+      kunci: "draf.autosaveGagal",
+      parameter: { galat: galatTampil(e) },
+    };
+  }
+  renderStatusAutosave();
+}
+function renderStatusAutosave() {
+  const el = $("#status-autosave");
+  if (!el) return;
+  el.textContent = keadaan.statusAutosave
+    ? t(keadaan.statusAutosave.kunci, keadaan.statusAutosave.parameter)
+    : "";
 }
 
 /// Terapkan perintah lewat mesin; animasi FLIP kartu yang berpindah.
@@ -313,8 +380,12 @@ function jalankanPerintah(perintah, opsi = {}) {
     toast("awas", "pindah.alasan", { alasan: t(hasil.kode) });
     return hasil;
   }
+  if (!opsi.sistem) keadaan.autosaveAktif = true;
+  if (hasil.dibuang) {
+    toast("awas", "editor.kartuGugur", { jumlah: hasil.dibuang }, { urungkan: true });
+  }
   if (perintah.kunci) keadaan.terpilihKunci = perintah.kunci;
-  sesudahDokumenBerubah({ fokusKunci: opsi.fokusKunci ?? keadaan.terpilihKunci });
+  sesudahDokumenBerubah({ fokusKunci: opsi.fokusKunci ?? keadaan.terpilihKunci, tanpaAutosave: Boolean(opsi.sistem) });
   if (sebelum && kunciAnimasi && !gerakDikurangi()) {
     const el = elemenKartu(kunciAnimasi);
     if (el) {
@@ -333,6 +404,7 @@ function jalankanPerintah(perintah, opsi = {}) {
 }
 
 function lakukanUrung() {
+  keadaan.autosaveAktif = true;
   const kunci = keadaan.terpilihKunci;
   const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
   const hasil = urungkanPerintah(keadaan.mesin);
@@ -342,6 +414,7 @@ function lakukanUrung() {
   toast("info", "pindah.diurungkan");
 }
 function lakukanUlang() {
+  keadaan.autosaveAktif = true;
   const kunci = keadaan.terpilihKunci;
   const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
   const hasil = ulangiPerintah(keadaan.mesin);
@@ -400,6 +473,7 @@ function renderGrid(opsi = {}) {
   indeksTerakhir = buatIndeksBentrok(data, penempatan);
   const proyeksi = proyeksiTampilan(data, penempatan, {
     filterPeserta: $("#filter-peserta").value,
+    kunciSet: kunciSet(),
   });
   proyeksiTerakhir = proyeksi;
   const semuaHari = hariTerurut(data);
@@ -493,6 +567,7 @@ function renderGrid(opsi = {}) {
       if (kartu.kunci === keadaan.terpilihKunci) el.classList.add("terpilih");
       if (kartu.kunci === keadaan.modeAmbilKunci) el.classList.add("diambil");
       if (kartu.bentrok) el.classList.add("bentrok");
+      if (kartu.terkunci) el.classList.add("terkunci");
       el.style.gridColumn = String(kolomAwalHari.get(hari.id) + kartu.jalur);
       el.style.gridRow = `${kartu.urutanMulai + 1} / span ${kartu.panjang}`;
       el.dataset.kunci = kartu.kunci;
@@ -502,12 +577,13 @@ function renderGrid(opsi = {}) {
       el.setAttribute("role", "button");
       el.setAttribute(
         "aria-label",
-        `${namaTampil(kartu.mapelNama)}, ${kartu.pesertaNama.map(namaTampil).join(" + ")}, ${namaTampil(hari.nama)} ${kartu.mulai}–${kartu.selesai}`,
+        `${namaTampil(kartu.mapelNama)}, ${kartu.pesertaNama.map(namaTampil).join(" + ")}, ${namaTampil(hari.nama)} ${kartu.mulai}–${kartu.selesai}${kartu.terkunci ? `, ${t("kunci.pil")}` : ""}`,
       );
       const pil = [];
       if (kartu.panjang > 1) pil.push(`<span class="pil">${lolosHtml(t("jadwal.blok", { panjang: kartu.panjang }))}</span>`);
       if (kartu.gabungan) pil.push(`<span class="pil">${lolosHtml(t("jadwal.gabungan"))}</span>`);
       if (kartu.bentrok) pil.push(`<span class="pil pil-bentrok">${lolosHtml(t("jadwal.bentrokPil"))}</span>`);
+      if (kartu.terkunci) pil.push(`<span class="pil pil-kunci">${lolosHtml(t("kunci.pil"))}</span>`);
       el.innerHTML = `
         <span class="mapel">${lolosHtml(namaTampil(kartu.mapelNama))}</span>
         <span class="meta">${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</span>
@@ -571,11 +647,19 @@ function renderDetail() {
     ${bentrokKartu.length
       ? `<ul class="detail-bentrok">${bentrokKartu.map((b) => `<li>⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</li>`).join("")}</ul>`
       : `<p class="catatan">${lolosHtml(t("detail.tidakBentrok"))}</p>`}
-    <p class="catatan">${lolosHtml(t("detail.petunjuk"))}</p>
+    <p class="catatan">${lolosHtml(t(kartu.terkunci ? "kunci.catatanDetail" : "detail.petunjuk"))}</p>
     <div class="detail-aksi">
-      <button type="button" class="tombol" id="tombol-pindah-ke">${lolosHtml(t("detail.pindahKe"))}</button>
+      <button type="button" class="tombol" id="tombol-pindah-ke" ${kartu.terkunci ? "disabled" : ""}>${lolosHtml(t("detail.pindahKe"))}</button>
+      <button type="button" class="tombol" id="tombol-kunci" aria-pressed="${kartu.terkunci}">${lolosHtml(t(kartu.terkunci ? "kunci.buka" : "kunci.kunci"))}</button>
     </div>`;
   $("#tombol-pindah-ke").addEventListener("click", () => bukaDialogPindah(kartu.kunci));
+  $("#tombol-kunci").addEventListener("click", () => {
+    const hasil = jalankanPerintah(
+      { jenis: "kunci", kunci: kartu.kunci, terkunci: !kartu.terkunci },
+      { fokusKunci: kartu.kunci },
+    );
+    if (hasil.ok) toast("sukses", kartu.terkunci ? "kunci.dibuka" : "kunci.dikunci", {}, { urungkan: true });
+  });
 }
 
 function pilihKartu(kunci, opsi = {}) {
@@ -596,7 +680,7 @@ function teksAlasan(pratinjau) {
 /// opsi.konfirmasiLunak: jalur seret (pratinjau chip sudah terlihat
 /// selama seret) dan tombol "Tetap pindah" melewati strip konfirmasi.
 function cobaPindah(kunci, hariId, urutan, opsi = {}) {
-  const pratinjau = pratinjauPindah(dataAktif(), penempatanAktif(), kunci, hariId, urutan, indeksTerakhir);
+  const pratinjau = pratinjauPindah(dataAktif(), penempatanAktif(), kunci, hariId, urutan, indeksTerakhir, kunciSet());
   if (pratinjau.sama) {
     keadaan.modeAmbilKunci = null;
     renderGrid({ fokusKunci: kunci });
@@ -796,7 +880,7 @@ function perbaruiTargetSeret(x, y) {
   if (seret.target?.hariId === hariId && seret.target?.urutan === urutan) return;
   seret.target = { hariId, urutan };
   const pratinjau = pratinjauPindah(
-    dataAktif(), penempatanAktif(), seret.kunci, hariId, urutan, indeksTerakhir,
+    dataAktif(), penempatanAktif(), seret.kunci, hariId, urutan, indeksTerakhir, kunciSet(),
   );
   seret.pratinjau = pratinjau;
   // Snap preview sepanjang blok pada kolom hari tujuan.
@@ -891,6 +975,11 @@ const gridEl = $("#grid-jadwal");
 gridEl.addEventListener("pointerdown", (e) => {
   const elKartu = e.target.closest?.(".kartu-jadwal");
   if (!elKartu || e.button > 0) return;
+  if (kunciSet().has(elKartu.dataset.kunci)) {
+    pilihKartu(elKartu.dataset.kunci);
+    toast("awas", "kunci.terkunci");
+    return;
+  }
   seret.pointerId = e.pointerId;
   seret.kunci = elKartu.dataset.kunci;
   seret.jenisPointer = e.pointerType;
@@ -1053,7 +1142,7 @@ gridEl.addEventListener("keydown", (e) => {
     if (!keadaan.modeAmbilKunci) return;
     const pratinjau = pratinjauPindah(
       dataAktif(), penempatanAktif(), keadaan.modeAmbilKunci,
-      tujuan.hariId, tujuan.urutan, indeksTerakhir,
+      tujuan.hariId, tujuan.urutan, indeksTerakhir, kunciSet(),
     );
     const namaHari = hari.find((h) => h.id === tujuan.hariId)?.nama || tujuan.hariId;
     umumkan(t("pindah.tujuan", {
@@ -1087,6 +1176,12 @@ gridEl.addEventListener("keydown", (e) => {
     }
     if (elKartu) {
       const kunci = elKartu.dataset.kunci;
+      if (kunciSet().has(kunci)) {
+        keadaan.terpilihKunci = kunci;
+        renderGrid({ fokusKunci: kunci });
+        toast("awas", "kunci.terkunci");
+        return;
+      }
       keadaan.terpilihKunci = kunci;
       keadaan.modeAmbilKunci = kunci;
       renderGrid({ fokusKunci: kunci });
@@ -1142,7 +1237,7 @@ function segarkanPratinjauDialog() {
   if (!dialogKunci) return;
   const pratinjau = pratinjauPindah(
     dataAktif(), penempatanAktif(), dialogKunci,
-    $("#dialog-hari").value, Number($("#dialog-jam").value), indeksTerakhir,
+    $("#dialog-hari").value, Number($("#dialog-jam").value), indeksTerakhir, kunciSet(),
   );
   const el = $("#dialog-pratinjau");
   el.className = pratinjau.keadaan;
@@ -1198,6 +1293,392 @@ function renderAlokasi() {
       .map((p) => `<option value="${lolosHtml(p.id)}">${lolosHtml(namaTampil(p.nama))}</option>`)
       .join("");
   filter.value = nilaiLama;
+}
+
+// --- Fase 2: editor data induk + alokasi, kelayakan, matriks, impor massal ---
+const ENTITAS_EDITOR = ["guru", "mapel", "rombel", "kelompok", "ruang", "alokasi"];
+const AWALAN_ID = { guru: "G", mapel: "M", rombel: "R", kelompok: "K", ruang: "RUANG", alokasi: "A" };
+
+function namaSubjekKelayakan(subjek) {
+  const data = dataAktif();
+  for (const daftar of [data.guru, data.rombel, data.kelompok, data.ruang, data.mapel]) {
+    const x = daftar.find((e) => e.id === subjek);
+    if (x) return namaTampil(x.nama);
+  }
+  const alokasi = data.alokasi.find((a) => a.id === subjek);
+  if (alokasi) {
+    const mapel = data.mapel.find((m) => m.id === alokasi.mapel_id);
+    return `${subjek} (${namaTampil(mapel?.nama || alokasi.mapel_id)})`;
+  }
+  return subjek;
+}
+
+function renderKelayakan() {
+  const el = $("#isi-kelayakan");
+  if (!keadaan.mesin) { el.innerHTML = ""; return; }
+  const temuan = periksaKelayakan(dataAktif());
+  if (!temuan.length) {
+    const kapasitas = dataAktif().slot.filter((s) => s.jenis === "belajar").length;
+    el.innerHTML = `<p class="catatan">${lolosHtml(t("kelayakan.aman", { kapasitas }))}</p>`;
+    return;
+  }
+  el.innerHTML = `<ul class="daftar-temuan">${temuan.map((x) =>
+    `<li class="${x.tingkat}">${x.tingkat === "mustahil" ? "⊘" : "⚠"} ${lolosHtml(t(`kelayakan.${x.tingkat}`))}: ${lolosHtml(t(x.kode, {
+      subjek: namaSubjekKelayakan(x.subjek), kebutuhan: x.kebutuhan, kapasitas: x.kapasitas,
+    }))}</li>`).join("")}</ul>`;
+}
+
+function renderBelum() {
+  const el = $("#isi-belum");
+  if (!keadaan.mesin) return;
+  const belum = daftarBelumTerpasang(dataAktif(), penempatanAktif());
+  if (!belum.length) {
+    el.innerHTML = `<p class="catatan">${lolosHtml(t("belum.aman"))}</p>`;
+    return;
+  }
+  const data = dataAktif();
+  const mapel = petaId(data.mapel);
+  const rombel = petaId(data.rombel);
+  const kelompok = petaId(data.kelompok);
+  const namaPeserta = (id) => namaTampil(rombel.get(id)?.nama || kelompok.get(id)?.nama || id);
+  el.innerHTML = `<p class="catatan">${lolosHtml(t("belum.jumlah", { jumlah: belum.length }))}</p>
+    <ul class="daftar-belum">${belum.map((u) => `<li>${lolosHtml(t("belum.baris", {
+      mapel: namaDari(mapel, u.mapel_id), peserta: u.peserta.map(namaPeserta).join(" + "),
+      sesi: u.sesi_ke + 1, panjang: u.panjang,
+    }))}</li>`).join("")}</ul>`;
+}
+
+function ringkasanEntitas(jenis, e) {
+  const data = dataAktif();
+  const mapel = petaId(data.mapel);
+  const guru = petaId(data.guru);
+  const ruang = petaId(data.ruang);
+  const rombel = petaId(data.rombel);
+  const kelompok = petaId(data.kelompok);
+  const namaPeserta = (id) => namaTampil(rombel.get(id)?.nama || kelompok.get(id)?.nama || id);
+  switch (jenis) {
+    case "guru": case "mapel": return [namaTampil(e.nama)];
+    case "rombel": return [namaTampil(e.nama), e.jumlah_peserta ?? "—"];
+    case "ruang": return [namaTampil(e.nama), e.kapasitas ?? "—"];
+    case "kelompok": return [namaTampil(e.nama), e.jenis,
+      e.rombel_ids.map((id) => namaDari(rombel, id)).join(", ") || "—", e.jumlah_peserta ?? "—"];
+    case "alokasi": return [
+      namaDari(mapel, e.mapel_id),
+      e.guru_ids.map((id) => namaDari(guru, id)).join(", "),
+      e.peserta.map(namaPeserta).join(" + "),
+      e.ruang_ids.length ? e.ruang_ids.map((id) => namaDari(ruang, id)).join(", ") : "—",
+      e.total_jp, e.blok, polaBlok(e.total_jp, e.blok),
+      t(e.mode === "gabungan" ? "alokasi.gabungan" : "alokasi.terpisah"),
+    ];
+    default: return [e.id];
+  }
+}
+
+const KEPALA_EDITOR = {
+  guru: ["editor.nama"], mapel: ["editor.nama"],
+  rombel: ["editor.nama", "editor.jumlahPeserta"],
+  ruang: ["editor.nama", "editor.kapasitas"],
+  kelompok: ["editor.nama", "editor.jenisKelompok", "editor.rombelAsal", "editor.jumlahPeserta"],
+  alokasi: ["alokasi.mapel", "alokasi.guru", "alokasi.peserta", "alokasi.ruang",
+    "alokasi.jpMinggu", "alokasi.blok", "alokasi.pola", "alokasi.mode"],
+};
+
+function renderEditor() {
+  if (!keadaan.mesin) return;
+  const jenis = keadaan.entitasEditor;
+  const segmen = $("#segmen-entitas");
+  segmen.innerHTML = ENTITAS_EDITOR.map((e) =>
+    `<button type="button" data-entitas="${e}" aria-pressed="${e === jenis}">${lolosHtml(t(`entitas.${e}`))}</button>`).join("");
+  const tabel = $("#tabel-editor");
+  const kepala = ["editor.id", ...KEPALA_EDITOR[jenis], "editor.aksi"];
+  tabel.querySelector("thead").innerHTML =
+    `<tr>${kepala.map((k) => `<th>${lolosHtml(t(k))}</th>`).join("")}</tr>`;
+  const daftar = dataAktif()[jenis] || [];
+  tabel.querySelector("tbody").innerHTML = daftar.length
+    ? daftar.map((e) => `<tr>
+        <td><code>${lolosHtml(e.id)}</code></td>
+        ${ringkasanEntitas(jenis, e).map((sel) => `<td>${lolosHtml(sel)}</td>`).join("")}
+        <td class="aksi-sel">
+          <button type="button" class="tombol" data-ubah="${lolosHtml(e.id)}">${lolosHtml(t("editor.ubah"))}</button>
+          <button type="button" class="tombol tombol-bahaya" data-hapus="${lolosHtml(e.id)}">${lolosHtml(t(keadaan.hapusTertunda === e.id ? "editor.yakinHapus" : "editor.hapus"))}</button>
+        </td></tr>`).join("")
+    : `<tr><td colspan="${kepala.length}" class="catatan">${lolosHtml(t("editor.kosong"))}</td></tr>`;
+  renderFormEditor();
+  // Pilihan entitas impor massal mengikuti bahasa.
+  const pilihImpor = $("#impor-massal-entitas");
+  const nilaiImpor = pilihImpor.value || "guru";
+  pilihImpor.innerHTML = ENTITAS_EDITOR.map((e) =>
+    `<option value="${e}">${lolosHtml(t(`entitas.${e}`))}</option>`).join("");
+  pilihImpor.value = nilaiImpor;
+  segarkanKolomImporMassal();
+}
+
+function centangDaftar(nama, daftar, terpilih) {
+  return `<fieldset class="pilih-banyak"><legend>${lolosHtml(t(nama))}</legend>
+    <div class="daftar-centang">${daftar.map((e) =>
+      `<label><input type="checkbox" name="${nama}" value="${lolosHtml(e.id)}" ${terpilih.includes(e.id) ? "checked" : ""}> ${lolosHtml(namaTampil(e.nama))}</label>`).join("")}
+    </div></fieldset>`;
+}
+
+function renderFormEditor() {
+  const form = $("#form-editor");
+  const jenis = keadaan.entitasEditor;
+  const data = dataAktif();
+  const sunting = keadaan.suntingId
+    ? (data[jenis] || []).find((e) => e.id === keadaan.suntingId)
+    : null;
+  if (keadaan.suntingId && !sunting) keadaan.suntingId = null;
+  const idNilai = sunting ? sunting.id : idBaru(data, AWALAN_ID[jenis]);
+  const medanId = `<label><span>${lolosHtml(t("editor.id"))}</span>
+    <input name="id" required maxlength="64" value="${lolosHtml(idNilai)}" ${sunting ? "readonly" : ""}></label>`;
+  const medanNama = `<label><span>${lolosHtml(t("editor.nama"))}</span>
+    <input name="nama" required maxlength="120" value="${lolosHtml(sunting?.nama || "")}"></label>`;
+  let isi = "";
+  if (jenis === "guru" || jenis === "mapel") {
+    isi = `<div class="form-kisi">${medanId}${medanNama}</div>`;
+  } else if (jenis === "rombel") {
+    isi = `<div class="form-kisi">${medanId}${medanNama}
+      <label><span>${lolosHtml(t("editor.jumlahPeserta"))}</span>
+      <input name="jumlah_peserta" type="number" min="0" max="10000" value="${sunting?.jumlah_peserta ?? ""}"></label></div>`;
+  } else if (jenis === "ruang") {
+    isi = `<div class="form-kisi">${medanId}${medanNama}
+      <label><span>${lolosHtml(t("editor.kapasitas"))}</span>
+      <input name="kapasitas" type="number" min="0" max="100000" value="${sunting?.kapasitas ?? ""}"></label></div>`;
+  } else if (jenis === "kelompok") {
+    isi = `<div class="form-kisi">${medanId}${medanNama}
+      <label><span>${lolosHtml(t("editor.jenisKelompok"))}</span>
+      <input name="jenis" required maxlength="64" value="${lolosHtml(sunting?.jenis || "")}"></label>
+      <label><span>${lolosHtml(t("editor.jumlahPeserta"))}</span>
+      <input name="jumlah_peserta" type="number" min="0" max="10000" value="${sunting?.jumlah_peserta ?? ""}"></label></div>
+      <div class="form-kisi" style="margin-top:12px">${centangDaftar("editor.rombelAsal", data.rombel, sunting?.rombel_ids || [])}</div>`;
+  } else if (jenis === "alokasi") {
+    const totalJp = sunting?.total_jp ?? 2;
+    const blok = sunting?.blok ?? 0;
+    isi = `<div class="form-kisi">${medanId}
+      <label><span>${lolosHtml(t("editor.mapel"))}</span>
+      <select name="mapel_id" required>${data.mapel.map((m) =>
+        `<option value="${lolosHtml(m.id)}" ${sunting?.mapel_id === m.id ? "selected" : ""}>${lolosHtml(namaTampil(m.nama))}</option>`).join("")}</select></label>
+      <label><span>${lolosHtml(t("editor.totalJp"))}</span>
+      <input name="total_jp" type="number" min="1" max="200" required value="${totalJp}"></label>
+      <label><span>${lolosHtml(t("editor.blokAngka"))}</span>
+      <input name="blok" type="number" min="0" max="20" required value="${blok}">
+      <small class="catatan">${lolosHtml(t("editor.blokCatatan"))}</small></label>
+      <label><span>${lolosHtml(t("editor.grupParalel"))}</span>
+      <input name="grup_paralel" maxlength="64" value="${lolosHtml(sunting?.grup_paralel || "")}"></label>
+      </div>
+      <fieldset class="pilih-banyak" style="margin-top:12px"><legend>${lolosHtml(t("editor.mode"))}</legend>
+        <div class="daftar-centang">
+          <label><input type="radio" name="mode" value="terpisah" ${!sunting || sunting.mode === "terpisah" ? "checked" : ""}> ${lolosHtml(t("alokasi.terpisah"))}</label>
+          <label><input type="radio" name="mode" value="gabungan" ${sunting?.mode === "gabungan" ? "checked" : ""}> ${lolosHtml(t("alokasi.gabungan"))}</label>
+        </div>
+        <p class="catatan">${lolosHtml(t("editor.modeTerpisahCatatan"))} ${lolosHtml(t("editor.modeGabunganCatatan"))}</p>
+        <p class="catatan" id="pola-pratinjau">${lolosHtml(t("editor.polaPratinjau", { pola: polaBlok(totalJp, blok) }))}</p>
+      </fieldset>
+      <div class="form-kisi" style="margin-top:12px">
+        ${centangDaftar("editor.guruPilih", data.guru, sunting?.guru_ids || [])}
+        ${centangDaftar("editor.pesertaPilih", [...data.rombel, ...data.kelompok], sunting?.peserta || [])}
+        ${centangDaftar("editor.ruangPilih", data.ruang, sunting?.ruang_ids || [])}
+      </div>`;
+  }
+  form.innerHTML = `${isi}
+    <div class="form-aksi">
+      <button type="submit" class="tombol tombol-utama">${lolosHtml(t(sunting ? "editor.simpan" : "editor.tambah"))}</button>
+      ${sunting ? `<button type="button" class="tombol" id="editor-batal">${lolosHtml(t("editor.batalSunting"))}</button>` : ""}
+    </div>`;
+  $("#editor-batal")?.addEventListener("click", () => {
+    keadaan.suntingId = null;
+    renderFormEditor();
+  });
+  const segarkanPola = () => {
+    const el = $("#pola-pratinjau");
+    if (!el) return;
+    const total = Number(form.elements.total_jp?.value || 0);
+    const blokNilai = Number(form.elements.blok?.value || 0);
+    el.textContent = t("editor.polaPratinjau", { pola: total > 0 ? polaBlok(total, blokNilai) : "—" });
+  };
+  form.elements.total_jp?.addEventListener("input", segarkanPola);
+  form.elements.blok?.addEventListener("input", segarkanPola);
+}
+
+function entitasDariForm() {
+  const form = $("#form-editor");
+  const jenis = keadaan.entitasEditor;
+  const nilai = (nama) => form.elements[nama]?.value?.trim() ?? "";
+  const angka = (nama) => {
+    const v = nilai(nama);
+    return v === "" ? null : Number(v);
+  };
+  const centang = (nama) =>
+    [...form.querySelectorAll(`input[name="${nama}"]:checked`)].map((i) => i.value);
+  const id = nilai("id");
+  if (!id) return null;
+  if (jenis === "guru" || jenis === "mapel") {
+    return nilai("nama") ? { id, nama: nilai("nama") } : null;
+  }
+  if (jenis === "rombel") {
+    return nilai("nama") ? { id, nama: nilai("nama"), jumlah_peserta: angka("jumlah_peserta") } : null;
+  }
+  if (jenis === "ruang") {
+    return nilai("nama") ? { id, nama: nilai("nama"), kapasitas: angka("kapasitas") } : null;
+  }
+  if (jenis === "kelompok") {
+    return nilai("nama") && nilai("jenis") ? {
+      id, nama: nilai("nama"), jenis: nilai("jenis"),
+      rombel_ids: centang("editor.rombelAsal"), jumlah_peserta: angka("jumlah_peserta"),
+    } : null;
+  }
+  const guruIds = centang("editor.guruPilih");
+  const peserta = centang("editor.pesertaPilih");
+  const totalJp = angka("total_jp");
+  if (!nilai("mapel_id") || !guruIds.length || !peserta.length || !totalJp || totalJp < 1) return null;
+  return {
+    id, mapel_id: nilai("mapel_id"), guru_ids: guruIds, peserta,
+    ruang_ids: centang("editor.ruangPilih"), total_jp: totalJp,
+    blok: angka("blok") ?? 0, mode: nilai("mode") || "terpisah",
+    grup_paralel: nilai("grup_paralel") || null,
+  };
+}
+
+$("#segmen-entitas").addEventListener("click", (e) => {
+  const tombol = e.target.closest?.("[data-entitas]");
+  if (!tombol) return;
+  keadaan.entitasEditor = tombol.dataset.entitas;
+  keadaan.suntingId = null;
+  keadaan.hapusTertunda = null;
+  renderEditor();
+});
+$("#tabel-editor").addEventListener("click", (e) => {
+  const ubah = e.target.closest?.("[data-ubah]");
+  const hapus = e.target.closest?.("[data-hapus]");
+  const jenis = keadaan.entitasEditor;
+  if (ubah) {
+    keadaan.suntingId = ubah.dataset.ubah;
+    keadaan.hapusTertunda = null;
+    renderFormEditor();
+    $("#form-editor").scrollIntoView({ block: "nearest", behavior: gerakDikurangi() ? "auto" : "smooth" });
+    return;
+  }
+  if (!hapus) return;
+  const id = hapus.dataset.hapus;
+  const entitas = (dataAktif()[jenis] || []).find((x) => x.id === id);
+  const nama = namaTampil(entitas?.nama || id);
+  const rujukan = rujukanEntitas(dataAktif(), jenis, id);
+  if (rujukan.length) {
+    toast("bahaya", "editor.hapusDitolak", {
+      nama, rujukan: rujukan.map((r) => `${t(`entitas.${r.jenis}`)} ${r.id}`).join(", "),
+    });
+    return;
+  }
+  if (keadaan.hapusTertunda !== id) {
+    keadaan.hapusTertunda = id;
+    renderEditor();
+    return;
+  }
+  keadaan.hapusTertunda = null;
+  if (keadaan.suntingId === id) keadaan.suntingId = null;
+  const dataBaru = structuredClone(dataAktif());
+  dataBaru[jenis] = dataBaru[jenis].filter((x) => x.id !== id);
+  const hasil = jalankanPerintah({ jenis: "sunting-data", data: dataBaru });
+  if (hasil.ok) toast("sukses", "editor.dihapus", { nama }, { urungkan: true });
+});
+$("#form-editor").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const jenis = keadaan.entitasEditor;
+  const entitas = entitasDariForm();
+  if (!entitas) { toast("awas", "editor.isiWajib"); return; }
+  const dataBaru = structuredClone(dataAktif());
+  const posisi = dataBaru[jenis].findIndex((x) => x.id === entitas.id);
+  if (!keadaan.suntingId && posisi >= 0) { toast("awas", "editor.idDipakai"); return; }
+  if (posisi >= 0) dataBaru[jenis][posisi] = entitas;
+  else dataBaru[jenis].push(entitas);
+  keadaan.suntingId = null;
+  const hasil = jalankanPerintah({ jenis: "sunting-data", data: dataBaru });
+  if (hasil.ok) {
+    toast("sukses", "editor.tersimpan", { nama: namaTampil(entitas.nama || entitas.id) }, { urungkan: true });
+  }
+});
+
+function renderMatriks() {
+  if (!keadaan.mesin) return;
+  const matriks = matriksBeban(dataAktif());
+  $("#matriks-catatan").textContent = t("matriks.catatan", { kapasitas: matriks.kapasitas });
+  $("#tabel-matriks").innerHTML =
+    `<thead><tr><th>${lolosHtml(t("matriks.guru"))}</th>${matriks.peserta.map((p) =>
+      `<th>${lolosHtml(namaTampil(p.nama))}</th>`).join("")}<th>${lolosHtml(t("matriks.total"))}</th></tr></thead>
+     <tbody>${matriks.guru.map((g) => `<tr><td>${lolosHtml(namaTampil(g.nama))}</td>${matriks.peserta.map((p) => {
+        const nilai = matriks.sel(g.id, p.id);
+        return `<td class="${nilai ? "" : "nol"}">${nilai || "·"}</td>`;
+      }).join("")}<td class="${g.total > matriks.kapasitas ? "lebih" : ""}"><strong>${g.total}</strong></td></tr>`).join("")}</tbody>`;
+  $("#tabel-beban-peserta").innerHTML =
+    `<thead><tr><th>${lolosHtml(t("matriks.peserta"))}</th><th>${lolosHtml(t("matriks.kebutuhan"))}</th><th>${lolosHtml(t("matriks.sisa"))}</th></tr></thead>
+     <tbody>${matriks.peserta.map((p) => `<tr><td>${lolosHtml(namaTampil(p.nama))}</td>
+       <td class="${p.total > matriks.kapasitas ? "lebih" : ""}">${p.total}</td>
+       <td class="${p.total > matriks.kapasitas ? "lebih" : ""}">${matriks.kapasitas - p.total}</td></tr>`).join("")}</tbody>`;
+}
+
+// Impor massal: dry-run diff, terapkan hanya atas konfirmasi manusia.
+function segarkanKolomImporMassal() {
+  const jenis = $("#impor-massal-entitas").value || "guru";
+  $("#impor-massal-kolom").textContent =
+    t("imporMassal.kolom", { kolom: KOLOM_IMPOR_MASSAL[jenis].join(",") });
+}
+function renderImporMassalHasil() {
+  const el = $("#impor-massal-hasil");
+  const tertunda = keadaan.imporMassalTertunda;
+  if (!tertunda) { el.innerHTML = ""; return; }
+  if (tertunda.galat) {
+    el.innerHTML = `<p class="spanduk spanduk-bahaya">✗ ${lolosHtml(galatTampil(tertunda.galat))}</p>`;
+    return;
+  }
+  const hitung = { tambah: 0, ubah: 0, tetap: 0, galat: 0 };
+  for (const d of tertunda.rencana.diff) hitung[d.aksi]++;
+  el.innerHTML = `<p>${lolosHtml(t("imporMassal.hasil", hitung))}</p>
+    <div class="tabel-bungkus"><table class="tabel diff-tabel"><tbody>
+    ${tertunda.rencana.diff.map((d) => `<tr>
+      <td>${lolosHtml(t("imporMassal.baris", { nomor: d.nomor }))}</td>
+      <td class="aksi-${d.aksi}">${lolosHtml(t(`aksi.${d.aksi}`))}</td>
+      <td>${lolosHtml(d.id || "")}${d.galat ? ` — ${lolosHtml(d.galat.map((g) => t(g)).join("; "))}` : ""}</td>
+    </tr>`).join("")}
+    </tbody></table></div>`;
+}
+$("#impor-massal-entitas").addEventListener("change", segarkanKolomImporMassal);
+$("#impor-massal-berkas").addEventListener("change", async (e) => {
+  const berkas = e.target.files[0];
+  if (!berkas) return;
+  $("#impor-massal-format").value = berkas.name.toLowerCase().endsWith(".csv") ? "csv" : "json";
+  $("#impor-massal-tempel").value = await berkas.text();
+});
+$("#impor-massal-periksa").addEventListener("click", () => {
+  const jenis = $("#impor-massal-entitas").value;
+  const format = $("#impor-massal-format").value;
+  const isi = $("#impor-massal-tempel").value;
+  try {
+    const baris = uraiImporMassal(jenis, format, isi);
+    const rencana = rencanaImporMassal(dataAktif(), jenis, baris);
+    keadaan.imporMassalTertunda = { jenis, rencana };
+    $("#impor-massal-terapkan").disabled = rencana.adaGalat;
+    if (rencana.adaGalat) toast("awas", "imporMassal.ditolakGalat");
+  } catch (e) {
+    keadaan.imporMassalTertunda = { galat: String(e?.message || e) };
+    $("#impor-massal-terapkan").disabled = true;
+  }
+  renderImporMassalHasil();
+});
+$("#impor-massal-terapkan").addEventListener("click", () => {
+  const tertunda = keadaan.imporMassalTertunda;
+  if (!tertunda?.rencana || tertunda.rencana.adaGalat) return;
+  keadaan.imporMassalTertunda = null;
+  $("#impor-massal-terapkan").disabled = true;
+  const hasil = jalankanPerintah({ jenis: "sunting-data", data: tertunda.rencana.dataBaru });
+  renderImporMassalHasil();
+  if (hasil.ok) toast("sukses", "imporMassal.diterapkan", {}, { urungkan: true });
+});
+
+function renderPanelFase2() {
+  renderKelayakan();
+  renderEditor();
+  renderMatriks();
+  renderBelum();
 }
 
 // --- Solver: progres jujur + pratinjau Pakai/Buang -----------------------------
@@ -1260,7 +1741,8 @@ function renderPratinjauSolver() {
     `${statusTampil(h.status)} · ${h.penempatan.length} ${keadaan.bahasa === "en" ? "sessions" : "sesi"}` +
     ` · ${t("susun.validator")}: ${t(pratinjau.hasil.validator.sah ? "susun.sah" : "susun.masalah")}` +
     `${pratinjau.hasil.validator.lengkap ? t("susun.lengkap") : ""}` +
-    (h.penempatan_parsial ? ` · ${t("susun.faseParsial")}` : "");
+    (h.penempatan_parsial ? ` · ${t("susun.faseParsial")}` : "") +
+    (dokumen().kunci?.length ? ` · ${t("susun.kunciCatatan", { jumlah: dokumen().kunci.length })}` : "");
 }
 
 async function jalankanSolver(opsi = {}) {
@@ -1284,7 +1766,7 @@ async function jalankanSolver(opsi = {}) {
   renderProgres();
   try {
     const teks = await invoke("selesaikan", {
-      dataJson: JSON.stringify(dataAktif()),
+      dataJson: dokumenKeTeks(dokumen()),
       batasWaktuDetik: Number($("#batas-waktu").value || 30),
     });
     if (generasi !== keadaan.generasiSolver) return; // hasil basi dibuang
@@ -1306,7 +1788,7 @@ async function jalankanSolver(opsi = {}) {
     // diam-diam. Pengecualian jujur: grid masih kosong (muat awal),
     // hasil langsung diterapkan sebagai perintah yang bisa diurungkan.
     if (opsi.terapkanLangsung || penempatanAktif().length === 0) {
-      terapkanHasilSolver(hasil);
+      terapkanHasilSolver(hasil, { sistem: Boolean(opsi.terapkanLangsung) });
     } else {
       keadaan.pratinjauSolver = { hasil };
       renderPratinjauSolver();
@@ -1331,7 +1813,7 @@ async function jalankanSolver(opsi = {}) {
   }
 }
 
-function terapkanHasilSolver(hasil) {
+function terapkanHasilSolver(hasil, opsi = {}) {
   const h = hasil.hasil;
   const perintah = {
     jenis: "terapkan-penempatan",
@@ -1339,7 +1821,7 @@ function terapkanHasilSolver(hasil) {
     parsial: h.penempatan_parsial,
     sumber: "solver",
   };
-  const terapan = jalankanPerintah(perintah);
+  const terapan = jalankanPerintah(perintah, { sistem: Boolean(opsi.sistem) });
   if (!terapan.ok) return;
   // Putusan validator Rust atas hasil ini ikut tersimpan di dokumen.
   dokumen().statusValidator = {
@@ -1456,6 +1938,7 @@ $("#tombol-dry-run").addEventListener("click", async () => {
         data_baru: dokumenBaru.data,
         penempatan_baru: dokumenBaru.penempatan,
         parsial_baru: dokumenBaru.parsial,
+        kunci_baru: dokumenBaru.kunci,
         diff: ["__diff_peramban__"], ada_galat: false, masalah: [],
       };
     } else {
@@ -1486,6 +1969,7 @@ $("#tombol-terapkan").addEventListener("click", () => {
     data: tertunda.data_baru,
     penempatan: tertunda.penempatan_baru || [],
     parsial: Boolean(tertunda.parsial_baru),
+    kunci: tertunda.kunci_baru || [],
   });
   spanduk("info", "data.diterapkan");
   tampilView(penempatanAktif().length ? "jadwal" : "susun");
@@ -1521,6 +2005,55 @@ async function ekspor(format) {
     spanduk("bahaya", "data.eksporGagal", { galat: galatTampil(e) });
   }
 }
+$("#ekspor-csv-matriks").addEventListener("click", () => {
+  unduhTeks("725bells-matriks.csv", csvMatriks(dataAktif(), penempatanAktif()), "text/csv");
+});
+$("#ekspor-xlsx").addEventListener("click", () => {
+  const byte = xlsxMatriks(dataAktif(), penempatanAktif(), t("cetak.judul"));
+  const url = URL.createObjectURL(new Blob([byte], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  }));
+  const a = document.createElement("a");
+  a.href = url; a.download = "725bells-jadwal.xlsx"; a.click();
+  URL.revokeObjectURL(url);
+});
+function renderAreaCetak() {
+  const matriks = matriksJadwal(dataAktif(), penempatanAktif());
+  const dok = dokumen();
+  $("#area-cetak").innerHTML = `
+    <h1>${lolosHtml(t("cetak.judul"))}</h1>
+    <p class="cetak-meta">${lolosHtml(t("cetak.revisiHash", {
+      revisi: dok.revisi, hash: hashDokumenCache(dok).slice(0, 12),
+    }))} · ${lolosHtml(new Date().toLocaleDateString(keadaan.bahasa === "en" ? "en-GB" : "id-ID"))}</p>
+    ${dok.parsial ? `<p class="cetak-parsial">${lolosHtml(t("cetak.parsial"))}</p>` : ""}
+    <table><thead><tr><th>${lolosHtml(t("jadwal.jam"))}</th>${matriks.hari.map((h) =>
+      `<th>${lolosHtml(namaTampil(h.nama))}${h.tanggal ? ` · ${lolosHtml(h.tanggal)}` : ""}</th>`).join("")}</tr></thead>
+    <tbody>${matriks.baris.map((b) => `<tr class="${b.jenis === "istirahat" ? "istirahat" : ""}">
+      <td><strong>${b.jenis === "istirahat" ? "—" : b.urutan}</strong> ${lolosHtml(b.mulai)}–${lolosHtml(b.selesai)}</td>
+      ${b.sel.map((sel) => `<td>${lolosHtml(sel)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+$("#tombol-cetak").addEventListener("click", () => {
+  renderAreaCetak();
+  window.print();
+});
+$("#tombol-bagikan").addEventListener("click", async () => {
+  const isi = dokumenKeTeks(dokumen());
+  const berkas = new File([isi], "725bells-dokumen.json", { type: "application/json" });
+  try {
+    if (navigator.canShare?.({ files: [berkas] })) {
+      await navigator.share({ files: [berkas], title: "725Bells" });
+    } else if (navigator.share) {
+      await navigator.share({ title: "725Bells", text: isi });
+    } else {
+      unduhTeks("725bells-dokumen.json", isi, "application/json");
+      toast("info", "data.bagikanTidakAda");
+    }
+  } catch (e) {
+    if (e?.name !== "AbortError") {
+      toast("bahaya", "data.bagikanGagal", { galat: galatTampil(e) });
+    }
+  }
+});
 $("#ekspor-dokumen").addEventListener("click", () => ekspor("dokumen"));
 $("#ekspor-json").addEventListener("click", () => ekspor("json"));
 $("#ekspor-csv").addEventListener("click", () => ekspor("csv"));
@@ -1587,6 +2120,7 @@ $("#tombol-muat-draf").addEventListener("click", async () => {
       data: dokumenBaru.data,
       penempatan: dokumenBaru.penempatan,
       parsial: dokumenBaru.parsial,
+      kunci: dokumenBaru.kunci,
     });
     keadaan.statusDraf = {
       kunci: "draf.dimuatPenempatan",
@@ -1599,6 +2133,41 @@ $("#tombol-muat-draf").addEventListener("click", async () => {
     renderStatusDraf();
   }
 });
+
+$("#tombol-muat-autosave").addEventListener("click", async () => {
+  try {
+    const dokumenBaru = invoke
+      ? dokumenDariTeks(JSON.stringify(JSON.parse(await invoke("muat_draf", { nama: "autosave" })).dokumen))
+      : dokumenDariTeks(localStorage.getItem("725bells-draf:autosave"));
+    keadaan.dataDummy = false;
+    keadaan.terpilihKunci = null;
+    keadaan.sumber = { kunci: "draf.sumber", parameter: { nama: "autosave" } };
+    jalankanPerintah({
+      jenis: "ganti-data",
+      data: dokumenBaru.data,
+      penempatan: dokumenBaru.penempatan,
+      parsial: dokumenBaru.parsial,
+      kunci: dokumenBaru.kunci,
+    });
+    $("#tombol-muat-autosave").classList.add("tersembunyi");
+    toast("sukses", "draf.autosaveDimuat", {}, { urungkan: true });
+    tampilView("jadwal");
+  } catch (e) {
+    toast("bahaya", "draf.gagalMuat", { galat: galatTampil(e) });
+  }
+});
+async function cekAutosave() {
+  try {
+    const ada = invoke
+      ? JSON.parse(await invoke("daftar_draf")).draf.includes("autosave")
+      : Boolean(localStorage.getItem("725bells-draf:autosave"));
+    if (ada && !keadaan.autosaveAktif) {
+      $("#tombol-muat-autosave").classList.remove("tersembunyi");
+      keadaan.statusAutosave = { kunci: "draf.autosaveAda", parameter: {} };
+      renderStatusAutosave();
+    }
+  } catch { /* autosave tidak terbaca: jangan karang */ }
+}
 
 // --- Profil server -------------------------------------------------------------
 $$('input[name="mode-profil"]').forEach((radio) =>
@@ -1669,19 +2238,21 @@ async function muatAwal() {
         kunci: "sumber.ringkasanDummy",
         parameter: { sumber: t("sumber.dummy"), alokasi: hasil.ringkasan.alokasi, unit: hasil.ringkasan.unit },
       };
-      renderSumber(); renderAlokasi(); renderGrid(); segarkanTombolRiwayat();
+      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat();
       segarkanStatusValidator();
       await segarkanDaftarDraf();
       await jalankanSolver({ terapkanLangsung: true });
+      await cekAutosave();
     } else {
       keadaan.mesin = buatMesinPerintah(
         buatDokumen(structuredClone(window.DUMMY_725), structuredClone(window.HASIL_DEMO_725.penempatan)),
       );
       keadaan.dataDummy = true;
       keadaan.sumber = { kunci: "sumber.modePeramban", parameter: {} };
-      renderSumber(); renderAlokasi(); renderGrid(); segarkanTombolRiwayat();
+      renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat();
       segarkanStatusValidator();
       await segarkanDaftarDraf();
+      await cekAutosave();
     }
   } catch (e) {
     spanduk("bahaya", "sumber.gagalMuat", { galat: galatTampil(e) });
