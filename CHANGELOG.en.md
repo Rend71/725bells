@@ -2,6 +2,28 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Phase 3: solver and render performance
+
+- Solver: indexed hot path with incremental counters, aggregate
+  room-capacity pruning, then three phases inside one user budget
+  (static exact, deterministic seeded min-conflicts local repair,
+  dynamic-MRV exact). Seed-725 benchmark with identical
+  status/nodes/backtracks/weight: besar 7,804.3 → 68.6 ms,
+  sangat_terkendala 4,579.3 → 46.2 ms. The hard 65% variant that
+  used to hit the 30-second timeout now succeeds in 736.7 ms; 70%
+  is proven impossible in 33.1 ms.
+- Incremental grid rendering: card nodes are reused, off-grid
+  panels render on demand, focus/FLIP defer one frame.
+  Select+release at 1,200 cards 992.2 → 2.7 ms, keyboard
+  2,522.5 → 5.7 ms, tap-to-move+undo 1,696.8 → 280.7 ms
+  (Chromium, busy machine). `content-visibility` was tested and
+  not adopted; virtualization is not yet proven necessary.
+- Bug fix: after loading a draft or importing, clicking a card
+  always failed with "card not found" because the cell-lock list
+  was read as the selected card key. Tap-to-move works after load
+  again.
+- APK, Windows, and low-end Android devices remain unverified.
+
 ## Unreleased — Phase 2: master-data and allocation editor, cell locks, print/export
 
 - CRUD editor for teachers/subjects/class groups/participant groups/

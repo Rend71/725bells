@@ -2,6 +2,28 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — Fase 3: performa solver dan render
+
+- Solver: jalur panas berbasis indeks dan penghitung bertahap,
+  pangkas kapasitas ruang agregat, lalu tiga fase dalam satu
+  anggaran pengguna (eksak statis, perbaikan lokal min-conflicts
+  deterministik ber-seed, eksak MRV dinamis). Benchmark seed 725
+  dengan status/node/backtrack/bobot identik: besar
+  7.804,3 → 68,6 ms, sangat_terkendala 4.579,3 → 46,2 ms. Varian
+  keras 65% yang dulu mencapai batas waktu 30 detik sekarang
+  berhasil 736,7 ms; 70% terbukti gagal 33,1 ms.
+- Render grid inkremental: simpul kartu dipakai ulang, panel luar
+  grid seperlunya, fokus/FLIP satu frame kemudian. Pilih+lepas
+  1.200 kartu 992,2 → 2,7 ms, keyboard 2.522,5 → 5,7 ms,
+  ketuk-pindah+undo 1.696,8 → 280,7 ms (Chromium, mesin sibuk).
+  `content-visibility` diuji, tidak diadopsi; virtualisasi belum
+  terbukti perlu.
+- Perbaikan bug: sesudah muat draf/impor, klik kartu selalu gagal
+  "Kartu tidak ditemukan" karena daftar kunci sel terbaca sebagai
+  kunci kartu terpilih. Ketuk-pindah kini bekerja lagi sesudah muat.
+- APK, Windows, dan perangkat Android kelas bawah tetap belum
+  terverifikasi.
+
 ## Belum dirilis — Fase 2: editor data induk + alokasi, kunci sel, cetak/ekspor
 
 - Editor CRUD guru/mapel/rombel/kelompok peserta/ruang/alokasi di tab

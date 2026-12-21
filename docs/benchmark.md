@@ -62,25 +62,31 @@ asersi. Yang mengikat adalah batas node dan batas waktu tiap kasus
 
 ## Hasil terverifikasi terakhir
 
-Lari resmi tahap bukti solver, seed 725, biner `--release`, mesin
-pengembangan lokal. Waktu akan berbeda di mesin lain; status, node,
+Lari resmi Fase 3 (performa), seed 725, biner `--release`, mesin
+pengembangan lokal. Status, node, backtrack, dan bobot sama persis
+dengan lari tahap bukti solver; yang berubah hanya waktunya
+(besar 2.328,9 → 67,7 ms, sangat_terkendala 1.260,9 → 44,2 ms). Waktu akan berbeda di mesin lain; status, node,
 backtrack, dan bobot deterministik.
 
 | Ukuran | Unit | Total JP | Status | Node | Backtrack | Bobot lunak | Waktu | Validator |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| kecil | 31 | 33 | berhasil | 89 | 0 | 0 | 10,8 ms | sah+lengkap |
-| menengah | 85 | 92 | berhasil | 505 | 0 | 4 | 143,2 ms | sah+lengkap |
-| besar | 178 | 218 | berhasil | 1.616 | 0 | 6 | 2.328,9 ms | sah+lengkap |
-| sangat_terkendala | 139 | 173 | berhasil | 2.121 | 0 | 18 | 1.260,9 ms | sah+lengkap |
-| mustahil | 12 | 24 | gagal | 25 | 5 | 0 | 0,5 ms | sah-parsial |
+| kecil | 31 | 33 | berhasil | 89 | 0 | 0 | 5,4 ms | sah+lengkap |
+| menengah | 85 | 92 | berhasil | 505 | 0 | 4 | 21,8 ms | sah+lengkap |
+| besar | 178 | 218 | berhasil | 1.616 | 0 | 6 | 67,7 ms | sah+lengkap |
+| sangat_terkendala | 139 | 173 | berhasil | 2.121 | 0 | 18 | 44,2 ms | sah+lengkap |
+| mustahil | 12 | 24 | gagal | 25 | 5 | 0 | 1,2 ms | sah-parsial |
 
-Catatan jujur: varian sangat terkendala yang lebih keras (peluang ruang
-khusus 55–70%) mencapai `batas_waktu` 30–120 detik pada solver saat ini.
-Itu batas pencarian eksak yang nyata, bukan kegagalan diam-diam: status
-dan hasil parsialnya dilaporkan apa adanya. Perbaikan lokal deterministik
-adalah pekerjaan berikutnya sebelum kasus sekeras itu dijanjikan.
+Varian sangat terkendala yang lebih keras (kebutuhan ruang khusus
+55–70% alokasi) dulu mencapai `batas_waktu` 30 detik. Sejak Fase 3
+solver berjalan tiga fase dalam satu anggaran pengguna: pencarian
+eksak statis, perbaikan lokal min-conflicts deterministik ber-seed,
+lalu pencarian eksak MRV dinamis yang tetap bisa membuktikan
+`gagal`. Terukur seed 725: 65% berhasil 736,7 ms (dulu batas waktu
+30 detik), 70% terbukti `gagal` 33,1 ms lewat pangkas kapasitas
+ruang agregat. Kasus yang selesai di fase pertama hasilnya persis
+seperti solver lama, termasuk bobot lunaknya.
 
-## Benchmark grid besar (Fase 1)
+## Benchmark grid besar (Fase 1, diperbarui Fase 3)
 
 Kasus sintetis deterministik dari `buatKasusBesarSintetis` di
 `app/ui/logic.mjs` (data dummy generik, bukan data nyata): 5 hari,
@@ -107,10 +113,14 @@ headless shell; **bukan** perangkat Android kelas bawah dan bukan WebView Androi
 | Pindah + proyeksi + render ulang (peramban) | 86,2 ms | — |
 | Pilih kartu (peramban) | 0,7 ms | — |
 
-Catatan jujur: deteksi lama O(n²) terukur ±100 ms pada 1.000 kartu di
-mesin yang sama pada konsultasi Menara; indeks ember per slot
-menurunkannya ke orde milidetik. Render penuh 1.200 kartu masih
-±113 ms di mesin ini, jadi virtualisasi belum dikerjakan membabi
-buta: gerbangnya adalah pengukuran di perangkat Android kelas bawah.
-Hash dokumen di-cache per objek dokumen di antarmuka agar tidak
-dihitung ulang tiap render.
+Fase 3 membuat render grid inkremental: simpul kartu dipakai ulang,
+panel di luar grid dirender seperlunya, fokus dan animasi FLIP
+ditunda satu frame. Terukur di aplikasi nyata Chromium (mesin
+pengembangan yang sedang sibuk, jadi angka absolut kasar; yang
+mengikat adalah perbandingannya): pilih+lepas kartu 1.200 kartu
+992,2 → 2,7 ms, keyboard Enter+Escape 2.522,5 → 5,7 ms,
+ketuk-pindah+undo 1.696,8 → 280,7 ms, muat draf besar
+1.191,6 → 674,5 ms. `content-visibility` diuji dan tidak diadopsi:
+kemenangannya tidak konsisten dan tinggi kartu berubah.
+Virtualisasi belum terbukti perlu; gerbangnya tetap pengukuran di
+perangkat Android kelas bawah.

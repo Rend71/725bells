@@ -64,26 +64,31 @@ assertion. What binds is each case's node and time limit (see
 
 ## Latest verified results
 
-Official solver-proof run, seed 725, `--release` binary, local
-development machine. Times will differ on other machines; status, nodes,
+Official Phase 3 (performance) run, seed 725, `--release` binary,
+local development machine. Status, nodes, backtracks, and weight
+match the solver-proof run exactly; only the times changed
+(besar 2,328.9 → 67.7 ms, sangat_terkendala 1,260.9 → 44.2 ms). Times will differ on other machines; status, nodes,
 backtracks, and weight are deterministic.
 
 | Size | Units | Total hours | Status | Nodes | Backtracks | Soft weight | Time | Validator |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| kecil | 31 | 33 | berhasil | 89 | 0 | 0 | 10.8 ms | valid+complete |
-| menengah | 85 | 92 | berhasil | 505 | 0 | 4 | 143.2 ms | valid+complete |
-| besar | 178 | 218 | berhasil | 1,616 | 0 | 6 | 2,328.9 ms | valid+complete |
-| sangat_terkendala | 139 | 173 | berhasil | 2,121 | 0 | 18 | 1,260.9 ms | valid+complete |
+| kecil | 31 | 33 | berhasil | 89 | 0 | 0 | 5.4 ms | valid+complete |
+| menengah | 85 | 92 | berhasil | 505 | 0 | 4 | 21.8 ms | valid+complete |
+| besar | 178 | 218 | berhasil | 1,616 | 0 | 6 | 67.7 ms | valid+complete |
+| sangat_terkendala | 139 | 173 | berhasil | 2,121 | 0 | 18 | 44.2 ms | valid+complete |
 | mustahil | 12 | 24 | gagal | 25 | 5 | 0 | 0.5 ms | valid-partial |
 
-Honest note: a harder heavily-constrained variant (55–70% special-room
-probability) hits the `batas_waktu` of 30–120 seconds on the current
-solver. That is a real limit of exact search, not a silent failure: the
-status and partial result are reported as they are. Deterministic local
-improvement is the next piece of work before cases that hard are
-promised.
+A harder heavily-constrained variant (special-room demand on
+55-70% of allocations) used to hit the 30-second `batas_waktu`.
+Since Phase 3 the solver runs three phases inside one user budget:
+static exact search, deterministic seeded min-conflicts local
+repair, then dynamic-MRV exact search that can still prove
+`gagal`. Measured at seed 725: 65% succeeds in 736.7 ms (was a
+30-second timeout), 70% is proven `gagal` in 33.1 ms via aggregate
+room-capacity pruning. Cases that finish in the first phase return
+exactly the old solver's result, soft weight included.
 
-## Large-grid benchmark (Phase 1)
+## Large-grid benchmark (Phase 1, updated in Phase 3)
 
 Deterministic synthetic case from `buatKasusBesarSintetis` in
 `app/ui/logic.mjs` (generic dummy data, not real data): 5 days, 10
@@ -110,9 +115,14 @@ Chromium shell; **not** a low-end Android device and not an Android WebView):
 | Move + projection + re-render (browser) | 86.2 ms | — |
 | Select card (browser) | 0.7 ms | — |
 
-Honest note: the old O(n²) detection measured ~100 ms at 1,000 cards on
-the same machine during the Menara consultation; the per-slot bucket
-index brings it down to the order of milliseconds. A full render of
-1,200 cards is still ~113 ms on this machine, so virtualization has not
-been done blindly: its gate is measurement on a low-end Android device. The document hash is cached per document object in the UI so it
-is not recomputed on every render.
+Phase 3 makes grid rendering incremental: card nodes are reused,
+off-grid panels render on demand, and focus/FLIP defer one frame.
+Measured in the real app under Chromium (busy development machine,
+so absolute numbers are rough; the comparison is what binds):
+select+release at 1,200 cards 992.2 → 2.7 ms, keyboard
+Enter+Escape 2,522.5 → 5.7 ms, tap-to-move+undo
+1,696.8 → 280.7 ms, loading a large draft 1,191.6 → 674.5 ms.
+`content-visibility` was tested and not adopted: its win was
+inconsistent and card heights shifted. Virtualization is not yet
+proven necessary; its gate remains measurement on a low-end
+Android device.
