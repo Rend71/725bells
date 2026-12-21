@@ -1,0 +1,71 @@
+use jadwal_core::contoh::dummy;
+use jadwal_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
+use jadwal_core::json::{data_dari_json, data_ke_json, parse, serialisasi};
+use jadwal_core::model::JenisSlot;
+use jadwal_core::solver::{selesaikan, KonfigurasiSolver, StatusHasil};
+use jadwal_core::validasi::{ada_galat, validasi};
+
+#[test]
+fn dummy_valid_dan_terpecahkan() {
+    let data = dummy();
+    let masalah = validasi(&data);
+    assert!(!ada_galat(&masalah), "masalah: {masalah:?}");
+    let hasil = selesaikan(&data, &KonfigurasiSolver::default());
+    assert_eq!(hasil.status, StatusHasil::Berhasil, "alasan: {:?}", hasil.alasan_gagal);
+    // MAT 6 sesi, BHS 3, IPA 1, agama 2+2, OLA 3, SEN 1.
+    assert_eq!(hasil.penempatan.len(), 18);
+    // Tidak ada sesi menempati slot istirahat.
+    for p in &hasil.penempatan {
+        for slot_id in &p.slot_ids {
+            let slot = data.cari_slot(slot_id).unwrap();
+            assert_eq!(slot.jenis, JenisSlot::Belajar, "sesi {} di istirahat", p.alokasi_id);
+        }
+    }
+    // Kelompok agama mulai bersamaan per sesi.
+    for sesi in 0..2 {
+        let a = hasil
+            .penempatan
+            .iter()
+            .find(|p| p.alokasi_id == "A-AGM-A" && p.sesi_ke == sesi)
+            .unwrap();
+        let b = hasil
+            .penempatan
+            .iter()
+            .find(|p| p.alokasi_id == "A-AGM-B" && p.sesi_ke == sesi)
+            .unwrap();
+        assert_eq!(a.slot_mulai_id, b.slot_mulai_id);
+    }
+}
+
+#[test]
+fn roundtrip_json() {
+    let data = dummy();
+    let teks = serialisasi(&data_ke_json(&data));
+    let kembali = data_dari_json(&parse(&teks).unwrap()).unwrap();
+    assert_eq!(kembali, data);
+}
+
+#[test]
+fn roundtrip_csv() {
+    let data = dummy();
+    let teks = data_ke_csv(&data);
+    let kembali = data_dari_csv(&teks).unwrap();
+    assert_eq!(kembali, data);
+}
+
+#[test]
+fn json_csv_saling_konversi() {
+    let data = dummy();
+    let dari_csv = data_dari_csv(&data_ke_csv(&data)).unwrap();
+    let dari_json = data_dari_json(&parse(&serialisasi(&data_ke_json(&dari_csv))).unwrap()).unwrap();
+    assert_eq!(dari_json, data);
+}
+
+#[test]
+fn ekspor_penempatan_csv() {
+    let data = dummy();
+    let hasil = selesaikan(&data, &KonfigurasiSolver::default());
+    let csv = penempatan_ke_csv(&hasil.penempatan);
+    assert_eq!(csv.lines().count(), 1 + hasil.penempatan.len());
+    assert!(csv.starts_with("hari_id,slot_mulai_id,"));
+}

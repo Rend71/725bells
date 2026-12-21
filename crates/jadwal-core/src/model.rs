@@ -67,8 +67,9 @@ pub struct Rombel {
 
 /// Kelompok peserta generik: peminatan, kelompok agama, pilihan, dan
 /// sejenisnya. `jenis` teks bebas agar tidak mengunci taksonomi tertentu.
-/// `rombel_ids` menyatakan rombel asal anggotanya; dua peserta bentrok bila
-/// himpunan rombel asalnya beririsan (atau id-nya sama).
+/// `rombel_ids` menyatakan rombel asal anggotanya. Kelompok berjenis sama
+/// dianggap partisi murid yang saling lepas; lihat
+/// `Data::peserta_satuan_bentrok` untuk semantik bentrok lengkapnya.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kelompok {
     pub id: Id,
@@ -339,12 +340,36 @@ impl Data {
         BTreeSet::from([peserta_id.to_string()])
     }
 
-    /// Dua daftar peserta bentrok bila ada irisan rombel asal.
+    /// Dua peserta satuan bentrok menurut semantik partisi:
+    /// - rombel vs rombel: hanya bila id sama;
+    /// - rombel vs kelompok: bila rombel termasuk rombel asal kelompok
+    ///   (pelajaran rombel utuh tidak dapat sejajar dengan kelompoknya);
+    /// - kelompok vs kelompok: bila id sama, atau jenisnya berbeda dan
+    ///   berbagi rombel asal. Kelompok berjenis sama dianggap partisi
+    ///   murid yang saling lepas (mis. kelompok agama A dan B dari rombel
+    ///   yang sama dapat berjalan sejajar), sedangkan kelompok beda jenis
+    ///   berpotensi berbagi murid sehingga dianggap bentrok.
+    pub fn peserta_satuan_bentrok(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        let kelompok_a = self.kelompok.iter().find(|k| k.id == a);
+        let kelompok_b = self.kelompok.iter().find(|k| k.id == b);
+        match (kelompok_a, kelompok_b) {
+            (Some(ka), Some(kb)) => {
+                ka.jenis != kb.jenis
+                    && ka.rombel_ids.iter().any(|r| kb.rombel_ids.contains(r))
+            }
+            (Some(k), None) => k.rombel_ids.iter().any(|r| r == b),
+            (None, Some(k)) => k.rombel_ids.iter().any(|r| r == a),
+            (None, None) => false,
+        }
+    }
+
+    /// Dua daftar peserta bentrok bila ada pasangan satuan yang bentrok.
     pub fn peserta_bentrok(&self, a: &[Id], b: &[Id]) -> bool {
-        let asal_a: BTreeSet<Id> = a.iter().flat_map(|p| self.rombel_asal(p)).collect();
-        b.iter()
-            .flat_map(|p| self.rombel_asal(p))
-            .any(|r| asal_a.contains(&r))
+        a.iter()
+            .any(|x| b.iter().any(|y| self.peserta_satuan_bentrok(x, y)))
     }
 }
 
@@ -419,5 +444,21 @@ mod tests {
         });
         assert!(d.peserta_bentrok(&["K1".into()], &["R1".into()]));
         assert!(!d.peserta_bentrok(&["K1".into()], &["R2".into()]));
+        // Kelompok sejenis = partisi saling lepas; beda jenis = bentrok.
+        d.kelompok.push(Kelompok {
+            id: "K2".into(),
+            nama: "Kelompok 2".into(),
+            jenis: "peminatan".into(),
+            rombel_ids: vec!["R1".into()],
+        });
+        d.kelompok.push(Kelompok {
+            id: "K3".into(),
+            nama: "Kelompok 3".into(),
+            jenis: "agama".into(),
+            rombel_ids: vec!["R1".into()],
+        });
+        assert!(!d.peserta_bentrok(&["K1".into()], &["K2".into()]));
+        assert!(d.peserta_bentrok(&["K1".into()], &["K3".into()]));
+        assert!(d.peserta_bentrok(&["K1".into()], &["K1".into()]));
     }
 }
