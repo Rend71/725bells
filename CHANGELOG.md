@@ -1,5 +1,28 @@
 # Changelog
 
+## Belum dirilis — Fase 0+1: fondasi dokumen dan interaksi satu perintah
+
+- Dokumen kanonis berversi skema di `bells725-core::dokumen`: data
+  induk + penempatan + revisi + label parsial + status validator +
+  hash isi SHA-256 atas serialisasi kanonis yang byte-identik dengan
+  antarmuka (vektor uji bersama). Kunci unit stabil
+  alokasi+peserta+sesi menggantikan indeks larik. Draf, ekspor, dan
+  impor JSON membawa penempatan hasil solver dan pindahan manual;
+  berkas data polos lama tetap terbaca.
+- Satu proyeksi tampilan untuk grid/detail/tooltip/ekspor CSV
+  penempatan; indeks bentrok ember guru/peserta/ruang per slot.
+- Satu mesin perintah untuk seret Pointer Events (tekan-tahan sentuh
+  380 ms), ketuk-pindah, keyboard penuh, dialog "Pindah ke…", tukar
+  eksplisit, pakai hasil solver, dan terapkan impor — dengan undo/redo
+  perintah. Ghost kustom, snap sepanjang blok, pratinjau bentrok tiga
+  keadaan berpola + label teks beralasan, tooltip hover/fokus/peek,
+  toast ber-Urungkan, animasi transform/opacity + reduced-motion,
+  tema terjangkau ponsel.
+- Progres solver berfase bernama tanpa persen palsu; hasil solver
+  sebagai pratinjau Pakai/Buang. Benchmark grid sintetis 1.200/2.016
+  kartu terukur di mesin pengembangan (docs/benchmark.md); APK,
+  Windows, dan Poco X6 belum terverifikasi.
+
 ## Belum dirilis — prototipe Tauri lokal
 
 - Kulit aplikasi Tauri 2 di `app/`: frontend vanilla tanpa dependensi

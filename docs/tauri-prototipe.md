@@ -16,7 +16,8 @@ app/ui/            frontend vanilla HTML/CSS/JS (tanpa dependensi npm)
   index.html       kerangka lima tampilan: Jadwal, Alokasi, Susun, Data, Profil
   styles.css       token Institutional terang/gelap (docs/palet.md)
   app.js           keadaan antarmuka + pemanggilan perintah Tauri
-  logic.mjs        logika murni: bentrok, rencana pindah, pola blok, alamat
+  logic.mjs        logika murni: dokumen kanonis + hash, indeks bentrok,
+                   pratinjau pindah, mesin perintah, proyeksi bersama
   i18n.mjs         kamus lokal ID/EN + pemetaan pesan Rust (tanpa pustaka)
   dummy-data.js    data dummy + hasil demo untuk mode peramban cadangan
 app/src-tauri/     crate aplikasi (workspace terpisah dari inti)
@@ -24,7 +25,8 @@ app/src-tauri/     crate aplikasi (workspace terpisah dari inti)
   src/layanan.rs   logika layanan bebas Tauri, teruji unit
   tauri.conf.json  jendela, CSP, bundel Linux
   capabilities/    izin minimal (event progres saja)
-app/tests/         uji logika antarmuka (node --test)
+app/tests/         uji logika antarmuka (node --test) + benchmark grid
+                   besar sintetis (benchmark-grid.mjs/.html)
 ```
 
 Crate aplikasi sengaja berada di workspace terpisah: `bells725-core` dan
@@ -75,8 +77,9 @@ tidak ada klaim solver berjalan di peramban.
 | `benchmark` | kasus dummy kecil/menengah/besar/mustahil seed tertentu |
 | `validasi_teks` | validasi JSON/CSV tanpa mengubah keadaan |
 | `impor_dry_run` | parse + validasi + diff; tidak menerapkan apa pun |
-| `ekspor_teks` | ekspor JSON/CSV eksplisit |
-| `simpan_draf`/`muat_draf`/`daftar_draf` | draf JSON lokal di folder data aplikasi |
+| `ekspor_teks` | ekspor dokumen kanonis/JSON/CSV eksplisit |
+| `validasi_dokumen` | putusan validator independen atas penempatan dokumen |
+| `simpan_draf`/`muat_draf`/`daftar_draf` | draf dokumen kanonis lokal (data + penempatan + revisi) |
 | `periksa_alamat_server` | validasi bentuk alamat HTTPS + sidik konfigurasi, tanpa koneksi |
 
 ## Gerbang bukti
@@ -104,17 +107,48 @@ tidak ada klaim solver berjalan di peramban.
   empat bayangan, Pure CSS tentang tombol taktil, dan Sean Geng tentang
   tombol candy/hardware; CSS 725Bells ditulis sendiri dan ditahan pada
   rasa institusional, bukan skeuomorfisme perangkat keras.
-- **Interaksi**: ketuk kartu lalu ketuk slot tujuan, seret-dan-letakkan
-  HTML5, urungkan, filter peserta, detail kartu. Bentrok guru/peserta/
-  ruang ditandai ikon ⚠ + label teks + daftar pesan, bukan hanya warna.
-  Blok yang melintasi istirahat ditolak dengan alasan.
+- **Dokumen kanonis (Fase 0)**: keadaan jadwal adalah dokumen berversi
+  skema berisi data induk **dan** penempatan, revisi, label parsial,
+  status validator, dan hash isi SHA-256 atas serialisasi kanonis yang
+  byte-identik antara Rust (`bells725-core::dokumen`) dan antarmuka
+  (vektor uji bersama atas dummy). Identitas kartu adalah kunci unit
+  stabil alokasi+peserta+sesi, bukan indeks larik. Draf, ekspor dokumen,
+  dan impor JSON dokumen membawa penempatan; draf data polos lama tetap
+  terbaca dan dimigrasikan. Satu proyeksi tampilan (`proyeksiTampilan`)
+  memberi makan grid, panel detail, tooltip, dan ekspor CSV penempatan.
+  Indeks bentrok ember guru/peserta/ruang per slot menggantikan scan
+  pasangan O(n²).
+- **Interaksi satu perintah (Fase 1)**: seret Pointer Events
+  (mouse/sentuh/pena satu jalur; tekan-tahan sentuh 380 ms agar gulir
+  bebas, ambang mouse 4 px, Esc/`pointercancel` batal bersih),
+  ketuk-pindah permanen, keyboard penuh (roving tabindex, panah, Enter
+  ambil/letakkan, Esc, Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y), dan dialog
+  "Pindah ke…" hari+jam semuanya menghasilkan perintah yang sama
+  (`pindah`/`tukar`/`terapkan-penempatan`/`ganti-data`) dengan
+  undo/redo perintah. Ghost kustom mengikuti pointer, snap preview
+  merentang sepanjang blok, dan chip status membedakan tiga keadaan
+  pratinjau — bersih, bentrok lunak boleh dengan konfirmasi eksplisit
+  beralasan tertulis, invalid keras ditolak beralasan — dengan pola
+  arsir + label teks, bukan warna saja. Slot terisi dapat dituju;
+  tukar posisi hanya ditawarkan eksplisit, tidak pernah diam-diam.
+  Tooltip hover berjeda (450 ms, hangat 80 ms), fokus keyboard dengan
+  `aria-describedby`, dan peek tekan-tahan ponsel; informasi yang sama
+  ada di panel detail. Toast membawa tombol Urungkan. Animasi hanya
+  transform/opacity 120–280 ms dan `prefers-reduced-motion`
+  mematikannya. Tombol tema terjangkau dari ponsel.
 - **Solver di perangkat**: perintah Tauri memanggil `bells725-core` di
-  utas pekerja, progres berkala, batas waktu, pembatalan kooperatif,
-  status/node/backtrack/bobot/waktu, putusan validator independen.
-  Hasil parsial berlabel diagnosis, bukan jadwal jadi.
+  utas pekerja, progres berfase bernama (Menyiapkan/Mencari/
+  Memvalidasi/Selesai/Parsial) dengan node/backtrack/kedalaman/
+  terdalam/waktu/batas dan tombol Berhenti — tanpa persen palsu;
+  batang menunjukkan kedalaman pencarian, bukan persen selesai. Hasil
+  masuk sebagai pratinjau Pakai hasil/Buang hasil dan tidak menimpa
+  draf diam-diam (pengecualian jujur: grid kosong saat muat awal,
+  hasil diterapkan sebagai perintah yang dapat diurungkan). Hasil
+  parsial berlabel diagnosis, bukan jadwal jadi.
 - **Offline**: data dummy, solver, benchmark, impor/ekspor, dan draf
-  lokal bekerja tanpa jaringan. Nama draf disaring ketat dan penulisan
-  atomik (berkas sementara lalu ganti nama).
+  dokumen lokal bekerja tanpa jaringan; penempatan hasil solver dan
+  pindahan manual ikut tersimpan dan termuat. Nama draf disaring ketat,
+  penulisan atomik, hash dokumen diverifikasi saat muat.
 - **Setup profil aman (dummy)**: mode lokal vs alamat server HTTPS
   masukan pengguna; skema non-HTTPS, kredensial tertanam di URL, query/
   fragmen, dan port tidak sah ditolak; alamat lokal/privat diperingatkan;
@@ -144,12 +178,19 @@ saat build: Tauri 2.13.1, tauri-build 2.8.1, Wry 0.58.2, WebKitGTK sistem
 
 ## Batas yang belum terverifikasi
 
-- Android APK, Windows EXE/MSI, dan bundel Linux rilis belum dibangun
-  pada tahap ini; yang dibuktikan adalah aplikasi desktop Linux lokal.
-- WebView perangkat kelas bawah (Android lama, RAM kecil) belum diuji:
-  grid sangat besar (1.000+ kartu) masih dirender penuh tanpa
-  virtualisasi, dan perilaku seret sentuh di WebView Android belum
-  terbukti. Jalur ketuk-pindah adalah cadangan yang sudah teruji logikanya.
+- Android APK dan Windows EXE/MSI belum terverifikasi: mesin
+  pengembangan tahap ini tidak punya Android SDK/NDK, target Rust
+  Android/Windows, maupun mingw, jadi smoke build keduanya tidak
+  dijalankan dan tidak dikarang. Yang dibuktikan adalah frontend di
+  peramban headless dan logika layanan Rust teruji unit; crate Tauri
+  penuh juga tidak terkompilasi di mesin ini karena `gdk-3.0` sistem
+  tidak ada (layanan diuji lewat crate uji mandiri di atas
+  `bells725-core`).
+- WebView perangkat kelas bawah dan Poco X6 belum diuji: grid 1.200
+  kartu terukur di mesin pengembangan (lihat `docs/benchmark.md`),
+  masih dirender penuh tanpa virtualisasi, dan seret sentuh di WebView
+  Android belum terbukti. Ketuk-pindah dan keyboard adalah jalur
+  cadangan yang teruji.
 - Font Plus Jakarta Sans belum dibundel (lisensi OFL; bundel menyusul
   agar offline penuh); sementara memakai tumpukan font sistem.
 - Penyimpanan token aman platform baru berupa desain/abstraksi; belum
@@ -159,10 +200,12 @@ saat build: Tauri 2.13.1, tauri-build 2.8.1, Wry 0.58.2, WebKitGTK sistem
 
 ## Langkah berikut
 
-1. Uji grid 1.000+ kartu dan virtualisasi; ukur di perangkat kelas bawah.
-2. Bundel font, ikon multiukuran, dan paket Linux; lalu Tauri Android
-   dengan gerbang sentuh/offline/token yang sama.
-3. Editor data induk sederhana di atas validasi inti.
+1. Ukur grid 1.000+ kartu di Poco X6/perangkat kelas bawah; virtualisasi
+   hanya bila angka membuktikannya (Fase 3 bergerbang ukur).
+2. Smoke APK debug dan build Windows di mesin ber-toolchain; bundel
+   font dan ikon multiukuran; gerbang sentuh/offline/token yang sama.
+3. Editor data induk + alokasi di atas dokumen dan mesin perintah
+   (Fase 2).
 4. Backend referensi + setup profil nyata (verifikasi identitas layanan
    sebelum kredensial), token di penyimpanan aman platform.
 5. Impor XML resmi dan ekspor lembar kerja eksplisit; sinkronisasi

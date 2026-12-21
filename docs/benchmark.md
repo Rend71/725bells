@@ -77,3 +77,38 @@ khusus 55–70%) mencapai `batas_waktu` 30–120 detik pada solver saat ini.
 Itu batas pencarian eksak yang nyata, bukan kegagalan diam-diam: status
 dan hasil parsialnya dilaporkan apa adanya. Perbaikan lokal deterministik
 adalah pekerjaan berikutnya sebelum kasus sekeras itu dijanjikan.
+
+## Benchmark grid besar (Fase 1)
+
+Kasus sintetis deterministik dari `buatKasusBesarSintetis` di
+`app/ui/logic.mjs` (data dummy generik, bukan data nyata): 5 hari,
+10 slot belajar + istirahat, guru/ruang dipakai bersama sehingga
+bentrok sungguhan terjadi. Jalankan:
+
+```sh
+node app/tests/benchmark-grid.mjs
+# render DOM: buka app/tests/benchmark-grid.html lewat server statis
+```
+
+Terukur 21 Desember 2026 di mesin pengembangan ini (Node 24, Chromium
+headless shell; **bukan** Poco X6 dan bukan WebView Android):
+
+| Ukuran | 1.200 kartu | 2.016 kartu |
+| --- | ---: | ---: |
+| Buat indeks bentrok | 1,6 ms | 3,8 ms |
+| Deteksi bentrok terindeks (642 / 2.355 bentrok) | 3,3 ms | 3,9 ms |
+| Proyeksi tampilan | 6,1 ms | 10,0 ms |
+| Pratinjau pindah ×100 | 1,4 ms | 1,9 ms |
+| Perintah pindah + urungkan ×100 | 30,1 ms | 49,2 ms |
+| Hash dokumen penuh | 50,2 ms | 47,1 ms |
+| Render DOM (proyeksi + 1.200 kartu, peramban) | 112,8 ms | — |
+| Pindah + proyeksi + render ulang (peramban) | 86,2 ms | — |
+| Pilih kartu (peramban) | 0,7 ms | — |
+
+Catatan jujur: deteksi lama O(n²) terukur ±100 ms pada 1.000 kartu di
+mesin yang sama pada konsultasi Menara; indeks ember per slot
+menurunkannya ke orde milidetik. Render penuh 1.200 kartu masih
+±113 ms di mesin ini, jadi virtualisasi belum dikerjakan membabi
+buta: gerbangnya adalah pengukuran di Poco X6/perangkat kelas bawah.
+Hash dokumen di-cache per objek dokumen di antarmuka agar tidak
+dihitung ulang tiap render.
