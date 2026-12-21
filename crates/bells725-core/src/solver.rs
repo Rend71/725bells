@@ -262,15 +262,13 @@ fn alasan_tolak(
     unit: &Unit,
     kandidat: &Kandidat,
     terpasang: &[Penempatan],
+    tumpang_tindih: &[&Penempatan],
+    aturan_keras_relevan: &[usize],
 ) -> Vec<String> {
     let alokasi = &data.alokasi[unit.alokasi_idx];
     let mut alasan = Vec::new();
 
-    for p in terpasang {
-        let tumpang = p.slot_ids.iter().any(|s| kandidat.slot_ids.contains(s));
-        if !tumpang {
-            continue;
-        }
+    for p in tumpang_tindih {
         for g in &alokasi.guru_ids {
             if p.guru_ids.contains(g) {
                 alasan.push(format!("bentrok guru {g} dengan alokasi {}", p.alokasi_id));
@@ -342,7 +340,8 @@ fn alasan_tolak(
         }
     }
 
-    for aturan in data.aturan.iter().filter(|a| a.kekuatan == Kekuatan::Keras) {
+    for &indeks_aturan in aturan_keras_relevan {
+        let aturan = &data.aturan[indeks_aturan];
         match &aturan.jenis {
             AturanJenis::Larangan {
                 subjek,
@@ -553,8 +552,27 @@ fn ke_penempatan(data: &Data, unit: &Unit, kandidat: &Kandidat) -> Penempatan {
 /// Hitung pelanggaran aturan lunak atas sekumpulan penempatan (boleh
 /// parsial; dipakai juga untuk mengurutkan kandidat).
 pub fn pelanggaran_lunak(data: &Data, penempatan: &[Penempatan]) -> Vec<Pelanggaran> {
+    pelanggaran_lunak_terfilter(data, penempatan, None)
+}
+
+/// Seperti `pelanggaran_lunak`, tetapi hanya aturan pada indeks yang
+/// disebut. Dipakai solver untuk menghitung delta kandidat tanpa menilai
+/// ulang aturan yang tidak mungkin berubah oleh kandidat itu.
+fn pelanggaran_lunak_terfilter(
+    data: &Data,
+    penempatan: &[Penempatan],
+    hanya_indeks: Option<&[usize]>,
+) -> Vec<Pelanggaran> {
     let mut hasil = Vec::new();
-    for aturan in data.aturan.iter().filter(|a| a.kekuatan == Kekuatan::Lunak) {
+    for (indeks, aturan) in data.aturan.iter().enumerate() {
+        if aturan.kekuatan != Kekuatan::Lunak {
+            continue;
+        }
+        if let Some(daftar) = hanya_indeks {
+            if !daftar.contains(&indeks) {
+                continue;
+            }
+        }
         let mut tambah = |bobot: u32, pesan: String| {
             hasil.push(Pelanggaran {
                 aturan_id: aturan.id.clone(),
@@ -764,11 +782,54 @@ pub fn pelanggaran_lunak(data: &Data, penempatan: &[Penempatan]) -> Vec<Pelangga
     hasil
 }
 
+/// Indeks aturan berkekuatan tertentu yang dapat dipengaruhi unit ini.
+/// Aturan lain tidak mungkin berubah oleh penempatan unit ini, sehingga
+/// aman dilewati pada jalur panas pencarian.
+fn aturan_relevan(
+    data: &Data,
+    unit: &Unit,
+    kandidat: &[Kandidat],
+    kekuatan: Kekuatan,
+) -> Vec<usize> {
+    let alokasi = &data.alokasi[unit.alokasi_idx];
+    let subjek_relevan = |subjek: &Subjek| -> bool {
+        match subjek {
+            Subjek::Ruang(id) => kandidat
+                .iter()
+                .any(|k| k.ruang_id.as_deref() == Some(id.as_str())),
+            _ => subjek_cocok(data, subjek, alokasi, &unit.peserta, &None),
+        }
+    };
+    data.aturan
+        .iter()
+        .enumerate()
+        .filter(|(_, aturan)| aturan.kekuatan == kekuatan)
+        .filter(|(_, aturan)| match &aturan.jenis {
+            AturanJenis::Larangan { subjek, .. }
+            | AturanJenis::BatasHari { subjek, .. }
+            | AturanJenis::BatasJam { subjek, .. }
+            | AturanJenis::Preferensi { subjek, .. }
+            | AturanJenis::MaksJp { subjek, .. } => subjek_relevan(subjek),
+            AturanJenis::TidakHariSama { alokasi_ids }
+            | AturanJenis::MulaiBersamaan { alokasi_ids } => alokasi_ids.contains(&alokasi.id),
+            AturanJenis::Berurutan { sebelum, sesudah } => {
+                sebelum == &alokasi.id || sesudah == &alokasi.id
+            }
+            AturanJenis::Distribusi { alokasi_id, .. } => alokasi_id == &alokasi.id,
+        })
+        .map(|(indeks, _)| indeks)
+        .collect()
+}
+
 struct Pencari<'a> {
     data: &'a Data,
     units: Vec<Unit>,
     kandidat: Vec<Vec<Kandidat>>,
     terpasang: Vec<Penempatan>,
+    /// Indeks penempatan per slot, untuk cek bentrok tanpa memindai semua.
+    per_slot: BTreeMap<Id, Vec<usize>>,
+    aturan_keras_relevan: Vec<Vec<usize>>,
+    aturan_lunak_relevan: Vec<Vec<usize>>,
     batas_node: u64,
     batas_waktu: Option<Duration>,
     token_batal: Option<TokenBatal>,
@@ -827,6 +888,43 @@ impl<'a> Pencari<'a> {
         }
     }
 
+    fn pasang(&mut self, penempatan: Penempatan) {
+        let indeks = self.terpasang.len();
+        for slot_id in &penempatan.slot_ids {
+            self.per_slot
+                .entry(slot_id.clone())
+                .or_default()
+                .push(indeks);
+        }
+        self.terpasang.push(penempatan);
+    }
+
+    fn lepas(&mut self) {
+        if let Some(penempatan) = self.terpasang.pop() {
+            let indeks = self.terpasang.len();
+            for slot_id in &penempatan.slot_ids {
+                if let Some(daftar) = self.per_slot.get_mut(slot_id) {
+                    daftar.retain(|&i| i != indeks);
+                }
+            }
+        }
+    }
+
+    fn tumpang_tindih(&self, kandidat: &Kandidat) -> Vec<&Penempatan> {
+        let mut indeks: Vec<usize> = Vec::new();
+        for slot_id in &kandidat.slot_ids {
+            if let Some(daftar) = self.per_slot.get(slot_id) {
+                for &i in daftar {
+                    if !indeks.contains(&i) {
+                        indeks.push(i);
+                    }
+                }
+            }
+        }
+        indeks.sort_unstable();
+        indeks.iter().map(|&i| &self.terpasang[i]).collect()
+    }
+
     fn catat_alasan(&mut self, kedalaman: usize, alasan: Vec<String>) {
         if kedalaman > self.kedalaman_alasan
             || (kedalaman == self.kedalaman_alasan && self.alasan_terdalam.is_empty())
@@ -840,19 +938,28 @@ impl<'a> Pencari<'a> {
     /// (JP alokasi yang sama pada hari itu), lalu posisi waktu, lalu ruang.
     fn kandidat_terurut(&self, idx: usize) -> Vec<Kandidat> {
         let unit = &self.units[idx];
-        let bobot_awal: u32 = pelanggaran_lunak(self.data, &self.terpasang)
-            .iter()
-            .map(|p| p.bobot)
-            .sum();
+        let relevan = &self.aturan_lunak_relevan[idx];
+        let bobot_awal: u32 = if relevan.is_empty() {
+            0
+        } else {
+            pelanggaran_lunak_terfilter(self.data, &self.terpasang, Some(relevan))
+                .iter()
+                .map(|p| p.bobot)
+                .sum()
+        };
         let mut dinilai: Vec<(u32, u32, u32, u32, String, Kandidat)> = self.kandidat[idx]
             .iter()
             .map(|k| {
-                let mut coba = self.terpasang.clone();
-                coba.push(ke_penempatan(self.data, unit, k));
-                let bobot: u32 = pelanggaran_lunak(self.data, &coba)
-                    .iter()
-                    .map(|p| p.bobot)
-                    .sum();
+                let bobot: u32 = if relevan.is_empty() {
+                    0
+                } else {
+                    let mut coba = self.terpasang.clone();
+                    coba.push(ke_penempatan(self.data, unit, k));
+                    pelanggaran_lunak_terfilter(self.data, &coba, Some(relevan))
+                        .iter()
+                        .map(|p| p.bobot)
+                        .sum()
+                };
                 let jp_hari_ini: u32 = self
                     .terpasang
                     .iter()
@@ -888,7 +995,15 @@ impl<'a> Pencari<'a> {
                 if self.pemeriksaan % 512 == 0 && self.cek_berhenti() {
                     return Some("pencarian dihentikan".into());
                 }
-                let alasan = alasan_tolak(self.data, &unit, &k, &self.terpasang);
+                let tumpang = self.tumpang_tindih(&k);
+                let alasan = alasan_tolak(
+                    self.data,
+                    &unit,
+                    &k,
+                    &self.terpasang,
+                    &tumpang,
+                    &self.aturan_keras_relevan[idx],
+                );
                 if alasan.is_empty() {
                     ada = true;
                     break;
@@ -946,29 +1061,36 @@ impl<'a> Pencari<'a> {
             } else if self.node % 128 == 0 && self.cek_berhenti() {
                 return false;
             }
-            let alasan = alasan_tolak(self.data, &unit, &kandidat, &self.terpasang);
+            let tumpang = self.tumpang_tindih(&kandidat);
+            let alasan = alasan_tolak(
+                self.data,
+                &unit,
+                &kandidat,
+                &self.terpasang,
+                &tumpang,
+                &self.aturan_keras_relevan[idx],
+            );
             if !alasan.is_empty() {
                 for a in alasan {
                     *hitung_alasan.entry(a).or_default() += 1;
                 }
                 continue;
             }
-            self.terpasang
-                .push(ke_penempatan(self.data, &unit, &kandidat));
+            self.pasang(ke_penempatan(self.data, &unit, &kandidat));
             if let Some(sebab) = self.maju_masih_mungkin(idx + 1) {
                 if self.berhenti.is_some() {
-                    self.terpasang.pop();
+                    self.lepas();
                     return false;
                 }
                 self.catat_alasan(idx + 1, vec![sebab]);
-                self.terpasang.pop();
+                self.lepas();
                 self.backtrack += 1;
                 continue;
             }
             if self.cari(idx + 1) {
                 return true;
             }
-            self.terpasang.pop();
+            self.lepas();
             self.backtrack += 1;
         }
         if !hitung_alasan.is_empty() {
@@ -1061,11 +1183,24 @@ pub fn selesaikan_dengan_progres(
     units = urutan.iter().map(|&i| units[i].clone()).collect();
     kandidat = urutan.iter().map(|&i| kandidat[i].clone()).collect();
 
+    let aturan_keras_relevan: Vec<Vec<usize>> = units
+        .iter()
+        .zip(kandidat.iter())
+        .map(|(unit, kandidat)| aturan_relevan(data, unit, kandidat, Kekuatan::Keras))
+        .collect();
+    let aturan_lunak_relevan: Vec<Vec<usize>> = units
+        .iter()
+        .zip(kandidat.iter())
+        .map(|(unit, kandidat)| aturan_relevan(data, unit, kandidat, Kekuatan::Lunak))
+        .collect();
     let mut pencari = Pencari {
         data,
         units,
         kandidat,
         terpasang: Vec::new(),
+        per_slot: BTreeMap::new(),
+        aturan_keras_relevan,
+        aturan_lunak_relevan,
         batas_node: konfigurasi.batas_node,
         batas_waktu: konfigurasi.batas_waktu,
         token_batal: konfigurasi.token_batal.clone(),
