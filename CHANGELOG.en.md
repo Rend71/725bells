@@ -2,6 +2,17 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Phase 5: packaging
+
+- GitHub Actions CI: Linux/Windows/macOS CLI, Tauri Linux
+  deb/AppImage and Windows MSI/NSIS bundles, Android debug APK.
+  Artifacts are unsigned.
+- Local Linux package proven: `scripts/package-linux.sh` builds
+  the release CLI + static UI + SHA256SUMS.
+- This development machine has no GTK/Android SDK/Windows, so
+  local bundles beyond the Linux CLI are not proven here.
+  Details: docs/packaging.en.md.
+
 ## Unreleased — Phase 4: multi-path print/share/export
 
 - Pure print-page model in logic.mjs: all, per participant group,

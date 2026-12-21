@@ -2,6 +2,17 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — Fase 5: packaging
+
+- CI GitHub Actions: CLI Linux/Windows/macOS, bundle Tauri Linux
+  deb/AppImage dan Windows MSI/NSIS, APK debug Android. Artefak
+  belum ditandatangani.
+- Paket Linux lokal terbukti: `scripts/package-linux.sh` membangun
+  CLI release + UI statis + SHA256SUMS.
+- Mesin pengembangan ini tidak punya GTK/Android SDK/Windows,
+  jadi bundle lokal selain CLI Linux belum terbukti di sini.
+  Rincian: docs/packaging.md.
+
 ## Belum dirilis — Fase 4: print/share/ekspor multi-jalur
 
 - Model halaman cetak murni di logic.mjs: semua, per kelompok

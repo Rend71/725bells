@@ -1,0 +1,79 @@
+# Build lintas platform 725Bells. CI adalah jalur packaging resmi
+# untuk bundle Tauri; mesin pengembangan lokal mungkin tidak punya
+# GTK/Android SDK/Windows. Artefak belum ditandatangani.
+# EN: Cross-platform builds. CI is the official packaging path for Tauri bundles; local dev machines may lack GTK/Android SDK/Windows. Artifacts are unsigned.
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+      - run: cargo build --release -p bells725-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 725bells-cli-${{ matrix.os }}
+          path: |
+            target/release/725bells
+            target/release/725bells.exe
+          if-no-files-found: ignore
+  tauri-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Bundle
+        working-directory: app/src-tauri
+        run: cargo tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 725bells-desktop-${{ matrix.os }}
+          path: app/src-tauri/target/release/bundle/**
+          if-no-files-found: warn
+  android-debug:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Android init and debug APK
+        working-directory: app/src-tauri
+        run: |
+          cargo tauri android init --ci
+          cargo tauri android build --debug --apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 725bells-android-debug-apk
+          path: app/src-tauri/gen/android/app/build/outputs/apk/**
+          if-no-files-found: warn
