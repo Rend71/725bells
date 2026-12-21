@@ -232,6 +232,15 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
 }
 
 fn main() -> ExitCode {
+    // Pipa tertutup (mis. `jadwal demo | head`) harus mengakhiri proses
+    // dengan tenang, bukan panic broken-pipe dari println!.
+    #[cfg(unix)]
+    unsafe {
+        extern "C" {
+            fn signal(signum: i32, handler: usize) -> usize;
+        }
+        signal(13, 0); // SIGPIPE -> SIG_DFL
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match jalankan(&args) {
         Ok(kode) => ExitCode::from(kode),
