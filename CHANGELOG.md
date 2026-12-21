@@ -1,5 +1,38 @@
 # Changelog
 
+## Belum dirilis — Fase 2: editor data induk + alokasi, kunci sel, cetak/ekspor
+
+- Editor CRUD guru/mapel/rombel/kelompok peserta/ruang/alokasi di tab
+  Editor: alokasi terpisah vs gabungan paralel, blok angka dengan pola
+  sesi langsung, hapus berujukan ditolak beralasan, kartu yang tidak
+  lagi cocok dengan data baru gugur terhitung dan dilaporkan. Semua
+  suntingan adalah perintah `sunting-data` pada mesin perintah yang
+  sama (undo/redo bersama pindah/tukar/solver/impor).
+- Impor massal CSV/JSON per jenis data: dry-run diff
+  tambah/ubah/tetap/galat per baris, terapkan hanya atas konfirmasi
+  manusia, baris galat menghalangi penerapan.
+- Matriks beban guru × peserta dan beban peserta melawan kapasitas
+  slot; pemeriksaan kelayakan syarat-perlu (kapasitas slot vs JP,
+  guru mustahil bentrok sesudah larangan/batas keras, ruang penuh/
+  kecil, blok tidak muat) di `bells725-core::kelayakan` dengan cermin
+  antarmuka berkode sama; daftar belum terpasang di tab Jadwal.
+- Kunci sel: dokumen kanonis naik ke skema v2 membawa daftar kunci
+  unit (v1 tetap terbaca); solver menyaring kandidat unit terkunci
+  menjadi posisinya persis dan menolak kunci asing beralasan, pindah
+  manual/seret/keyboard/dialog menghormati kunci, kunci ikut
+  tersimpan di draf/ekspor/impor.
+- Autosave draf dokumen kanonis ber-debounce sesudah perintah
+  pengguna (muat awal dummy tidak menimpa autosave lama; autosave
+  ditawarkan untuk dimuat, tidak dimuat diam-diam).
+- Print/share/ekspor multi-jalur dari proyeksi yang sama: cetak HTML
+  matriks (dialog cetak = jalur PDF), CSV matriks, Excel .xlsx
+  SpreadsheetML tanpa pustaka, CSV penempatan, JSON dokumen, dan
+  lembar bagikan platform dengan cadangan unduh berkas. Uji setara
+  sel per sel CSV↔XLSX↔matriks dan ekspor→urai balik; XLSX juga
+  dibaca LibreOffice dan dibandingkan sel per sel tanpa beda.
+  Share sheet perangkat nyata, APK, Windows, dan Poco X6 belum
+  terverifikasi.
+
 ## Belum dirilis — Fase 0+1: fondasi dokumen dan interaksi satu perintah
 
 - Dokumen kanonis berversi skema di `bells725-core::dokumen`: data

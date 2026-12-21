@@ -32,8 +32,10 @@ impor/ekspor JSON dan CSV dengan batas payload, contoh dummy, desain
 sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe, fungsi
 perencana, dan dokumen — belum menghubungkan akun apa pun), serta
 prototipe kulit aplikasi Tauri lokal di `app/` (grid jadwal responsif
-terang/gelap, solver di perangkat, draf offline, setup profil server
-dummy; belum login jaringan dan belum rilis platform).
+terang/gelap ID/EN, editor data induk + alokasi, kunci sel, autosave,
+cetak/ekspor CSV/Excel/JSON dari satu proyeksi, solver di perangkat,
+draf offline, setup profil server dummy; belum login jaringan dan
+belum rilis platform).
 
 ## Struktur
 

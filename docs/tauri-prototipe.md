@@ -1,9 +1,11 @@
 # Prototipe Tauri 725Bells
 
 Status: prototipe kulit aplikasi lintas platform untuk membuktikan Tauri
-sebagai antarmuka 725Bells di atas `bells725-core`. Bukan aplikasi final:
-belum ada login jaringan, sinkronisasi lembar kerja, editor data induk
-lengkap, atau rilis bertanda tangan.
+sebagai antarmuka 725Bells di atas `bells725-core`. Fase 0+1 (dokumen
+kanonis, interaksi satu perintah) dan Fase 2 (editor data induk +
+alokasi, kunci sel, autosave, cetak/ekspor multi-jalur) selesai di
+mesin pengembangan. Bukan aplikasi final: belum ada login jaringan,
+sinkronisasi lembar kerja, atau rilis bertanda tangan.
 
 Build publik tetap steril: tanpa alamat server, identitas organisasi,
 logo/palet khas, data pengguna, atau kredensial tertanam. Semua data pada
@@ -158,6 +160,34 @@ tidak ada klaim solver berjalan di peramban.
 - **Impor/ekspor eksplisit**: dry-run diff per entitas, terapkan hanya
   atas konfirmasi manusia, galat validasi menolak impor. Tidak ada
   OAuth/lembar kerja jaringan pada prototipe.
+- **Editor data induk + alokasi (Fase 2)**: tab Editor berisi CRUD
+  guru/mapel/rombel/kelompok peserta/ruang/alokasi (mode terpisah vs
+  gabungan paralel, blok angka berpola sesi langsung), impor massal
+  CSV/JSON per jenis data dengan dry-run diff tambah/ubah/tetap/galat
+  per baris, matriks beban guru × peserta, beban peserta melawan
+  kapasitas slot, dan pemeriksaan kelayakan syarat-perlu
+  (`bells725-core::kelayakan`, cermin antarmuka berkode sama). Hapus
+  entitas berujukan ditolak beralasan; kartu yang gugur karena data
+  berubah dihitung, dilaporkan, dan masuk daftar belum terpasang.
+  Semua suntingan melewati mesin perintah yang sama dengan
+  pindah/tukar/solver/impor, jadi undo/redo dan autosave tidak
+  bercabang. Autosave ber-debounce sesudah perintah pengguna; muat
+  awal dummy tidak menimpa autosave lama dan autosave ditawarkan,
+  tidak dimuat diam-diam.
+- **Kunci sel (Fase 2)**: dokumen kanonis skema v2 membawa daftar
+  kunci unit (v1 terbaca dan dimigrasikan). Solver menyaring
+  kandidat unit terkunci menjadi posisinya persis dan menolak kunci
+  asing beralasan tertulis; seret, ketuk-pindah, keyboard, dan dialog
+  menolak memindah kartu terkunci. Kunci ikut draf, ekspor, dan impor.
+- **Cetak/bagikan/ekspor multi-jalur (Fase 2)**: satu matriks dari
+  proyeksi yang sama memberi makan cetak HTML (dialog cetak adalah
+  jalur PDF), CSV matriks, Excel .xlsx SpreadsheetML tanpa pustaka,
+  CSV penempatan, dan JSON dokumen; tombol Bagikan memakai lembar
+  bagikan platform bila ada dan jatuh ke unduh berkas bila tidak.
+  Uji kesetaraan sel per sel CSV↔XLSX↔matriks dan ekspor→urai balik
+  berjalan di uji logika; XLSX juga dibaca LibreOffice dan
+  dibandingkan tanpa beda sel. PDF mandiri di luar dialog cetak dan
+  share sheet perangkat nyata belum terverifikasi.
 
 ## Keamanan dependensi
 
@@ -204,9 +234,8 @@ saat build: Tauri 2.13.1, tauri-build 2.8.1, Wry 0.58.2, WebKitGTK sistem
    hanya bila angka membuktikannya (Fase 3 bergerbang ukur).
 2. Smoke APK debug dan build Windows di mesin ber-toolchain; bundel
    font dan ikon multiukuran; gerbang sentuh/offline/token yang sama.
-3. Editor data induk + alokasi di atas dokumen dan mesin perintah
-   (Fase 2).
-4. Backend referensi + setup profil nyata (verifikasi identitas layanan
+3. Backend referensi + setup profil nyata (verifikasi identitas layanan
    sebelum kredensial), token di penyimpanan aman platform.
-5. Impor XML resmi dan ekspor lembar kerja eksplisit; sinkronisasi
-   mengikuti `docs/sinkronisasi.md`.
+4. Impor XML resmi; sinkronisasi mengikuti `docs/sinkronisasi.md`.
+5. PDF mandiri deterministik dan share sheet perangkat nyata sesudah
+   smoke build platform (Fase 4 lanjutan).
