@@ -1,0 +1,29 @@
+[package]
+name = "bells725-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.74"
+description = "Prototipe kulit aplikasi Tauri 725Bells di atas bells725-core"
+
+# Workspace terpisah dari workspace inti: bells725-core dan CLI tetap
+# nol dependensi eksternal dan dapat dibangun offline. Dependensi
+# Tauri hanya hidup di crate aplikasi ini.
+[workspace]
+
+[[bin]]
+name = "725bells-app"
+path = "src/main.rs"
+
+[dependencies]
+bells725-core = { path = "../../crates/bells725-core" }
+# Tauri 2.x (MIT/Apache-2.0). Versi persis dikunci Cargo.lock aplikasi.
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

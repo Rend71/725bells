@@ -28,6 +28,10 @@ service-account*.json
 *.sqlite
 *.sqlite3
 
+# Artefak aplikasi Tauri/frontend
+app/src-tauri/gen/
+node_modules/
+
 # Perkakas dan sistem operasi
 .DS_Store
 .idea/

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    },
+    "windows": [
+      {
+        "height": 820,
+        "label": "main",
+        "minHeight": 560,
+        "minWidth": 360,
+        "title": "725Bells — Seven to Five Bells",
+        "width": 1280
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Education",
+    "longDescription": "725Bells adalah perangkat lunak penjadwalan sumber terbuka: solver berjalan di perangkat, data dummy generik, tanpa alamat server atau kredensial tertanam.",
+    "shortDescription": "Penjadwalan offline-first (prototipe)",
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ]
+  },
+  "identifier": "org.725bells.desktop",
+  "productName": "725Bells",
+  "version": "0.1.0"
+}
