@@ -42,7 +42,9 @@
           <button type="button" data-bahasa="en" aria-pressed="false" title="English">EN</button>
         </div>
         <span class="lencana" id="lencana-status">—</span>
+        <button id="tombol-tema-ponsel" class="tombol tombol-hantu tema-ponsel" type="button">Mode gelap</button>
         <button id="tombol-urungkan" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.urungkan">Urungkan</button>
+        <button id="tombol-ulangi" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.ulangi">Ulangi</button>
         <button id="tombol-susun-cepat" class="tombol tombol-utama" type="button" data-i18n="umum.susunJadwal">Susun jadwal</button>
       </div>
     </header>
@@ -56,7 +58,19 @@
           <select id="filter-peserta"><option value="" data-i18n="jadwal.semuaPeserta">Semua peserta</option></select>
         </label>
         <div class="pemilih-hari" id="pemilih-hari" role="tablist" aria-label="Pilih hari" data-i18n-aria="jadwal.pilihHari"></div>
-        <p class="petunjuk" data-i18n="jadwal.petunjuk">Ketuk kartu lalu ketuk slot tujuan, atau seret kartu. Blok bergerak sebagai satu kesatuan.</p>
+        <p class="petunjuk"><span data-i18n="jadwal.petunjuk">Ketuk kartu lalu ketuk slot tujuan, seret kartu, atau pakai keyboard. Blok bergerak sebagai satu kesatuan.</span>
+        <span data-i18n="jadwal.petunjukKeyboard">Keyboard: panah berpindah, Enter mengambil/meletakkan kartu, Esc batal, Ctrl+Z urungkan.</span></p>
+      </div>
+      <div id="konfirmasi-pindah" class="konfirmasi-pindah tersembunyi" role="alertdialog" aria-labelledby="konfirmasi-judul" aria-describedby="konfirmasi-isi">
+        <div>
+          <strong id="konfirmasi-judul" data-i18n="konfirmasi.judul">Pindah menimbulkan bentrok</strong>
+          <p id="konfirmasi-isi"></p>
+        </div>
+        <div class="konfirmasi-aksi">
+          <button id="konfirmasi-tukar" class="tombol tersembunyi" type="button" data-i18n="konfirmasi.tukar">Tukar posisi</button>
+          <button id="konfirmasi-tetap" class="tombol tombol-utama" type="button" data-i18n="konfirmasi.tetapPindah">Tetap pindah</button>
+          <button id="konfirmasi-batal" class="tombol" type="button" data-i18n="konfirmasi.batal">Batal</button>
+        </div>
       </div>
       <div class="grid-bungkus">
         <div class="grid-jadwal" id="grid-jadwal" aria-label="Grid jadwal mingguan" data-i18n-aria="jadwal.grid"></div>
@@ -101,11 +115,24 @@
             <input id="batas-waktu" type="number" min="1" max="300" value="30">
           </label>
           <button id="tombol-susun" class="tombol tombol-utama" type="button" data-i18n="susun.jalankan">Jalankan solver</button>
-          <button id="tombol-batal" class="tombol tombol-bahaya" type="button" disabled data-i18n="susun.batalkan">Batalkan</button>
+          <button id="tombol-batal" class="tombol tombol-bahaya" type="button" disabled data-i18n="susun.batalkan">Berhenti</button>
         </div>
-        <div class="progres tersembunyi" id="progres-solver">
-          <div class="progres-batang"><div class="progres-isi" id="progres-isi"></div></div>
+        <div class="progres tersembunyi" id="progres-solver" aria-live="polite">
+          <p class="progres-fase"><strong id="progres-fase" data-i18n="susun.faseMenyiapkan">Menyiapkan</strong></p>
+          <div class="progres-batang" role="img" aria-label="Kedalaman pencarian (bukan persen selesai)" data-i18n-aria="susun.kedalaman">
+            <div class="progres-terdalam" id="progres-terdalam"></div>
+            <div class="progres-isi" id="progres-isi"></div>
+          </div>
           <p class="catatan" id="progres-teks" data-i18n="susun.menyiapkan">Menyiapkan…</p>
+        </div>
+        <div id="pratinjau-solver" class="pratinjau-solver tersembunyi">
+          <h3 data-i18n="susun.pratinjauJudul">Pratinjau hasil solver</h3>
+          <p class="catatan" data-i18n="susun.pratinjauCatatan">Hasil belum diterapkan. Draf Anda tidak berubah sampai Anda menekan Pakai hasil.</p>
+          <p id="pratinjau-ringkasan"></p>
+          <div class="baris-form">
+            <button id="tombol-pakai-hasil" class="tombol tombol-utama" type="button" data-i18n="susun.pakaiHasil">Pakai hasil</button>
+            <button id="tombol-buang-hasil" class="tombol" type="button" data-i18n="susun.buangHasil">Buang hasil</button>
+          </div>
         </div>
         <dl class="statistik" id="statistik-solver"></dl>
         <div id="pelanggaran"></div>
@@ -148,8 +175,10 @@
       <div class="kartu-panel">
         <h2 data-i18n="data.ekspor">Ekspor eksplisit</h2>
         <div class="baris-form">
+          <button id="ekspor-dokumen" class="tombol tombol-utama" type="button" data-i18n="data.unduhDokumen">Unduh dokumen (JSON)</button>
           <button id="ekspor-json" class="tombol" type="button" data-i18n="data.unduhJson">Unduh JSON</button>
           <button id="ekspor-csv" class="tombol" type="button" data-i18n="data.unduhCsv">Unduh CSV</button>
+          <button id="ekspor-csv-penempatan" class="tombol" type="button" data-i18n="data.unduhCsvPenempatan">Unduh CSV penempatan</button>
         </div>
         <p class="catatan" data-i18n="data.eksporCatatan">Ekspor adalah tindakan sadar pengguna. Sinkronisasi lembar kerja otomatis tidak ada pada prototipe ini.</p>
       </div>
@@ -210,6 +239,28 @@
     <button class="nav-butir" data-view="profil"><span data-i18n="nav.profil">Profil</span></button>
   </nav>
 </div>
+<dialog id="dialog-pindah" aria-labelledby="dialog-pindah-judul">
+  <form method="dialog" id="form-pindah">
+    <h2 id="dialog-pindah-judul" data-i18n="dialog.pindahJudul">Pindah kartu</h2>
+    <p class="catatan" id="dialog-kartu"></p>
+    <div class="baris-form">
+      <label><span data-i18n="dialog.hari">Hari tujuan</span>
+        <select id="dialog-hari"></select>
+      </label>
+      <label><span data-i18n="dialog.jam">Jam mulai</span>
+        <select id="dialog-jam"></select>
+      </label>
+    </div>
+    <p id="dialog-pratinjau" aria-live="polite"></p>
+    <div class="baris-form dialog-aksi">
+      <button id="dialog-batal" class="tombol" type="button" data-i18n="dialog.batal">Batal</button>
+      <button id="dialog-terapkan" class="tombol tombol-utama" type="button" data-i18n="dialog.pindah">Pindah</button>
+    </div>
+  </form>
+</dialog>
+<div id="tooltip" class="tooltip tersembunyi" role="tooltip"></div>
+<div id="toast-wadah" class="toast-wadah" aria-live="polite"></div>
+<p id="pengumuman" class="sr-saja" aria-live="polite"></p>
 <script src="dummy-data.js"></script>
 <script type="module" src="app.js"></script>
 </body>

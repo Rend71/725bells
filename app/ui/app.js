@@ -1,18 +1,35 @@
-// Antarmuka prototipe 725Bells.
-// Di dalam Tauri, semua kerja berat lewat perintah Rust (bells725-core).
-// Di peramban biasa, mode cadangan memakai data dummy tertanam agar
-// tampilan dapat dinilai; solver/benchmark/draf Tauri tidak diklaim jalan.
+// Antarmuka 725Bells (Fase 0+1: fondasi dokumen + interaksi satu perintah).
+// Keadaan jadwal hidup di dokumen kanonis (data + penempatan + revisi);
+// semua jalur pindah — seret Pointer Events, ketuk-pindah, keyboard,
+// formulir "Pindah ke…", tukar eksplisit — menghasilkan perintah yang
+// sama lewat mesin perintah di logic.mjs, sehingga undo/redo, validator,
+// dan simpan draf tidak bercabang. Di dalam Tauri kerja berat lewat
+// perintah Rust; di peramban biasa mode cadangan memakai data dummy
+// tertanam dan menyatakan solver Tauri tidak tersedia secara jujur.
 import {
   bebanGuru,
+  buatDokumen,
+  buatIndeksBentrok,
+  buatMesinPerintah,
+  csvPenempatan,
   deteksiBentrok,
+  dokumenDariTeks,
+  dokumenKeTeks,
   hariTerurut,
-  indeksBentrok,
+  hashDokumen,
+  kunciUnit,
+  lolosHtml,
   nilaiAlamatServer,
   petaId,
-  pesertaBentrok,
   polaBlok,
-  rencanaPindah,
+  pratinjauPindah,
+  proyeksiTampilan,
   slotHari,
+  statusValidatorLokal,
+  terapkanPerintah,
+  ulangiPerintah,
+  unitDiharapkan,
+  urungkanPerintah,
 } from "./logic.mjs";
 import {
   bahasaSah,
@@ -24,21 +41,22 @@ import {
 
 const tauri = window.__TAURI__?.core;
 const invoke = tauri ? (cmd, args) => tauri.invoke(cmd, args) : null;
+const gerakDikurangi = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const keadaan = {
-  data: null,
-  penempatan: [],
-  parsial: false,
-  terpilih: -1,
+  mesin: null, // mesin perintah; dokumen = mesin.dokumen
+  terpilihKunci: null,
+  modeAmbilKunci: null, // keyboard: kartu sedang diambil
+  tabKunci: null, // roving tabindex kartu
   hariPonsel: null,
-  riwayat: [],
   imporTertunda: null,
   solverJalan: false,
+  generasiSolver: 0,
+  pratinjauSolver: null, // hasil solver belum diterapkan
   bahasa: "id",
   viewAktif: "jadwal",
   dataDummy: false,
   sumber: { kunci: "umum.memuat", parameter: {} },
-  lencana: null,
   spanduk: null,
   hasilSolver: null,
   benchmark: [],
@@ -47,10 +65,15 @@ const keadaan = {
   hasilAlamat: null,
   modeProfil: "lokal",
   progres: null,
+  konfirmasiTertunda: null,
+  generasiValidasi: 0,
 };
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+const dokumen = () => keadaan.mesin.dokumen;
+const dataAktif = () => dokumen().data;
+const penempatanAktif = () => dokumen().penempatan;
 
 let t = buatPenerjemah("id");
 const pesanRust = (pesan) => terjemahkanPesanRust(pesan, keadaan.bahasa);
@@ -59,6 +82,7 @@ const galatTampil = (galat) => {
   const teks = String(galat?.message || galat || "");
   return teks.includes(".") && !teks.includes(" ") ? t(teks) : pesanRust(teks);
 };
+const umumkan = (teks) => { $("#pengumuman").textContent = teks; };
 
 function spanduk(jenis, pesan, parameter = {}) {
   keadaan.spanduk = pesan ? { jenis, kunci: pesan, parameter } : null;
@@ -78,26 +102,84 @@ function renderSpanduk() {
 function renderSumber() {
   const parameter = { ...keadaan.sumber.parameter };
   if (keadaan.sumber.kunci === "sumber.ringkasanDummy") parameter.sumber = t("sumber.dummy");
-  $("#sumber-data").textContent = t(keadaan.sumber.kunci, parameter);
+  let teks = t(keadaan.sumber.kunci, parameter);
+  if (keadaan.mesin) {
+    teks += ` · ${t("detail.revisiHash", {
+      revisi: dokumen().revisi,
+      hash: hashDokumen(dokumen()).slice(0, 8),
+    })}`;
+  }
+  $("#sumber-data").textContent = teks;
 }
+
+/// Lencana status dari status validator dokumen (lokal atau Rust),
+/// bukan dari klaim solver semata.
 function renderLencana() {
   const el = $("#lencana-status");
-  if (!keadaan.lencana) { el.textContent = "—"; return; }
-  el.className = `lencana ${keadaan.lencana.kelas}`;
-  el.textContent = t(keadaan.lencana.kunci, keadaan.lencana.parameter);
+  if (!keadaan.mesin) { el.textContent = "—"; return; }
+  const dok = dokumen();
+  const sesi = dok.penempatan.length;
+  const status = dok.statusValidator;
+  let kelas = "lencana";
+  let teks;
+  if (dok.parsial) {
+    kelas += " lencana-awas";
+    teks = t("validator.parsial", { sesi });
+  } else if (sesi === 0) {
+    teks = t("validator.kosong");
+  } else if (status && !status.sah) {
+    kelas += " lencana-bahaya";
+    teks = t("validator.bentrok", { jumlah: status.jumlah_masalah, sesi });
+  } else if (status && status.lengkap) {
+    kelas += " lencana-sukses";
+    teks = t("validator.sahLengkap", { jumlah: sesi });
+  } else {
+    kelas += " lencana-awas";
+    teks = t("validator.belumLengkap", { sesi, total: unitDiharapkan(dok.data).length });
+  }
+  el.className = kelas;
+  el.textContent = teks;
 }
+
 function statusTampil(status) {
   return t(`status.${status === "batas_waktu" ? "batasWaktu" : status === "batas_node" ? "batasNode" : status}`);
 }
-
 function namaDari(peta, id) {
   return namaTampil(peta.get(id)?.nama || id);
 }
-
 function tintMapel(mapelId) {
   let h = 0;
   for (const c of mapelId) h = (h * 31 + c.charCodeAt(0)) % 997;
   return (h % 5) + 1;
+}
+
+// --- Toast dengan tombol Urungkan -------------------------------------------
+function toast(jenis, kunci, parameter = {}, opsi = {}) {
+  const wadah = $("#toast-wadah");
+  const el = document.createElement("div");
+  el.className = `toast ${jenis}`;
+  const teks = document.createElement("span");
+  teks.textContent = t(kunci, parameter);
+  el.append(teks);
+  let timer = null;
+  const tutup = () => { clearTimeout(timer); el.remove(); };
+  if (opsi.urungkan) {
+    const tombol = document.createElement("button");
+    tombol.type = "button";
+    tombol.className = "tombol";
+    tombol.textContent = t("umum.urungkan");
+    tombol.addEventListener("click", () => { tutup(); lakukanUrung(); });
+    el.append(tombol);
+  }
+  wadah.append(el);
+  while (wadah.children.length > 3) wadah.firstChild.remove();
+  const jadwalTutup = () => { timer = setTimeout(tutup, 7000); };
+  jadwalTutup();
+  el.addEventListener("pointerenter", () => clearTimeout(timer));
+  el.addEventListener("pointerleave", jadwalTutup);
+  el.addEventListener("focusin", () => clearTimeout(timer));
+  el.addEventListener("focusout", jadwalTutup);
+  umumkan(teks.textContent);
 }
 
 // --- Navigasi, tema & bahasa ---------------------------------------------
@@ -111,19 +193,22 @@ $$(".nav-butir").forEach((b) => b.addEventListener("click", () => tampilView(b.d
 
 function terapkanTema(tema) {
   document.documentElement.dataset.theme = tema;
-  $("#tombol-tema").textContent = t(tema === "gelap" ? "tema.terang" : "tema.gelap");
+  const label = t(tema === "gelap" ? "tema.terang" : "tema.gelap");
+  $("#tombol-tema").textContent = label;
+  $("#tombol-tema-ponsel").textContent = label;
   try { localStorage.setItem("725bells-tema", tema); } catch {}
 }
-$("#tombol-tema").addEventListener("click", () => {
+const gantiTema = () =>
   terapkanTema(document.documentElement.dataset.theme === "gelap" ? "terang" : "gelap");
-});
+$("#tombol-tema").addEventListener("click", gantiTema);
+$("#tombol-tema-ponsel").addEventListener("click", gantiTema);
 
 function terapkanBahasa(bahasa, simpan = true) {
   keadaan.bahasa = bahasaSah(bahasa);
   t = buatPenerjemah(keadaan.bahasa);
   document.documentElement.lang = keadaan.bahasa;
   document.title = "725Bells — Seven to Five Bells";
-  const dinamis = new Set(["judul-view", "sumber-data", "lencana-mode", "isi-bentrok", "hasil-impor", "progres-teks"]);
+  const dinamis = new Set(["judul-view", "sumber-data", "lencana-mode", "isi-bentrok", "hasil-impor", "progres-teks", "progres-fase", "konfirmasi-isi", "dialog-kartu", "dialog-pratinjau", "pratinjau-ringkasan"]);
   $$("[data-i18n]").forEach((el) => {
     if (!dinamis.has(el.id)) el.textContent = t(el.dataset.i18n);
   });
@@ -144,11 +229,12 @@ function terapkanBahasa(bahasa, simpan = true) {
   renderLencana();
   renderSpanduk();
   $("#lencana-mode").textContent = t(keadaan.modeProfil === "server" ? "mode.serverBelum" : "mode.lokalOffline");
-  if (keadaan.data) {
+  if (keadaan.mesin) {
     renderAlokasi();
     renderGrid();
   }
   renderHasilSolver();
+  renderPratinjauSolver();
   renderBenchmark();
   renderHasilImpor();
   renderStatusDraf();
@@ -171,32 +257,155 @@ terapkanTema((() => {
   } catch { return "terang"; }
 })());
 
+// --- Keadaan dokumen: sesudah setiap perintah --------------------------------
+
+function segarkanTombolRiwayat() {
+  $("#tombol-urungkan").disabled = !keadaan.mesin || keadaan.mesin.tumpukanUrung.length === 0;
+  $("#tombol-ulangi").disabled = !keadaan.mesin || keadaan.mesin.tumpukanUlang.length === 0;
+}
+
+/// Status validator: hitung lokal seketika; di Tauri minta putusan
+/// validator independen Rust (generasi menjaga hasil basi dibuang).
+function segarkanStatusValidator() {
+  const dok = dokumen();
+  const bentrok = deteksiBentrok(dok.data, dok.penempatan);
+  dok.statusValidator = statusValidatorLokal(dok.data, dok.penempatan, bentrok);
+  renderLencana();
+  if (!invoke) return;
+  const generasi = ++keadaan.generasiValidasi;
+  const teksDokumen = dokumenKeTeks(dok);
+  invoke("validasi_dokumen", { dataJson: teksDokumen })
+    .then((hasilTeks) => {
+      if (generasi !== keadaan.generasiValidasi) return;
+      const hasil = JSON.parse(hasilTeks);
+      if (hasil.hash !== hashDokumen(dokumen())) return;
+      dokumen().statusValidator = {
+        sah: hasil.sah, lengkap: hasil.lengkap,
+        jumlah_masalah: hasil.jumlah_masalah, sumber: "rust",
+      };
+      renderLencana();
+    })
+    .catch(() => { /* status lokal tetap tampil; tidak dikarang */ });
+}
+
+function sesudahDokumenBerubah(opsi = {}) {
+  sembunyikanKonfirmasi();
+  renderSumber();
+  segarkanTombolRiwayat();
+  renderAlokasi();
+  renderGrid(opsi);
+  segarkanStatusValidator();
+}
+
+/// Terapkan perintah lewat mesin; animasi FLIP kartu yang berpindah.
+function jalankanPerintah(perintah, opsi = {}) {
+  const kunciAnimasi = opsi.kunciAnimasi || perintah.kunci || null;
+  const sebelum = kunciAnimasi ? elemenKartu(kunciAnimasi)?.getBoundingClientRect() : null;
+  const hasil = terapkanPerintah(keadaan.mesin, perintah);
+  if (!hasil.ok) {
+    toast("awas", "pindah.alasan", { alasan: t(hasil.kode) });
+    return hasil;
+  }
+  if (perintah.kunci) keadaan.terpilihKunci = perintah.kunci;
+  sesudahDokumenBerubah({ fokusKunci: opsi.fokusKunci ?? keadaan.terpilihKunci });
+  if (sebelum && kunciAnimasi && !gerakDikurangi()) {
+    const el = elemenKartu(kunciAnimasi);
+    if (el) {
+      const sesudah = el.getBoundingClientRect();
+      const dx = sebelum.left - sesudah.left;
+      const dy = sebelum.top - sesudah.top;
+      if (dx || dy) {
+        el.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+          { duration: 220, easing: "ease-out" },
+        );
+      }
+    }
+  }
+  return hasil;
+}
+
+function lakukanUrung() {
+  const kunci = keadaan.terpilihKunci;
+  const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
+  const hasil = urungkanPerintah(keadaan.mesin);
+  if (!hasil.ok) return;
+  sesudahDokumenBerubah({ fokusKunci: kunci });
+  animasikanDari(kunci, sebelum);
+  toast("info", "pindah.diurungkan");
+}
+function lakukanUlang() {
+  const kunci = keadaan.terpilihKunci;
+  const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
+  const hasil = ulangiPerintah(keadaan.mesin);
+  if (!hasil.ok) return;
+  sesudahDokumenBerubah({ fokusKunci: kunci });
+  animasikanDari(kunci, sebelum);
+  toast("info", "pindah.diulangi");
+}
+function animasikanDari(kunci, sebelum) {
+  if (!kunci || !sebelum || gerakDikurangi()) return;
+  const el = elemenKartu(kunci);
+  if (!el) return;
+  const sesudah = el.getBoundingClientRect();
+  const dx = sebelum.left - sesudah.left;
+  const dy = sebelum.top - sesudah.top;
+  if (dx || dy) {
+    el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: 220, easing: "ease-out" },
+    );
+  }
+}
+$("#tombol-urungkan").addEventListener("click", lakukanUrung);
+$("#tombol-ulangi").addEventListener("click", lakukanUlang);
+document.addEventListener("keydown", (e) => {
+  const sasaran = e.target;
+  if (sasaran.matches?.("input, textarea, select") || sasaran.isContentEditable) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (e.shiftKey) lakukanUlang(); else lakukanUrung();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    lakukanUlang();
+  }
+});
+
 // --- Grid jadwal -----------------------------------------------------------
 function modePonsel() {
   return matchMedia("(max-width: 760px)").matches;
 }
-
-function kartuTerlihat(kartu) {
-  const filter = $("#filter-peserta").value;
-  if (!filter) return true;
-  return pesertaBentrok(keadaan.data, kartu.peserta, [filter]);
+function elemenKartu(kunci) {
+  return $(`.kartu-jadwal[data-kunci="${CSS.escape(kunci)}"]`);
+}
+function elemenSlot(hariId, urutan) {
+  return $(`.sel-slot[data-hari="${CSS.escape(hariId)}"][data-urutan="${urutan}"]`);
 }
 
-function renderGrid() {
-  const data = keadaan.data;
+let proyeksiTerakhir = null;
+let indeksTerakhir = null;
+
+function renderGrid(opsi = {}) {
   const grid = $("#grid-jadwal");
-  grid.innerHTML = "";
-  if (!data) return;
+  if (!keadaan.mesin) { grid.innerHTML = ""; return; }
+  const data = dataAktif();
+  const penempatan = penempatanAktif();
+  indeksTerakhir = buatIndeksBentrok(data, penempatan);
+  const proyeksi = proyeksiTampilan(data, penempatan, {
+    filterPeserta: $("#filter-peserta").value,
+  });
+  proyeksiTerakhir = proyeksi;
   const semuaHari = hariTerurut(data);
-  if (!keadaan.hariPonsel) keadaan.hariPonsel = semuaHari[0]?.id;
+  if (!keadaan.hariPonsel || !semuaHari.some((h) => h.id === keadaan.hariPonsel)) {
+    keadaan.hariPonsel = semuaHari[0]?.id;
+  }
   const hariTampil = modePonsel()
-    ? semuaHari.filter((h) => h.id === keadaan.hariPonsel)
-    : semuaHari;
+    ? proyeksi.hari.filter((h) => h.id === keadaan.hariPonsel)
+    : proyeksi.hari;
   grid.classList.toggle("satu-hari", modePonsel());
   const slotContoh = slotHari(data, semuaHari[0].id);
   grid.style.gridTemplateRows = `auto repeat(${slotContoh.length}, minmax(64px, auto))`;
 
-  // Pemilih hari (ponsel).
   const pemilih = $("#pemilih-hari");
   pemilih.innerHTML = "";
   for (const hari of semuaHari) {
@@ -212,154 +421,106 @@ function renderGrid() {
     pemilih.append(b);
   }
 
-  const bentrok = deteksiBentrok(data, keadaan.penempatan);
-  const indeksRusak = indeksBentrok(bentrok);
-
-  // Jalur (lane) per hari: kartu paralel pada slot sama (mis. dua
-  // kelompok agama) tidak boleh saling menimpa. Pewarnaan interval
-  // sederhana: kartu yang tumpang tindih waktunya beda jalur.
-  const jalurKartu = new Map();
-  const jalurPerHari = new Map();
-  for (const hari of hariTampil) {
-    const kartuHari = keadaan.penempatan
-      .map((kartu, indeks) => ({ kartu, indeks }))
-      .filter(({ kartu }) => kartu.hari_id === hari.id && kartuTerlihat(kartu))
-      .sort((a, b) => {
-        const sa = data.slot.find((s) => s.id === a.kartu.slot_mulai_id)?.urutan ?? 0;
-        const sb = data.slot.find((s) => s.id === b.kartu.slot_mulai_id)?.urutan ?? 0;
-        return sa - sb || b.kartu.panjang - a.kartu.panjang;
-      });
-    const akhirJalur = [];
-    for (const { kartu, indeks } of kartuHari) {
-      const mulai = data.slot.find((s) => s.id === kartu.slot_mulai_id)?.urutan ?? 1;
-      const akhir = mulai + kartu.panjang - 1;
-      let jalur = akhirJalur.findIndex((akhirLama) => akhirLama < mulai);
-      if (jalur < 0) {
-        jalur = akhirJalur.length;
-        akhirJalur.push(akhir);
-      } else {
-        akhirJalur[jalur] = akhir;
-      }
-      jalurKartu.set(indeks, jalur);
-    }
-    jalurPerHari.set(hari.id, Math.max(1, akhirJalur.length));
-  }
   const kolomAwalHari = new Map();
-  {
-    let kolom = 2;
-    for (const hari of hariTampil) {
-      kolomAwalHari.set(hari.id, kolom);
-      kolom += jalurPerHari.get(hari.id);
-    }
-    const totalJalur = hariTampil.reduce((n, h) => n + jalurPerHari.get(h.id), 0);
-    grid.style.gridTemplateColumns = `64px repeat(${totalJalur}, minmax(104px, 1fr))`;
+  let kolom = 2;
+  for (const hari of hariTampil) {
+    kolomAwalHari.set(hari.id, kolom);
+    kolom += hari.jumlahJalur;
   }
+  const totalJalur = hariTampil.reduce((n, h) => n + h.jumlahJalur, 0);
+  grid.style.gridTemplateColumns = `64px repeat(${totalJalur}, minmax(104px, 1fr))`;
+  grid.dataset.kolomHari = JSON.stringify([...kolomAwalHari.entries()]);
 
-  // Kepala hari + label jam.
+  const fokusSebelumnya = document.activeElement;
+  const fokusDiGrid = grid.contains(fokusSebelumnya);
+  grid.innerHTML = "";
+
   const sudut = document.createElement("div");
   sudut.className = "sel-kepala";
   sudut.textContent = t("jadwal.jam");
   grid.append(sudut);
-  hariTampil.forEach((hari) => {
+  for (const hari of hariTampil) {
     const el = document.createElement("div");
     el.className = "sel-kepala";
-    el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${jalurPerHari.get(hari.id)}`;
+    el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
     el.style.gridRow = "1";
-    el.textContent = hari.tanggal ? `${namaTampil(hari.nama)} · ${hari.tanggal}` : namaTampil(hari.nama);
+    el.textContent = hari.tanggal
+      ? `${namaTampil(hari.nama)} · ${hari.tanggal}`
+      : namaTampil(hari.nama);
     grid.append(el);
-  });
+  }
   slotContoh.forEach((slot, i) => {
     const el = document.createElement("div");
     el.className = "sel-jam";
     el.style.gridColumn = "1";
     el.style.gridRow = String(i + 2);
     el.innerHTML = slot.jenis === "istirahat"
-      ? `<strong>—</strong>${slot.mulai}`
-      : `<strong>${slot.urutan}</strong>${slot.mulai}–${slot.selesai}`;
+      ? `<strong>—</strong>${lolosHtml(slot.mulai)}`
+      : `<strong>${slot.urutan}</strong>${lolosHtml(slot.mulai)}–${lolosHtml(slot.selesai)}`;
     grid.append(el);
   });
 
-  // Sel slot (target ketuk/seret).
-  hariTampil.forEach((hari) => {
-    for (const slot of slotHari(data, hari.id)) {
+  // Sel slot: target ketuk/seret/keyboard, termasuk di bawah kartu.
+  for (const hari of hariTampil) {
+    for (const slot of hari.slot) {
       const el = document.createElement("div");
       el.className = "sel-slot" + (slot.jenis === "istirahat" ? " istirahat" : " tujuan");
-      el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${jalurPerHari.get(hari.id)}`;
+      el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
       el.style.gridRow = String(slot.urutan + 1);
       el.dataset.hari = hari.id;
       el.dataset.urutan = String(slot.urutan);
+      el.tabIndex = -1;
       if (slot.jenis === "istirahat") el.textContent = t("jadwal.istirahat");
-      el.addEventListener("click", () => ketukSlot(hari.id, slot.urutan));
-      el.addEventListener("dragover", (e) => {
-        if (slot.jenis !== "belajar") return;
-        e.preventDefault();
-        el.classList.add("seret-atas");
-      });
-      el.addEventListener("dragleave", () => el.classList.remove("seret-atas"));
-      el.addEventListener("drop", (e) => {
-        e.preventDefault();
-        el.classList.remove("seret-atas");
-        const indeks = Number(e.dataTransfer.getData("text/plain"));
-        if (Number.isInteger(indeks)) pindahKartu(indeks, hari.id, slot.urutan);
-      });
       grid.append(el);
     }
-  });
+  }
 
-  // Kartu penempatan.
-  const mapel = petaId(data.mapel);
-  const guru = petaId(data.guru);
-  const ruang = petaId(data.ruang);
-  const rombel = petaId(data.rombel);
-  const kelompok = petaId(data.kelompok);
-  const namaPeserta = (id) => namaTampil(rombel.get(id)?.nama || kelompok.get(id)?.nama || id);
-  const alokasi = petaId(data.alokasi);
+  // Kartu dari proyeksi bersama.
+  if (!keadaan.tabKunci || !penempatan.some((k) => kunciUnit(k) === keadaan.tabKunci)) {
+    keadaan.tabKunci = penempatan.length ? kunciUnit(penempatan[0]) : null;
+  }
+  for (const hari of hariTampil) {
+    for (const kartu of hari.kartu) {
+      const el = document.createElement("article");
+      el.className = `kartu-jadwal tint-${tintMapel(kartu.mapel_id)}`;
+      if (kartu.kunci === keadaan.terpilihKunci) el.classList.add("terpilih");
+      if (kartu.kunci === keadaan.modeAmbilKunci) el.classList.add("diambil");
+      if (kartu.bentrok) el.classList.add("bentrok");
+      el.style.gridColumn = String(kolomAwalHari.get(hari.id) + kartu.jalur);
+      el.style.gridRow = `${kartu.urutanMulai + 1} / span ${kartu.panjang}`;
+      el.dataset.kunci = kartu.kunci;
+      el.dataset.hari = hari.id;
+      el.dataset.urutan = String(kartu.urutanMulai);
+      el.tabIndex = kartu.kunci === keadaan.tabKunci ? 0 : -1;
+      el.setAttribute("role", "button");
+      el.setAttribute(
+        "aria-label",
+        `${namaTampil(kartu.mapelNama)}, ${kartu.pesertaNama.map(namaTampil).join(" + ")}, ${namaTampil(hari.nama)} ${kartu.mulai}–${kartu.selesai}`,
+      );
+      const pil = [];
+      if (kartu.panjang > 1) pil.push(`<span class="pil">${lolosHtml(t("jadwal.blok", { panjang: kartu.panjang }))}</span>`);
+      if (kartu.gabungan) pil.push(`<span class="pil">${lolosHtml(t("jadwal.gabungan"))}</span>`);
+      if (kartu.bentrok) pil.push(`<span class="pil pil-bentrok">${lolosHtml(t("jadwal.bentrokPil"))}</span>`);
+      el.innerHTML = `
+        <span class="mapel">${lolosHtml(namaTampil(kartu.mapelNama))}</span>
+        <span class="meta">${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</span>
+        <span class="meta">${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}${kartu.ruangNama ? ` · ${lolosHtml(namaTampil(kartu.ruangNama))}` : ""}</span>
+        ${pil.length ? `<span class="lencana-baris">${pil.join("")}</span>` : ""}`;
+      grid.append(el);
+    }
+  }
 
-  keadaan.penempatan.forEach((kartu, indeks) => {
-    if (!kartuTerlihat(kartu)) return;
-    if (!kolomAwalHari.has(kartu.hari_id)) return;
-    const kolom = kolomAwalHari.get(kartu.hari_id) + (jalurKartu.get(indeks) || 0);
-    const slotMulai = data.slot.find((s) => s.id === kartu.slot_mulai_id);
-    if (!slotMulai) return;
-    const el = document.createElement("article");
-    el.className = `kartu-jadwal tint-${tintMapel(kartu.mapel_id)}`;
-    if (indeks === keadaan.terpilih) el.classList.add("terpilih");
-    if (indeksRusak.has(indeks)) el.classList.add("bentrok");
-    el.style.gridColumn = String(kolom);
-    el.style.gridRow = `${slotMulai.urutan + 1} / span ${kartu.panjang}`;
-    el.draggable = true;
-    el.tabIndex = 0;
-    el.setAttribute("role", "button");
-    const modeGabungan = alokasi.get(kartu.alokasi_id)?.mode === "gabungan";
-    const pil = [];
-    if (kartu.panjang > 1) pil.push(`<span class="pil">${t("jadwal.blok", { panjang: kartu.panjang })}</span>`);
-    if (modeGabungan) pil.push(`<span class="pil">${t("jadwal.gabungan")}</span>`);
-    if (indeksRusak.has(indeks)) pil.push(`<span class="pil pil-bentrok">${t("jadwal.bentrokPil")}</span>`);
-    el.innerHTML = `
-      <span class="mapel">${namaDari(mapel, kartu.mapel_id)}</span>
-      <span class="meta">${kartu.peserta.map(namaPeserta).join(" + ")}</span>
-      <span class="meta">${kartu.guru_ids.map((g) => namaDari(guru, g)).join(", ")}${kartu.ruang_id ? ` · ${namaDari(ruang, kartu.ruang_id)}` : ""}</span>
-      ${pil.length ? `<span class="lencana-baris">${pil.join("")}</span>` : ""}`;
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      pilihKartu(indeks);
-    });
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        pilihKartu(indeks);
-      }
-    });
-    el.addEventListener("dragstart", (e) => {
-      e.dataTransfer.setData("text/plain", String(indeks));
-      e.dataTransfer.effectAllowed = "move";
-      pilihKartu(indeks, false);
-    });
-    grid.append(el);
-  });
-
-  renderBentrok(bentrok);
+  renderBentrok(proyeksi.bentrok);
   renderDetail();
+
+  // Fokus tidak hancur oleh render ulang.
+  if (opsi.fokusKunci) {
+    elemenKartu(opsi.fokusKunci)?.focus({ preventScroll: true });
+  } else if (opsi.fokusSlot) {
+    elemenSlot(opsi.fokusSlot.hari_id, opsi.fokusSlot.urutan)?.focus({ preventScroll: true });
+  } else if (fokusDiGrid && keadaan.terpilihKunci) {
+    elemenKartu(keadaan.terpilihKunci)?.focus({ preventScroll: true });
+  }
 }
 
 function renderBentrok(bentrok) {
@@ -369,82 +530,635 @@ function renderBentrok(bentrok) {
     return;
   }
   el.innerHTML = `<ul class="daftar-bentrok">${bentrok
-    .map((b) => `<li>⚠ ${t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)])))}</li>`)
+    .map((b) => `<li>⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</li>`)
     .join("")}</ul>`;
 }
 
-function pilihKartu(indeks, render = true) {
-  keadaan.terpilih = keadaan.terpilih === indeks ? -1 : indeks;
-  if (render) renderGrid();
+function kartuProyeksi(kunci) {
+  if (!proyeksiTerakhir) return null;
+  for (const hari of proyeksiTerakhir.hari) {
+    const kartu = hari.kartu.find((k) => k.kunci === kunci);
+    if (kartu) return kartu;
+  }
+  return null;
 }
 
 function renderDetail() {
   const el = $("#detail-kartu");
-  const kartu = keadaan.penempatan[keadaan.terpilih];
+  const kartu = keadaan.terpilihKunci ? kartuProyeksi(keadaan.terpilihKunci) : null;
   if (!kartu) {
-    el.innerHTML = `<h2>${t("jadwal.kartuTerpilih")}</h2><p class="catatan">${t("jadwal.belumDipilih")}</p>`;
+    el.innerHTML = `<h2>${lolosHtml(t("jadwal.kartuTerpilih"))}</h2><p class="catatan">${lolosHtml(t("jadwal.belumDipilih"))}</p>`;
     return;
   }
-  const data = keadaan.data;
-  const hari = data.hari.find((h) => h.id === kartu.hari_id);
-  const slot = data.slot.find((s) => s.id === kartu.slot_mulai_id);
+  const bentrokKartu = (proyeksiTerakhir?.bentrok || []).filter((b) => b.kunci.includes(kartu.kunci));
   el.innerHTML = `
-    <h2>${namaDari(petaId(data.mapel), kartu.mapel_id)}</h2>
+    <h2>${lolosHtml(namaTampil(kartu.mapelNama))}</h2>
     <dl class="statistik">
-      <div><dt>${t("detail.hari")}</dt><dd>${namaTampil(hari?.nama || kartu.hari_id)}</dd></div>
-      <div><dt>${t("detail.mulai")}</dt><dd>${t("detail.jamKe", { urutan: slot?.urutan ?? "?", mulai: slot?.mulai ?? "" })}</dd></div>
-      <div><dt>${t("detail.panjang")}</dt><dd>${kartu.panjang} ${keadaan.bahasa === "en" ? "periods" : "JP"}</dd></div>
-      <div><dt>${t("detail.peserta")}</dt><dd>${kartu.peserta.join(" + ")}</dd></div>
+      <div><dt>${lolosHtml(t("detail.hari"))}</dt><dd>${lolosHtml(namaTampil(kartu.hariNama))}</dd></div>
+      <div><dt>${lolosHtml(t("detail.mulai"))}</dt><dd>${lolosHtml(t("detail.jamKe", { urutan: kartu.urutanMulai, mulai: kartu.mulai }))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))}</dd></div>
+      <div><dt>${lolosHtml(t("detail.panjang"))}</dt><dd>${kartu.panjang} ${keadaan.bahasa === "en" ? "periods" : "JP"}</dd></div>
+      <div><dt>${lolosHtml(t("detail.peserta"))}</dt><dd>${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</dd></div>
+      <div><dt>${lolosHtml(t("detail.guru"))}</dt><dd>${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}</dd></div>
+      ${kartu.ruangNama ? `<div><dt>${lolosHtml(t("detail.ruang"))}</dt><dd>${lolosHtml(namaTampil(kartu.ruangNama))}</dd></div>` : ""}
     </dl>
-    <p class="catatan">${t("detail.petunjuk")}</p>`;
+    ${bentrokKartu.length
+      ? `<ul class="detail-bentrok">${bentrokKartu.map((b) => `<li>⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</li>`).join("")}</ul>`
+      : `<p class="catatan">${lolosHtml(t("detail.tidakBentrok"))}</p>`}
+    <p class="catatan">${lolosHtml(t("detail.petunjuk"))}</p>
+    <div class="detail-aksi">
+      <button type="button" class="tombol" id="tombol-pindah-ke">${lolosHtml(t("detail.pindahKe"))}</button>
+    </div>`;
+  $("#tombol-pindah-ke").addEventListener("click", () => bukaDialogPindah(kartu.kunci));
 }
 
-function simpanRiwayat() {
-  keadaan.riwayat.push(JSON.stringify(keadaan.penempatan));
-  if (keadaan.riwayat.length > 50) keadaan.riwayat.shift();
-  $("#tombol-urungkan").disabled = false;
+function pilihKartu(kunci, opsi = {}) {
+  keadaan.terpilihKunci = kunci;
+  if (kunci) keadaan.tabKunci = kunci;
+  renderGrid(opsi);
 }
 
-function pindahKartu(indeks, hariId, urutan) {
-  const kartu = keadaan.penempatan[indeks];
-  if (!kartu) return;
-  const rencana = rencanaPindah(keadaan.data, kartu, hariId, urutan);
-  if (!rencana.ok) {
-    spanduk("awas", "pindah.alasan", { alasan: t(rencana.kode) });
+// --- Percobaan pindah: satu pintu untuk semua jalur --------------------------
+
+function teksAlasan(pratinjau) {
+  return pratinjau.alasan
+    .map((a) => t(a.kode, Object.fromEntries(Object.entries(a.parameter || {}).map(([k, v]) => [k, namaTampil(v)]))))
+    .join(" ");
+}
+
+/// Coba pindah; pratinjau menentukan bersih/lunak/keras.
+/// opsi.konfirmasiLunak: jalur seret (pratinjau chip sudah terlihat
+/// selama seret) dan tombol "Tetap pindah" melewati strip konfirmasi.
+function cobaPindah(kunci, hariId, urutan, opsi = {}) {
+  const pratinjau = pratinjauPindah(dataAktif(), penempatanAktif(), kunci, hariId, urutan, indeksTerakhir);
+  if (pratinjau.sama) {
+    keadaan.modeAmbilKunci = null;
+    renderGrid({ fokusKunci: kunci });
+    return pratinjau;
+  }
+  if (pratinjau.keadaan === "keras") {
+    toast("awas", "pindah.alasan", { alasan: teksAlasan(pratinjau) });
+    renderGrid({ fokusKunci: kunci });
+    return pratinjau;
+  }
+  if (pratinjau.keadaan === "lunak" && !opsi.konfirmasiLunak) {
+    tampilkanKonfirmasi(kunci, hariId, urutan, pratinjau);
+    return pratinjau;
+  }
+  keadaan.modeAmbilKunci = null;
+  const hasil = jalankanPerintah(
+    { jenis: "pindah", kunci, hari_id: hariId, urutan },
+    { fokusKunci: kunci },
+  );
+  if (hasil.ok) {
+    const bentrok = deteksiBentrok(dataAktif(), penempatanAktif());
+    if (bentrok.length) {
+      toast("awas", "pindah.berhasilBentrok", { jumlah: bentrok.length }, { urungkan: true });
+    } else {
+      toast("sukses", "pindah.berhasil", {}, { urungkan: true });
+    }
+  }
+  return pratinjau;
+}
+
+function tampilkanKonfirmasi(kunci, hariId, urutan, pratinjau) {
+  keadaan.konfirmasiTertunda = { kunci, hariId, urutan, pratinjau };
+  const strip = $("#konfirmasi-pindah");
+  let isi = teksAlasan(pratinjau);
+  if (pratinjau.tawaranTukar) {
+    isi += ` ${t("konfirmasi.tukarCatatan", { jumlah: pratinjau.tawaranTukar.bentrokSesudah })}`;
+  }
+  $("#konfirmasi-isi").textContent = isi;
+  $("#konfirmasi-tukar").classList.toggle("tersembunyi", !pratinjau.tawaranTukar);
+  strip.classList.remove("tersembunyi");
+  umumkan(`${t("konfirmasi.judul")}. ${isi}`);
+  $("#konfirmasi-tetap").focus();
+}
+function sembunyikanKonfirmasi() {
+  keadaan.konfirmasiTertunda = null;
+  $("#konfirmasi-pindah").classList.add("tersembunyi");
+}
+$("#konfirmasi-batal").addEventListener("click", () => {
+  const kunci = keadaan.konfirmasiTertunda?.kunci;
+  sembunyikanKonfirmasi();
+  keadaan.modeAmbilKunci = null;
+  renderGrid({ fokusKunci: kunci });
+  toast("info", "pindah.dibatalkan");
+});
+$("#konfirmasi-tetap").addEventListener("click", () => {
+  const tertunda = keadaan.konfirmasiTertunda;
+  if (!tertunda) return;
+  sembunyikanKonfirmasi();
+  cobaPindah(tertunda.kunci, tertunda.hariId, tertunda.urutan, { konfirmasiLunak: true });
+});
+$("#konfirmasi-tukar").addEventListener("click", () => {
+  const tertunda = keadaan.konfirmasiTertunda;
+  if (!tertunda?.pratinjau.tawaranTukar) return;
+  sembunyikanKonfirmasi();
+  keadaan.modeAmbilKunci = null;
+  const hasil = jalankanPerintah(
+    { jenis: "tukar", kunci: tertunda.kunci, kunciLain: tertunda.pratinjau.tawaranTukar.kunciLain },
+    { fokusKunci: tertunda.kunci },
+  );
+  if (hasil.ok) toast("sukses", "pindah.berhasil", {}, { urungkan: true });
+});
+
+// --- Tooltip hover/fokus + peek tekan-tahan ---------------------------------
+// Informasi penting tidak hanya hidup di tooltip: panel detail memuat
+// isi yang sama. Jeda hover pertama 450 ms, mode hangat 80 ms.
+const tooltip = { timer: null, kunci: null, terakhirTutup: 0 };
+function isiTooltip(kunci) {
+  const kartu = kartuProyeksi(kunci);
+  if (!kartu) return null;
+  const bentrokKartu = (proyeksiTerakhir?.bentrok || []).filter((b) => b.kunci.includes(kunci));
+  return `
+    <strong>${lolosHtml(namaTampil(kartu.mapelNama))}</strong>
+    ${lolosHtml(namaTampil(kartu.hariNama))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))} (${kartu.panjang} ${keadaan.bahasa === "en" ? "periods" : "JP"})<br>
+    ${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}<br>
+    ${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}${kartu.ruangNama ? ` · ${lolosHtml(namaTampil(kartu.ruangNama))}` : ""}
+    ${bentrokKartu.map((b) => `<br><span class="tooltip-bentrok">⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</span>`).join("")}`;
+}
+function tampilkanTooltip(kunci, jangkar) {
+  const isi = isiTooltip(kunci);
+  if (!isi) return;
+  const el = $("#tooltip");
+  el.innerHTML = isi;
+  el.classList.remove("tersembunyi");
+  tooltip.kunci = kunci;
+  const rect = jangkar.getBoundingClientRect();
+  const lebar = el.offsetWidth;
+  const tinggi = el.offsetHeight;
+  let x = Math.min(rect.left, innerWidth - lebar - 10);
+  let y = rect.bottom + 8;
+  if (y + tinggi > innerHeight - 10) y = rect.top - tinggi - 8;
+  el.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
+  jangkar.setAttribute("aria-describedby", "tooltip");
+}
+function sembunyikanTooltip() {
+  clearTimeout(tooltip.timer);
+  tooltip.timer = null;
+  if (tooltip.kunci) {
+    elemenKartu(tooltip.kunci)?.removeAttribute("aria-describedby");
+    tooltip.kunci = null;
+    tooltip.terakhirTutup = performance.now();
+  }
+  $("#tooltip").classList.add("tersembunyi");
+}
+function jadwalkanTooltip(kunci, jangkar) {
+  clearTimeout(tooltip.timer);
+  const hangat = performance.now() - tooltip.terakhirTutup < 600;
+  tooltip.timer = setTimeout(() => tampilkanTooltip(kunci, jangkar), hangat ? 80 : 450);
+}
+
+// --- Pointer Events: seret mouse/sentuh/pena satu jalur ----------------------
+// Mouse/pena: ambang gerak 4 px. Sentuh: tekan-tahan 380 ms mengambil
+// kartu (gulir bebas sebelum itu); lepas tanpa bergerak = peek + detail.
+// Esc/pointercancel membatalkan bersih.
+const seret = {
+  aktif: false, menunggu: false, pointerId: null, kunci: null,
+  jenisPointer: null, awalX: 0, awalY: 0, timerTahan: null,
+  ghost: null, chip: null, snap: null, target: null, pratinjau: null,
+  geserX: 0, geserY: 0, rafGulir: null, terakhirX: 0, terakhirY: 0,
+  klikDitekan: false,
+};
+
+function bersihkanSeret() {
+  clearTimeout(seret.timerTahan);
+  cancelAnimationFrame(seret.rafGulir);
+  seret.ghost?.remove();
+  seret.chip?.remove();
+  seret.snap?.remove();
+  document.querySelector(".kartu-jadwal.asal-seret")?.classList.remove("asal-seret");
+  Object.assign(seret, {
+    aktif: false, menunggu: false, pointerId: null, kunci: null,
+    ghost: null, chip: null, snap: null, target: null, pratinjau: null,
+  });
+}
+
+function mulaiSeret(e, elKartu) {
+  seret.aktif = true;
+  seret.menunggu = false;
+  sembunyikanTooltip();
+  keadaan.terpilihKunci = seret.kunci;
+  keadaan.tabKunci = seret.kunci;
+  const rect = elKartu.getBoundingClientRect();
+  seret.geserX = e.clientX - rect.left;
+  seret.geserY = e.clientY - rect.top;
+  const ghost = elKartu.cloneNode(true);
+  ghost.className = elKartu.className.replace("terpilih", "").trim() + " ghost-seret";
+  ghost.removeAttribute("id");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  document.body.append(ghost);
+  seret.ghost = ghost;
+  const chip = document.createElement("div");
+  chip.className = "chip-tujuan";
+  document.body.append(chip);
+  seret.chip = chip;
+  elKartu.classList.add("asal-seret");
+  pindahGhost(e.clientX, e.clientY);
+  perbaruiTargetSeret(e.clientX, e.clientY);
+  gulirTepi();
+}
+
+function pindahGhost(x, y) {
+  if (!seret.ghost) return;
+  seret.ghost.style.transform =
+    `translate(${x - seret.geserX}px, ${y - seret.geserY}px) scale(1.03)`;
+  if (seret.chip) {
+    seret.chip.style.transform = `translate(${x + 14}px, ${y + 18}px)`;
+  }
+}
+
+function perbaruiTargetSeret(x, y) {
+  const diBawah = document.elementFromPoint(x, y);
+  const sel = diBawah?.closest?.("[data-hari][data-urutan]");
+  const grid = $("#grid-jadwal");
+  if (!sel || !grid.contains(sel)) {
+    seret.target = null;
+    seret.pratinjau = null;
+    seret.snap?.remove();
+    seret.snap = null;
+    if (seret.chip) {
+      seret.chip.className = "chip-tujuan keras";
+      seret.chip.textContent = t("pratinjau.keras");
+    }
     return;
   }
-  simpanRiwayat();
-  keadaan.penempatan[indeks] = rencana.kartuBaru;
-  keadaan.terpilih = indeks;
-  const bentrok = deteksiBentrok(keadaan.data, keadaan.penempatan);
-  spanduk(
-    bentrok.length ? "awas" : "sukses",
-    bentrok.length ? "pindah.berhasilBentrok" : "pindah.berhasil",
-    { jumlah: bentrok.length },
+  const hariId = sel.dataset.hari;
+  const urutan = Number(sel.dataset.urutan);
+  if (seret.target?.hariId === hariId && seret.target?.urutan === urutan) return;
+  seret.target = { hariId, urutan };
+  const pratinjau = pratinjauPindah(
+    dataAktif(), penempatanAktif(), seret.kunci, hariId, urutan, indeksTerakhir,
   );
-  renderGrid();
+  seret.pratinjau = pratinjau;
+  // Snap preview sepanjang blok pada kolom hari tujuan.
+  seret.snap?.remove();
+  const kartu = kartuProyeksi(seret.kunci);
+  const hari = proyeksiTerakhir.hari.find((h) => h.id === hariId);
+  const kolomHari = new Map(JSON.parse(grid.dataset.kolomHari || "[]"));
+  if (kartu && hari && kolomHari.has(hariId)) {
+    const snap = document.createElement("div");
+    snap.className = `snap-pratinjau ${pratinjau.keadaan}`;
+    snap.style.gridColumn = `${kolomHari.get(hariId)} / span ${hari.jumlahJalur}`;
+    snap.style.gridRow = `${urutan + 1} / span ${kartu.panjang}`;
+    const label = document.createElement("span");
+    label.className = "snap-label";
+    label.textContent = t(`pratinjau.${pratinjau.keadaan}`);
+    snap.append(label);
+    grid.append(snap);
+    seret.snap = snap;
+  }
+  const slot = slotHari(dataAktif(), hariId).find((s) => s.urutan === urutan);
+  const slotAkhir = slotHari(dataAktif(), hariId)
+    .find((s) => s.urutan === urutan + (kartu?.panjang || 1) - 1);
+  if (seret.chip) {
+    seret.chip.className = `chip-tujuan ${pratinjau.keadaan}`;
+    const tujuan = t("pratinjau.tujuan", {
+      hari: namaTampil(hari?.nama || hariId), urutan,
+      mulai: slot?.mulai || "", selesai: slotAkhir?.selesai || slot?.selesai || "",
+    });
+    const alasan = pratinjau.keadaan === "bersih" ? "" : ` · ${teksAlasan(pratinjau)}`;
+    seret.chip.textContent = `${t(`pratinjau.${pratinjau.keadaan}`)} · ${tujuan}${alasan}`;
+  }
 }
 
-function ketukSlot(hariId, urutan) {
-  if (keadaan.terpilih >= 0) pindahKartu(keadaan.terpilih, hariId, urutan);
+function gulirTepi() {
+  if (!seret.aktif) return;
+  const bungkus = $(".grid-bungkus");
+  const rect = bungkus.getBoundingClientRect();
+  const tepi = 48;
+  const langkah = 14;
+  if (seret.terakhirY < rect.top + tepi) bungkus.scrollTop -= langkah;
+  else if (seret.terakhirY > rect.bottom - tepi) bungkus.scrollTop += langkah;
+  if (seret.terakhirX < rect.left + tepi) bungkus.scrollLeft -= langkah;
+  else if (seret.terakhirX > rect.right - tepi) bungkus.scrollLeft += langkah;
+  seret.rafGulir = requestAnimationFrame(gulirTepi);
 }
 
-$("#tombol-urungkan").addEventListener("click", () => {
-  const sebelum = keadaan.riwayat.pop();
-  if (!sebelum) return;
-  keadaan.penempatan = JSON.parse(sebelum);
-  keadaan.terpilih = -1;
-  $("#tombol-urungkan").disabled = keadaan.riwayat.length === 0;
-  spanduk("info", "pindah.diurungkan");
-  renderGrid();
+function akhiriSeret(e, batal) {
+  const { kunci, target, pratinjau } = seret;
+  const ghost = seret.ghost;
+  const asal = elemenKartu(kunci);
+  if (!batal && target && pratinjau && pratinjau.keadaan !== "keras") {
+    bersihkanSeret();
+    seret.klikDitekan = true;
+    // Chip pratinjau terlihat selama seret: drop adalah konfirmasi.
+    cobaPindah(kunci, target.hariId, target.urutan, { konfirmasiLunak: true });
+    return;
+  }
+  // Batal/invalid: ghost meluncur pulang, lalu keadaan bersih.
+  if (ghost && asal && !gerakDikurangi()) {
+    const rectAsal = asal.getBoundingClientRect();
+    const sekarang = ghost.getBoundingClientRect();
+    const animasi = ghost.animate(
+      [
+        { transform: ghost.style.transform, opacity: 0.94 },
+        {
+          transform: `translate(${rectAsal.left}px, ${rectAsal.top}px) scale(1)`,
+          opacity: 0.4,
+        },
+      ],
+      { duration: 180, easing: "ease-out" },
+    );
+    void sekarang;
+    animasi.onfinish = () => bersihkanSeret();
+    seret.aktif = false;
+    seret.snap?.remove();
+    seret.snap = null;
+    seret.chip?.remove();
+    seret.chip = null;
+    asal.classList.remove("asal-seret");
+  } else {
+    bersihkanSeret();
+  }
+  seret.klikDitekan = true;
+  if (batal) toast("info", "pindah.dibatalkan");
+  else if (pratinjau?.keadaan === "keras") {
+    toast("awas", "pindah.alasan", { alasan: teksAlasan(pratinjau) });
+  }
+  renderGrid({ fokusKunci: kunci });
+}
+
+const gridEl = $("#grid-jadwal");
+gridEl.addEventListener("pointerdown", (e) => {
+  const elKartu = e.target.closest?.(".kartu-jadwal");
+  if (!elKartu || e.button > 0) return;
+  seret.pointerId = e.pointerId;
+  seret.kunci = elKartu.dataset.kunci;
+  seret.jenisPointer = e.pointerType;
+  seret.awalX = e.clientX;
+  seret.awalY = e.clientY;
+  seret.terakhirX = e.clientX;
+  seret.terakhirY = e.clientY;
+  seret.menunggu = true;
+  if (e.pointerType === "touch") {
+    // Tekan-tahan: peek + ambil kartu. Gulir sebelum 380 ms membatalkan.
+    seret.timerTahan = setTimeout(() => {
+      if (!seret.menunggu) return;
+      pilihKartu(seret.kunci);
+      tampilkanTooltip(seret.kunci, elemenKartu(seret.kunci));
+      mulaiSeret(e, elemenKartu(seret.kunci));
+      navigator.vibrate?.(15);
+    }, 380);
+  }
 });
-$("#filter-peserta").addEventListener("change", renderGrid);
-matchMedia("(max-width: 760px)").addEventListener("change", renderGrid);
+gridEl.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== seret.pointerId) return;
+  seret.terakhirX = e.clientX;
+  seret.terakhirY = e.clientY;
+  if (seret.aktif) {
+    e.preventDefault();
+    pindahGhost(e.clientX, e.clientY);
+    perbaruiTargetSeret(e.clientX, e.clientY);
+    return;
+  }
+  if (!seret.menunggu) return;
+  const jarak = Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY);
+  if (seret.jenisPointer === "touch") {
+    if (jarak > 10) {
+      // Jari bergerak sebelum tekan-tahan: ini gulir, bukan seret.
+      clearTimeout(seret.timerTahan);
+      seret.menunggu = false;
+    }
+  } else if (jarak > 4) {
+    const elKartu = elemenKartu(seret.kunci);
+    if (elKartu) mulaiSeret(e, elKartu);
+  }
+});
+// Cegah gulir sesudah kartu sentuh terambil.
+gridEl.addEventListener("touchmove", (e) => {
+  if (seret.aktif) e.preventDefault();
+}, { passive: false });
+gridEl.addEventListener("pointerup", (e) => {
+  if (e.pointerId !== seret.pointerId) return;
+  clearTimeout(seret.timerTahan);
+  if (seret.aktif) {
+    const peekSaja =
+      seret.jenisPointer === "touch" &&
+      Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY) <= 10;
+    if (peekSaja) {
+      // Peek: detail sudah tampil, seret dibatalkan bersih.
+      bersihkanSeret();
+      seret.klikDitekan = true;
+      sembunyikanTooltip();
+      renderGrid({ fokusKunci: seret.kunci });
+      return;
+    }
+    akhiriSeret(e, false);
+  }
+  seret.menunggu = false;
+  seret.pointerId = null;
+});
+gridEl.addEventListener("pointercancel", (e) => {
+  if (e.pointerId !== seret.pointerId) return;
+  clearTimeout(seret.timerTahan);
+  if (seret.aktif) akhiriSeret(e, true);
+  seret.menunggu = false;
+  seret.pointerId = null;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && seret.aktif) {
+    akhiriSeret(e, true);
+    seret.pointerId = null;
+  } else if (e.key === "Escape") {
+    sembunyikanTooltip();
+  }
+});
+$(".grid-bungkus").addEventListener("scroll", sembunyikanTooltip, { passive: true });
+
+// Ketuk-pindah permanen (jalur cadangan satu pointer, WCAG 2.5.7).
+gridEl.addEventListener("click", (e) => {
+  if (seret.klikDitekan) { seret.klikDitekan = false; return; }
+  const elKartu = e.target.closest?.(".kartu-jadwal");
+  const elSlot = e.target.closest?.(".sel-slot");
+  if (elKartu) {
+    const kunci = elKartu.dataset.kunci;
+    if (keadaan.terpilihKunci && keadaan.terpilihKunci !== kunci) {
+      // Slot terisi dapat dituju: pindah ke posisi kartu itu.
+      cobaPindah(keadaan.terpilihKunci, elKartu.dataset.hari, Number(elKartu.dataset.urutan));
+    } else if (keadaan.terpilihKunci === kunci) {
+      keadaan.modeAmbilKunci = null;
+      pilihKartu(null);
+    } else {
+      pilihKartu(kunci);
+    }
+    return;
+  }
+  if (elSlot && keadaan.terpilihKunci) {
+    cobaPindah(keadaan.terpilihKunci, elSlot.dataset.hari, Number(elSlot.dataset.urutan));
+  }
+});
+
+// Hover tooltip (mouse/pena saja) + fokus keyboard.
+gridEl.addEventListener("pointerover", (e) => {
+  if (e.pointerType === "touch" || seret.aktif) return;
+  const elKartu = e.target.closest?.(".kartu-jadwal");
+  if (elKartu) jadwalkanTooltip(elKartu.dataset.kunci, elKartu);
+});
+gridEl.addEventListener("pointerout", (e) => {
+  if (e.target.closest?.(".kartu-jadwal")) sembunyikanTooltip();
+});
+gridEl.addEventListener("focusin", (e) => {
+  const elKartu = e.target.closest?.(".kartu-jadwal");
+  if (elKartu) {
+    keadaan.tabKunci = elKartu.dataset.kunci;
+    tampilkanTooltip(elKartu.dataset.kunci, elKartu);
+  }
+});
+gridEl.addEventListener("focusout", (e) => {
+  if (e.target.closest?.(".kartu-jadwal")) sembunyikanTooltip();
+});
+
+// --- Keyboard penuh -----------------------------------------------------------
+function posisiFokus(el) {
+  return {
+    hariId: el.dataset.hari,
+    urutan: Number(el.dataset.urutan),
+  };
+}
+function fokusKe(hariId, urutan) {
+  const kartuDiSlot = penempatanAktif().find((k) => {
+    if (k.hari_id !== hariId) return false;
+    const slot = dataAktif().slot.find((s) => s.id === k.slot_mulai_id);
+    return slot && urutan >= slot.urutan && urutan < slot.urutan + k.panjang;
+  });
+  if (kartuDiSlot) {
+    const kunci = kunciUnit(kartuDiSlot);
+    keadaan.tabKunci = kunci;
+    $$(".kartu-jadwal").forEach((el) => { el.tabIndex = el.dataset.kunci === kunci ? 0 : -1; });
+    elemenKartu(kunci)?.focus();
+    return { hariId, urutan, kunci };
+  }
+  elemenSlot(hariId, urutan)?.focus();
+  return { hariId, urutan, kunci: null };
+}
+gridEl.addEventListener("keydown", (e) => {
+  const elKartu = e.target.closest?.(".kartu-jadwal");
+  const elSlot = e.target.closest?.(".sel-slot");
+  const el = elKartu || elSlot;
+  if (!el) return;
+  const { hariId, urutan } = posisiFokus(el);
+  const hari = hariTerurut(dataAktif());
+  const indeksHari = hari.findIndex((h) => h.id === hariId);
+  const slotMaks = Math.max(...slotHari(dataAktif(), hariId).map((s) => s.urutan));
+  const umumkanTujuan = (tujuan) => {
+    if (!keadaan.modeAmbilKunci) return;
+    const pratinjau = pratinjauPindah(
+      dataAktif(), penempatanAktif(), keadaan.modeAmbilKunci,
+      tujuan.hariId, tujuan.urutan, indeksTerakhir,
+    );
+    const namaHari = hari.find((h) => h.id === tujuan.hariId)?.nama || tujuan.hariId;
+    umumkan(t("pindah.tujuan", {
+      hari: namaTampil(namaHari), urutan: tujuan.urutan,
+      keadaan: `${t(`pratinjau.${pratinjau.keadaan}`)}${pratinjau.keadaan === "bersih" ? "" : ` · ${teksAlasan(pratinjau)}`}`,
+    }));
+  };
+  if (e.key.startsWith("Arrow")) {
+    e.preventDefault();
+    sembunyikanTooltip();
+    let tujuan = { hariId, urutan };
+    if (e.key === "ArrowDown") tujuan.urutan = Math.min(slotMaks, urutan + 1);
+    if (e.key === "ArrowUp") tujuan.urutan = Math.max(1, urutan - 1);
+    if (e.key === "ArrowRight" && indeksHari < hari.length - 1) {
+      tujuan.hariId = hari[indeksHari + 1].id;
+      if (modePonsel()) { keadaan.hariPonsel = tujuan.hariId; renderGrid(); }
+    }
+    if (e.key === "ArrowLeft" && indeksHari > 0) {
+      tujuan.hariId = hari[indeksHari - 1].id;
+      if (modePonsel()) { keadaan.hariPonsel = tujuan.hariId; renderGrid(); }
+    }
+    umumkanTujuan(fokusKe(tujuan.hariId, tujuan.urutan));
+    return;
+  }
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    if (keadaan.modeAmbilKunci) {
+      // Letakkan pada slot yang sedang difokus.
+      cobaPindah(keadaan.modeAmbilKunci, hariId, urutan);
+      return;
+    }
+    if (elKartu) {
+      const kunci = elKartu.dataset.kunci;
+      keadaan.terpilihKunci = kunci;
+      keadaan.modeAmbilKunci = kunci;
+      renderGrid({ fokusKunci: kunci });
+      const kartu = kartuProyeksi(kunci);
+      umumkan(t("pindah.diambil", { mapel: namaTampil(kartu?.mapelNama || "") }));
+    } else if (keadaan.terpilihKunci) {
+      cobaPindah(keadaan.terpilihKunci, hariId, urutan);
+    }
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (keadaan.modeAmbilKunci) {
+      const kunci = keadaan.modeAmbilKunci;
+      keadaan.modeAmbilKunci = null;
+      renderGrid({ fokusKunci: kunci });
+      toast("info", "pindah.dibatalkan");
+    } else if (keadaan.terpilihKunci) {
+      pilihKartu(null);
+    }
+  }
+});
+$("#filter-peserta").addEventListener("change", () => renderGrid());
+matchMedia("(max-width: 760px)").addEventListener("change", () => renderGrid());
+
+// --- Dialog "Pindah ke…" -------------------------------------------------------
+let dialogKunci = null;
+function bukaDialogPindah(kunci) {
+  dialogKunci = kunci;
+  const kartu = kartuProyeksi(kunci);
+  if (!kartu) return;
+  $("#dialog-kartu").textContent =
+    `${namaTampil(kartu.mapelNama)} · ${kartu.pesertaNama.map(namaTampil).join(" + ")}`;
+  const pilihHari = $("#dialog-hari");
+  pilihHari.innerHTML = hariTerurut(dataAktif())
+    .map((h) => `<option value="${lolosHtml(h.id)}">${lolosHtml(namaTampil(h.nama))}</option>`)
+    .join("");
+  pilihHari.value = kartu.hari_id;
+  segarkanDialogJam(kartu.urutanMulai);
+  $("#dialog-pindah").showModal();
+  segarkanPratinjauDialog();
+}
+function segarkanDialogJam(urutanPilih) {
+  const hariId = $("#dialog-hari").value;
+  const pilihJam = $("#dialog-jam");
+  pilihJam.innerHTML = slotHari(dataAktif(), hariId)
+    .filter((s) => s.jenis === "belajar")
+    .map((s) => `<option value="${s.urutan}">${s.urutan} · ${lolosHtml(s.mulai)}–${lolosHtml(s.selesai)}</option>`)
+    .join("");
+  if (urutanPilih) pilihJam.value = String(urutanPilih);
+}
+function segarkanPratinjauDialog() {
+  if (!dialogKunci) return;
+  const pratinjau = pratinjauPindah(
+    dataAktif(), penempatanAktif(), dialogKunci,
+    $("#dialog-hari").value, Number($("#dialog-jam").value), indeksTerakhir,
+  );
+  const el = $("#dialog-pratinjau");
+  el.className = pratinjau.keadaan;
+  el.textContent = pratinjau.sama
+    ? t("pratinjau.bersih")
+    : `${t(`pratinjau.${pratinjau.keadaan}`)}${pratinjau.keadaan === "bersih" ? "" : ` · ${teksAlasan(pratinjau)}`}`;
+  $("#dialog-terapkan").disabled = pratinjau.keadaan === "keras";
+}
+$("#dialog-hari").addEventListener("change", () => { segarkanDialogJam(); segarkanPratinjauDialog(); });
+$("#dialog-jam").addEventListener("change", segarkanPratinjauDialog);
+$("#dialog-batal").addEventListener("click", () => $("#dialog-pindah").close());
+$("#dialog-terapkan").addEventListener("click", () => {
+  const kunci = dialogKunci;
+  const hariId = $("#dialog-hari").value;
+  const urutan = Number($("#dialog-jam").value);
+  $("#dialog-pindah").close();
+  if (kunci) cobaPindah(kunci, hariId, urutan);
+});
 
 // --- Alokasi ---------------------------------------------------------------
 function renderAlokasi() {
-  const data = keadaan.data;
-  if (!data) return;
+  if (!keadaan.mesin) return;
+  const data = dataAktif();
   const mapel = petaId(data.mapel);
   const guru = petaId(data.guru);
   const ruang = petaId(data.ruang);
@@ -454,32 +1168,32 @@ function renderAlokasi() {
   $("#tabel-alokasi tbody").innerHTML = data.alokasi
     .map(
       (a) => `<tr>
-        <td><strong>${namaDari(mapel, a.mapel_id)}</strong></td>
-        <td>${a.guru_ids.map((g) => namaDari(guru, g)).join(", ")}</td>
-        <td>${a.peserta.map(namaPeserta).join(" + ")}</td>
-        <td>${a.ruang_ids.length ? a.ruang_ids.map((r) => namaDari(ruang, r)).join(", ") : "—"}</td>
+        <td><strong>${lolosHtml(namaDari(mapel, a.mapel_id))}</strong></td>
+        <td>${lolosHtml(a.guru_ids.map((g) => namaDari(guru, g)).join(", "))}</td>
+        <td>${lolosHtml(a.peserta.map(namaPeserta).join(" + "))}</td>
+        <td>${a.ruang_ids.length ? lolosHtml(a.ruang_ids.map((r) => namaDari(ruang, r)).join(", ")) : "—"}</td>
         <td>${a.total_jp}</td><td>${a.blok}</td><td>${polaBlok(a.total_jp, a.blok)}</td>
-        <td>${t(a.mode === "gabungan" ? "alokasi.gabungan" : "alokasi.terpisah")}</td></tr>`,
+        <td>${lolosHtml(t(a.mode === "gabungan" ? "alokasi.gabungan" : "alokasi.terpisah"))}</td></tr>`,
     )
     .join("");
   const beban = bebanGuru(data);
   $("#daftar-beban").innerHTML = data.guru
     .map(
       (g) =>
-        `<li><span>${namaTampil(g.nama)}</span><strong>${t("alokasi.jpPerMinggu", { jp: beban.get(g.id) || 0 })}</strong></li>`,
+        `<li><span>${lolosHtml(namaTampil(g.nama))}</span><strong>${lolosHtml(t("alokasi.jpPerMinggu", { jp: beban.get(g.id) || 0 }))}</strong></li>`,
     )
     .join("");
   const filter = $("#filter-peserta");
   const nilaiLama = filter.value;
   filter.innerHTML =
-    `<option value="">${t("jadwal.semuaPeserta")}</option>` +
+    `<option value="">${lolosHtml(t("jadwal.semuaPeserta"))}</option>` +
     [...data.rombel, ...data.kelompok]
-      .map((p) => `<option value="${p.id}">${namaTampil(p.nama)}</option>`)
+      .map((p) => `<option value="${lolosHtml(p.id)}">${lolosHtml(namaTampil(p.nama))}</option>`)
       .join("");
   filter.value = nilaiLama;
 }
 
-// --- Solver & benchmark ------------------------------------------------------
+// --- Solver: progres jujur + pratinjau Pakai/Buang -----------------------------
 function renderHasilSolver() {
   const hasil = keadaan.hasilSolver;
   if (!hasil) {
@@ -489,94 +1203,186 @@ function renderHasilSolver() {
   }
   const h = hasil.hasil;
   $("#statistik-solver").innerHTML = `
-    <div><dt>${t("susun.status")}</dt><dd>${statusTampil(h.status)}</dd></div>
-    <div><dt>${t("susun.sesiTerpasang")}</dt><dd>${h.penempatan.length}</dd></div>
-    <div><dt>${t("susun.node")}</dt><dd>${h.node}</dd></div>
-    <div><dt>${t("susun.backtrack")}</dt><dd>${h.backtrack}</dd></div>
-    <div><dt>${t("susun.bobotLunak")}</dt><dd>${h.total_bobot_lunak}</dd></div>
-    <div><dt>${t("susun.waktu")}</dt><dd>${hasil.waktu_ms} ms</dd></div>
-    <div><dt>${t("susun.validator")}</dt><dd>${t(hasil.validator.sah ? "susun.sah" : "susun.masalah")}${hasil.validator.lengkap ? t("susun.lengkap") : ""}</dd></div>`;
+    <div><dt>${lolosHtml(t("susun.status"))}</dt><dd>${lolosHtml(statusTampil(h.status))}</dd></div>
+    <div><dt>${lolosHtml(t("susun.sesiTerpasang"))}</dt><dd>${h.penempatan.length}</dd></div>
+    <div><dt>${lolosHtml(t("susun.node"))}</dt><dd>${h.node}</dd></div>
+    <div><dt>${lolosHtml(t("susun.backtrack"))}</dt><dd>${h.backtrack}</dd></div>
+    <div><dt>${lolosHtml(t("susun.bobotLunak"))}</dt><dd>${h.total_bobot_lunak}</dd></div>
+    <div><dt>${lolosHtml(t("susun.waktu"))}</dt><dd>${hasil.waktu_ms} ms</dd></div>
+    <div><dt>${lolosHtml(t("susun.validator"))}</dt><dd>${lolosHtml(t(hasil.validator.sah ? "susun.sah" : "susun.masalah"))}${hasil.validator.lengkap ? lolosHtml(t("susun.lengkap")) : ""}</dd></div>`;
   const pelanggaran = h.pelanggaran_lunak || [];
   $("#pelanggaran").innerHTML = pelanggaran.length
-    ? `<h3>${t("susun.pelanggaranLunak")}</h3><ul>${pelanggaran.map((p) => `<li>${pesanRust(p.pesan)} (${t("susun.bobot", { bobot: p.bobot })})</li>`).join("")}</ul>`
-    : `<p class="catatan">${t("susun.tidakAdaPelanggaran")}</p>`;
+    ? `<h3>${lolosHtml(t("susun.pelanggaranLunak"))}</h3><ul>${pelanggaran.map((p) => `<li>${lolosHtml(pesanRust(p.pesan))} (${lolosHtml(t("susun.bobot", { bobot: p.bobot }))})</li>`).join("")}</ul>`
+    : `<p class="catatan">${lolosHtml(t("susun.tidakAdaPelanggaran"))}</p>`;
 }
+
 function renderProgres() {
-  if (!keadaan.progres) return;
   const p = keadaan.progres;
-  $("#progres-teks").textContent = p.kunci
-    ? t(p.kunci)
-    : t("susun.progres", { node: p.node, terdalam: p.terdalam, total: p.total_unit, ms: p.berlalu_ms });
+  if (!p) return;
+  const faseKunci = {
+    menyiapkan: "susun.faseMenyiapkan",
+    mencari: "susun.faseMencari",
+    memvalidasi: "susun.faseMemvalidasi",
+    selesai: "susun.faseSelesai",
+    parsial: "susun.faseParsial",
+  }[p.fase || "mencari"];
+  $("#progres-fase").textContent = t(faseKunci);
+  if (p.kunci) {
+    $("#progres-teks").textContent = t(p.kunci);
+    return;
+  }
+  // Batang kedalaman pencarian saat ini vs terdalam — bukan persen selesai.
+  const total = Math.max(1, p.total_unit || 1);
+  $("#progres-isi").style.width = `${Math.min(100, ((p.kedalaman || 0) / total) * 100)}%`;
+  $("#progres-terdalam").style.width = `${Math.min(100, ((p.terdalam || 0) / total) * 100)}%`;
+  $("#progres-teks").textContent = t("susun.progresRinci", {
+    node: p.node, backtrack: p.backtrack,
+    kedalaman: p.kedalaman, total: p.total_unit, terdalam: p.terdalam,
+    detik: Math.round((p.berlalu_ms || 0) / 100) / 10,
+    batas: Number($("#batas-waktu").value || 30),
+  });
 }
-async function jalankanSolver() {
-  if (!keadaan.data || keadaan.solverJalan) return;
+
+function renderPratinjauSolver() {
+  const panel = $("#pratinjau-solver");
+  const pratinjau = keadaan.pratinjauSolver;
+  panel.classList.toggle("tersembunyi", !pratinjau);
+  if (!pratinjau) return;
+  const h = pratinjau.hasil.hasil;
+  $("#pratinjau-ringkasan").textContent =
+    `${statusTampil(h.status)} · ${h.penempatan.length} ${keadaan.bahasa === "en" ? "sessions" : "sesi"}` +
+    ` · ${t("susun.validator")}: ${t(pratinjau.hasil.validator.sah ? "susun.sah" : "susun.masalah")}` +
+    `${pratinjau.hasil.validator.lengkap ? t("susun.lengkap") : ""}` +
+    (h.penempatan_parsial ? ` · ${t("susun.faseParsial")}` : "");
+}
+
+async function jalankanSolver(opsi = {}) {
+  if (!keadaan.mesin || keadaan.solverJalan) return;
   if (!invoke) {
     spanduk("awas", "susun.modePeramban");
     tampilView("jadwal");
     return;
   }
+  const generasi = ++keadaan.generasiSolver;
   keadaan.solverJalan = true;
+  keadaan.pratinjauSolver = null;
+  renderPratinjauSolver();
   $("#tombol-susun").disabled = true;
   $("#tombol-susun-cepat").disabled = true;
   $("#tombol-batal").disabled = false;
   $("#progres-solver").classList.remove("tersembunyi");
-  keadaan.progres = { kunci: "susun.berjalan" };
+  keadaan.progres = { fase: "menyiapkan", kunci: "susun.menyiapkan" };
+  $("#progres-isi").style.width = "0%";
+  $("#progres-terdalam").style.width = "0%";
   renderProgres();
-  $("#progres-isi").style.width = "5%";
   try {
     const teks = await invoke("selesaikan", {
-      dataJson: JSON.stringify(keadaan.data),
+      dataJson: JSON.stringify(dataAktif()),
       batasWaktuDetik: Number($("#batas-waktu").value || 30),
     });
+    if (generasi !== keadaan.generasiSolver) return; // hasil basi dibuang
+    keadaan.progres = { fase: "memvalidasi", kunci: "susun.faseMemvalidasi" };
+    renderProgres();
     const hasil = JSON.parse(teks);
     keadaan.hasilSolver = hasil;
-    keadaan.penempatan = hasil.hasil.penempatan;
-    keadaan.parsial = hasil.hasil.penempatan_parsial;
-    keadaan.terpilih = -1;
-    keadaan.riwayat = [];
-    $("#tombol-urungkan").disabled = true;
-    const h = hasil.hasil;
     renderHasilSolver();
-    if (h.status === "berhasil") {
-      keadaan.lencana = { kelas: "lencana-sukses", kunci: "susun.berhasil", parameter: { jumlah: h.penempatan.length } };
-      spanduk("sukses", "susun.berhasilPesan");
-    } else {
-      keadaan.lencana = { kelas: "lencana-awas", kunci: "susun.parsial", parameter: { status: statusTampil(h.status) } };
-      spanduk("awas", "susun.parsialPesan", {
-        status: statusTampil(h.status),
-        alasan: (h.alasan_gagal || []).map(pesanRust).join("; "),
-      });
+    const h = hasil.hasil;
+    keadaan.progres = {
+      fase: h.status === "berhasil" ? "selesai" : "parsial",
+      kunci: h.status === "berhasil" ? "susun.berhasilPesan" : "susun.parsialPesan",
+    };
+    if (h.status !== "berhasil") {
+      keadaan.progres = { fase: "parsial", kunci: null, node: h.node, backtrack: h.backtrack, kedalaman: h.penempatan.length, terdalam: h.penempatan.length, total_unit: unitDiharapkan(dataAktif()).length, berlalu_ms: hasil.waktu_ms };
     }
-    renderLencana();
-    renderGrid();
+    renderProgres();
+    // Hasil masuk sebagai pratinjau Pakai/Buang — tidak menimpa draf
+    // diam-diam. Pengecualian jujur: grid masih kosong (muat awal),
+    // hasil langsung diterapkan sebagai perintah yang bisa diurungkan.
+    if (opsi.terapkanLangsung || penempatanAktif().length === 0) {
+      terapkanHasilSolver(hasil);
+    } else {
+      keadaan.pratinjauSolver = { hasil };
+      renderPratinjauSolver();
+      spanduk(h.status === "berhasil" ? "sukses" : "awas",
+        h.status === "berhasil" ? "susun.berhasilPesan" : "susun.parsialPesan",
+        h.status === "berhasil" ? {} : {
+          status: statusTampil(h.status),
+          alasan: (h.alasan_gagal || []).map(pesanRust).join("; "),
+        });
+    }
   } catch (e) {
-    spanduk("bahaya", "susun.gagal", { galat: galatTampil(e) });
+    if (generasi === keadaan.generasiSolver) {
+      spanduk("bahaya", "susun.gagal", { galat: galatTampil(e) });
+    }
   } finally {
-    keadaan.solverJalan = false;
-    $("#tombol-susun").disabled = false;
-    $("#tombol-susun-cepat").disabled = false;
-    $("#tombol-batal").disabled = true;
-    $("#progres-solver").classList.add("tersembunyi");
+    if (generasi === keadaan.generasiSolver) {
+      keadaan.solverJalan = false;
+      $("#tombol-susun").disabled = false;
+      $("#tombol-susun-cepat").disabled = false;
+      $("#tombol-batal").disabled = true;
+    }
   }
 }
-$("#tombol-susun").addEventListener("click", jalankanSolver);
+
+function terapkanHasilSolver(hasil) {
+  const h = hasil.hasil;
+  const perintah = {
+    jenis: "terapkan-penempatan",
+    penempatan: h.penempatan,
+    parsial: h.penempatan_parsial,
+    sumber: "solver",
+  };
+  const terapan = jalankanPerintah(perintah);
+  if (!terapan.ok) return;
+  // Putusan validator Rust atas hasil ini ikut tersimpan di dokumen.
+  dokumen().statusValidator = {
+    sah: hasil.validator.sah,
+    lengkap: hasil.validator.lengkap,
+    jumlah_masalah: hasil.validator.masalah.length,
+    sumber: "rust",
+  };
+  renderLencana();
+  if (h.status === "berhasil") {
+    spanduk("sukses", "susun.berhasilPesan");
+  } else {
+    spanduk("awas", "susun.parsialPesan", {
+      status: statusTampil(h.status),
+      alasan: (h.alasan_gagal || []).map(pesanRust).join("; "),
+    });
+  }
+  toast(h.status === "berhasil" ? "sukses" : "awas", "susun.hasilDipakai", {}, { urungkan: true });
+}
+
+$("#tombol-pakai-hasil").addEventListener("click", () => {
+  const pratinjau = keadaan.pratinjauSolver;
+  if (!pratinjau) return;
+  keadaan.pratinjauSolver = null;
+  renderPratinjauSolver();
+  terapkanHasilSolver(pratinjau.hasil);
+  tampilView("jadwal");
+});
+$("#tombol-buang-hasil").addEventListener("click", () => {
+  keadaan.pratinjauSolver = null;
+  renderPratinjauSolver();
+  toast("info", "susun.hasilDibuang");
+});
+$("#tombol-susun").addEventListener("click", () => jalankanSolver());
 $("#tombol-susun-cepat").addEventListener("click", async () => {
   tampilView("susun");
   await jalankanSolver();
-  tampilView("jadwal");
+  if (!keadaan.pratinjauSolver) tampilView("jadwal");
 });
 $("#tombol-batal").addEventListener("click", async () => {
   if (invoke) await invoke("batalkan_solver");
-  keadaan.progres = { kunci: "susun.pembatalan" };
+  keadaan.progres = { fase: "mencari", kunci: "susun.pembatalan" };
   renderProgres();
 });
 if (window.__TAURI__?.event) {
   window.__TAURI__.event.listen("progres-solver", (e) => {
     try {
       const p = typeof e.payload === "string" ? JSON.parse(e.payload) : e.payload;
-      keadaan.progres = p;
-      const persen = p.total_unit ? Math.round((p.terdalam / p.total_unit) * 100) : 0;
-      $("#progres-isi").style.width = `${Math.max(5, persen)}%`;
+      if (!keadaan.solverJalan) return;
+      keadaan.progres = { ...p, fase: p.fase || "mencari" };
       renderProgres();
     } catch {}
   });
@@ -584,8 +1390,8 @@ if (window.__TAURI__?.event) {
 function renderBenchmark() {
   const tbody = $("#tabel-benchmark tbody");
   tbody.innerHTML = keadaan.benchmark.length
-    ? keadaan.benchmark.map((baris) => `<tr><td>${t(`ukuran.${baris.ukuran}`)}</td><td>${baris.unit}</td><td>${statusTampil(baris.status)}</td><td>${baris.node}</td><td>${baris.bobot_lunak}</td><td>${baris.waktu_ms} ms</td><td>${t(baris.validator_sah ? "susun.sah" : "susun.masalah")}${baris.validator_lengkap ? t("susun.lengkap") : ""}</td></tr>`).join("")
-    : `<tr><td colspan="7" class="catatan">${t("benchmark.belum")}</td></tr>`;
+    ? keadaan.benchmark.map((baris) => `<tr><td>${lolosHtml(t(`ukuran.${baris.ukuran}`))}</td><td>${baris.unit}</td><td>${lolosHtml(statusTampil(baris.status))}</td><td>${baris.node}</td><td>${baris.bobot_lunak}</td><td>${baris.waktu_ms} ms</td><td>${lolosHtml(t(baris.validator_sah ? "susun.sah" : "susun.masalah"))}${baris.validator_lengkap ? lolosHtml(t("susun.lengkap")) : ""}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="catatan">${lolosHtml(t("benchmark.belum"))}</td></tr>`;
 }
 $$("[data-benchmark]").forEach((tombol) =>
   tombol.addEventListener("click", async () => {
@@ -620,11 +1426,11 @@ function renderHasilImpor() {
     return;
   }
   el.innerHTML = `
-    <p>${t(hasil.ada_galat ? "data.adaGalat" : "data.valid")}
-    ${t("data.perbedaan", { jumlah: hasil.diff.length })}</p>
-    ${hasil.masalah?.length ? `<ul>${hasil.masalah.map((m) => `<li>[${t(`tingkat.${m.tingkat}`)}] ${pesanRust(m.pesan)}</li>`).join("")}</ul>` : ""}
-    ${hasil.diff.length ? `<div class="diff-daftar">${hasil.diff.map((d) => d === "__diff_peramban__" ? t("data.diffPeramban") : pesanRust(d)).join("<br>")}</div>` : `<p>${t("data.tidakAdaPerbedaan")}</p>`}
-    <p>${t("data.belumDiterapkan")}</p>`;
+    <p>${lolosHtml(t(hasil.ada_galat ? "data.adaGalat" : "data.valid"))}
+    ${lolosHtml(t("data.perbedaan", { jumlah: hasil.diff.length }))}</p>
+    ${hasil.masalah?.length ? `<ul>${hasil.masalah.map((m) => `<li>[${lolosHtml(t(`tingkat.${m.tingkat}`))}] ${lolosHtml(pesanRust(m.pesan))}</li>`).join("")}</ul>` : ""}
+    ${hasil.diff.length ? `<div class="diff-daftar">${hasil.diff.map((d) => d === "__diff_peramban__" ? lolosHtml(t("data.diffPeramban")) : lolosHtml(pesanRust(d))).join("<br>")}</div>` : `<p>${lolosHtml(t("data.tidakAdaPerbedaan"))}</p>`}
+    <p>${lolosHtml(t("data.belumDiterapkan"))}</p>`;
 }
 $("#tombol-dry-run").addEventListener("click", async () => {
   const berkas = $("#berkas-impor").files[0];
@@ -635,15 +1441,21 @@ $("#tombol-dry-run").addEventListener("click", async () => {
     let hasil;
     if (invoke) {
       hasil = JSON.parse(await invoke("impor_dry_run", {
-        format, isi, dataJsonSekarang: JSON.stringify(keadaan.data),
+        format, isi, dataJsonSekarang: JSON.stringify(dataAktif()),
       }));
     } else if (format === "json") {
-      hasil = { data_baru: JSON.parse(isi), diff: ["__diff_peramban__"], ada_galat: false, masalah: [] };
+      const dokumenBaru = dokumenDariTeks(isi);
+      hasil = {
+        data_baru: dokumenBaru.data,
+        penempatan_baru: dokumenBaru.penempatan,
+        parsial_baru: dokumenBaru.parsial,
+        diff: ["__diff_peramban__"], ada_galat: false, masalah: [],
+      };
     } else {
       throw new Error("data.csvPerluTauri");
     }
     keadaan.hasilImpor = hasil;
-    keadaan.imporTertunda = hasil.ada_galat ? null : hasil.data_baru;
+    keadaan.imporTertunda = hasil.ada_galat ? null : hasil;
     $("#tombol-terapkan").disabled = !keadaan.imporTertunda;
     renderHasilImpor();
   } catch (e) {
@@ -654,36 +1466,59 @@ $("#tombol-dry-run").addEventListener("click", async () => {
   }
 });
 $("#tombol-terapkan").addEventListener("click", () => {
-  if (!keadaan.imporTertunda) return;
-  keadaan.data = keadaan.imporTertunda;
+  const tertunda = keadaan.imporTertunda;
+  if (!tertunda) return;
   keadaan.dataDummy = false;
   keadaan.imporTertunda = null;
-  keadaan.penempatan = [];
-  keadaan.terpilih = -1;
+  keadaan.terpilihKunci = null;
   $("#tombol-terapkan").disabled = true;
   keadaan.sumber = { kunci: "data.sumberImpor", parameter: {} };
-  keadaan.lencana = { kelas: "lencana-awas", kunci: "data.belumDisusun", parameter: {} };
-  renderSumber(); renderLencana(); renderAlokasi(); renderGrid();
+  // Impor adalah perintah ganti-data: dapat diurungkan.
+  jalankanPerintah({
+    jenis: "ganti-data",
+    data: tertunda.data_baru,
+    penempatan: tertunda.penempatan_baru || [],
+    parsial: Boolean(tertunda.parsial_baru),
+  });
   spanduk("info", "data.diterapkan");
-  tampilView("susun");
+  tampilView(penempatanAktif().length ? "jadwal" : "susun");
 });
+function unduhTeks(namaBerkas, isi, jenisMime) {
+  const url = URL.createObjectURL(new Blob([isi], { type: jenisMime }));
+  const a = document.createElement("a");
+  a.href = url; a.download = namaBerkas; a.click();
+  URL.revokeObjectURL(url);
+}
 async function ekspor(format) {
   try {
-    const isi = invoke
-      ? await invoke("ekspor_teks", { format, dataJson: JSON.stringify(keadaan.data) })
-      : format === "json"
-        ? JSON.stringify(keadaan.data, null, 2)
-        : (() => { throw new Error("data.eksporCsvPerluTauri"); })();
-    const url = URL.createObjectURL(new Blob([isi], { type: format === "json" ? "application/json" : "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `725bells-data.${format}`; a.click();
-    URL.revokeObjectURL(url);
+    let isi;
+    let nama;
+    if (format === "csv-penempatan") {
+      // Dari proyeksi yang sama dengan grid/detail, di semua mode.
+      isi = csvPenempatan(proyeksiTampilan(dataAktif(), penempatanAktif()));
+      nama = "725bells-penempatan.csv";
+    } else if (invoke) {
+      isi = await invoke("ekspor_teks", { format, dataJson: dokumenKeTeks(dokumen()) });
+      nama = format === "dokumen" ? "725bells-dokumen.json" : `725bells-data.${format}`;
+    } else if (format === "dokumen") {
+      isi = dokumenKeTeks(dokumen());
+      nama = "725bells-dokumen.json";
+    } else if (format === "json") {
+      isi = JSON.stringify(dataAktif(), null, 2) + "\n";
+      nama = "725bells-data.json";
+    } else {
+      throw new Error("data.eksporCsvPerluTauri");
+    }
+    unduhTeks(nama, isi, nama.endsWith(".csv") ? "text/csv" : "application/json");
   } catch (e) {
     spanduk("bahaya", "data.eksporGagal", { galat: galatTampil(e) });
   }
 }
+$("#ekspor-dokumen").addEventListener("click", () => ekspor("dokumen"));
 $("#ekspor-json").addEventListener("click", () => ekspor("json"));
 $("#ekspor-csv").addEventListener("click", () => ekspor("csv"));
+$("#ekspor-csv-penempatan").addEventListener("click", () => ekspor("csv-penempatan"));
+
 async function segarkanDaftarDraf() {
   const pilih = $("#daftar-draf");
   const nilaiLama = pilih.value;
@@ -692,11 +1527,11 @@ async function segarkanDaftarDraf() {
       ? JSON.parse(await invoke("daftar_draf")).draf
       : JSON.parse(localStorage.getItem("725bells-draf-nama") || "[]");
     pilih.innerHTML = nama.length
-      ? nama.map((n) => `<option value="${n}">${n}</option>`).join("")
-      : `<option value="">${t("draf.belumAda")}</option>`;
+      ? nama.map((n) => `<option value="${lolosHtml(n)}">${lolosHtml(n)}</option>`).join("")
+      : `<option value="">${lolosHtml(t("draf.belumAda"))}</option>`;
     if (nama.includes(nilaiLama)) pilih.value = nilaiLama;
   } catch {
-    pilih.innerHTML = `<option value="">${t("draf.tidakTerbaca")}</option>`;
+    pilih.innerHTML = `<option value="">${lolosHtml(t("draf.tidakTerbaca"))}</option>`;
   }
 }
 function renderStatusDraf() {
@@ -708,15 +1543,19 @@ $("#tombol-simpan-draf").addEventListener("click", async () => {
   const nama = $("#nama-draf").value.trim();
   if (!nama) { spanduk("awas", "draf.isiNama"); return; }
   try {
+    const teksDokumen = dokumenKeTeks(dokumen());
     if (invoke) {
-      await invoke("simpan_draf", { nama, dataJson: JSON.stringify(keadaan.data) });
+      await invoke("simpan_draf", { nama, dataJson: teksDokumen });
     } else {
-      localStorage.setItem(`725bells-draf:${nama}`, JSON.stringify(keadaan.data));
+      localStorage.setItem(`725bells-draf:${nama}`, teksDokumen);
       const daftar = JSON.parse(localStorage.getItem("725bells-draf-nama") || "[]");
       if (!daftar.includes(nama)) daftar.push(nama);
       localStorage.setItem("725bells-draf-nama", JSON.stringify(daftar));
     }
-    keadaan.statusDraf = { kunci: "draf.tersimpan", parameter: { nama } };
+    keadaan.statusDraf = {
+      kunci: "draf.tersimpanPenempatan",
+      parameter: { nama, jumlah: penempatanAktif().length, revisi: dokumen().revisi },
+    };
     renderStatusDraf();
     await segarkanDaftarDraf();
   } catch (e) {
@@ -728,16 +1567,26 @@ $("#tombol-muat-draf").addEventListener("click", async () => {
   const nama = $("#daftar-draf").value;
   if (!nama) return;
   try {
-    const hasil = invoke
-      ? JSON.parse(await invoke("muat_draf", { nama }))
-      : { data: JSON.parse(localStorage.getItem(`725bells-draf:${nama}`)) };
-    keadaan.data = hasil.data;
+    const dokumenBaru = invoke
+      ? dokumenDariTeks(JSON.stringify(JSON.parse(await invoke("muat_draf", { nama })).dokumen))
+      : dokumenDariTeks(localStorage.getItem(`725bells-draf:${nama}`));
     keadaan.dataDummy = false;
-    keadaan.penempatan = [];
+    keadaan.terpilihKunci = null;
     keadaan.sumber = { kunci: "draf.sumber", parameter: { nama } };
-    renderSumber(); renderAlokasi(); renderGrid();
-    keadaan.statusDraf = { kunci: "draf.dimuat", parameter: { nama } };
+    // Muat draf adalah perintah ganti-data: penempatan ikut termuat
+    // dan pemuatan dapat diurungkan.
+    jalankanPerintah({
+      jenis: "ganti-data",
+      data: dokumenBaru.data,
+      penempatan: dokumenBaru.penempatan,
+      parsial: dokumenBaru.parsial,
+    });
+    keadaan.statusDraf = {
+      kunci: "draf.dimuatPenempatan",
+      parameter: { nama, jumlah: dokumenBaru.penempatan.length, revisi: dokumenBaru.revisi },
+    };
     renderStatusDraf();
+    tampilView("jadwal");
   } catch (e) {
     keadaan.statusDraf = { kunci: "draf.gagalMuat", parameter: { galat: galatTampil(e) } };
     renderStatusDraf();
@@ -761,9 +1610,9 @@ function renderHasilAlamat() {
   const el = $("#hasil-alamat");
   if (!hasil) { el.innerHTML = ""; return; }
   el.innerHTML = `
-    ${hasil.galat.length ? `<p class="spanduk spanduk-bahaya">✗ ${hasil.galat.map(pesanAlamat).join(" ")}</p>` : ""}
-    ${hasil.peringatan.map((p) => `<p class="spanduk spanduk-awas">⚠ ${pesanAlamat(p)}</p>`).join("")}
-    ${hasil.diterima ? `<p class="spanduk spanduk-info">${t("profil.alamatDiterima", { catatan: hasil.catatanKunci ? t(hasil.catatanKunci) : pesanRust(hasil.catatan) })}</p>` : ""}`;
+    ${hasil.galat.length ? `<p class="spanduk spanduk-bahaya">✗ ${lolosHtml(hasil.galat.map(pesanAlamat).join(" "))}</p>` : ""}
+    ${hasil.peringatan.map((p) => `<p class="spanduk spanduk-awas">⚠ ${lolosHtml(pesanAlamat(p))}</p>`).join("")}
+    ${hasil.diterima ? `<p class="spanduk spanduk-info">${lolosHtml(t("profil.alamatDiterima", { catatan: hasil.catatanKunci ? t(hasil.catatanKunci) : pesanRust(hasil.catatan) }))}</p>` : ""}`;
   const konfirmasi = $("#konfirmasi-identitas");
   konfirmasi.classList.toggle("tersembunyi", !hasil.diterima);
   if (hasil.diterima) {
@@ -807,22 +1656,24 @@ async function muatAwal() {
   try {
     if (invoke) {
       const hasil = JSON.parse(await invoke("muat_dummy"));
-      keadaan.data = hasil.data;
+      keadaan.mesin = buatMesinPerintah(buatDokumen(hasil.data, []));
       keadaan.dataDummy = true;
       keadaan.sumber = {
         kunci: "sumber.ringkasanDummy",
         parameter: { sumber: t("sumber.dummy"), alokasi: hasil.ringkasan.alokasi, unit: hasil.ringkasan.unit },
       };
-      renderSumber(); renderAlokasi(); renderGrid();
+      renderSumber(); renderAlokasi(); renderGrid(); segarkanTombolRiwayat();
+      segarkanStatusValidator();
       await segarkanDaftarDraf();
-      await jalankanSolver();
+      await jalankanSolver({ terapkanLangsung: true });
     } else {
-      keadaan.data = structuredClone(window.DUMMY_725);
+      keadaan.mesin = buatMesinPerintah(
+        buatDokumen(structuredClone(window.DUMMY_725), structuredClone(window.HASIL_DEMO_725.penempatan)),
+      );
       keadaan.dataDummy = true;
-      keadaan.penempatan = structuredClone(window.HASIL_DEMO_725.penempatan);
       keadaan.sumber = { kunci: "sumber.modePeramban", parameter: {} };
-      keadaan.lencana = { kelas: "lencana-sukses", kunci: "sumber.demo", parameter: { jumlah: keadaan.penempatan.length } };
-      renderSumber(); renderLencana(); renderAlokasi(); renderGrid();
+      renderSumber(); renderAlokasi(); renderGrid(); segarkanTombolRiwayat();
+      segarkanStatusValidator();
       await segarkanDaftarDraf();
     }
   } catch (e) {
