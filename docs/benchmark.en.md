@@ -96,7 +96,7 @@ node app/tests/benchmark-grid.mjs
 ```
 
 Measured 21 December 2026 on this development machine (Node 24, headless
-Chromium shell; **not** a Poco X6 and not an Android WebView):
+Chromium shell; **not** a low-end Android device and not an Android WebView):
 
 | Measure | 1,200 cards | 2,016 cards |
 | --- | ---: | ---: |
@@ -114,6 +114,5 @@ Honest note: the old O(n²) detection measured ~100 ms at 1,000 cards on
 the same machine during the Menara consultation; the per-slot bucket
 index brings it down to the order of milliseconds. A full render of
 1,200 cards is still ~113 ms on this machine, so virtualization has not
-been done blindly: its gate is measurement on a Poco X6 / low-end
-device. The document hash is cached per document object in the UI so it
+been done blindly: its gate is measurement on a low-end Android device. The document hash is cached per document object in the UI so it
 is not recomputed on every render.

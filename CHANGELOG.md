@@ -32,7 +32,7 @@
   lembar bagikan platform dengan cadangan unduh berkas. Uji setara
   sel per sel CSV↔XLSX↔matriks dan ekspor→urai balik; XLSX juga
   dibaca LibreOffice dan dibandingkan sel per sel tanpa beda.
-  Share sheet perangkat nyata, APK, Windows, dan Poco X6 belum
+  Share sheet perangkat nyata, APK, Windows, dan perangkat Android kelas bawah belum
   terverifikasi.
 
 ## Belum dirilis — Fase 0+1: fondasi dokumen dan interaksi satu perintah
@@ -56,7 +56,7 @@
 - Progres solver berfase bernama tanpa persen palsu; hasil solver
   sebagai pratinjau Pakai/Buang. Benchmark grid sintetis 1.200/2.016
   kartu terukur di mesin pengembangan (docs/benchmark.md); APK,
-  Windows, dan Poco X6 belum terverifikasi.
+  Windows, dan perangkat Android kelas bawah belum terverifikasi.
 
 ## Belum dirilis — prototipe Tauri lokal
 

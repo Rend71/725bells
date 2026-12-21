@@ -93,7 +93,7 @@ node app/tests/benchmark-grid.mjs
 ```
 
 Terukur 21 Desember 2026 di mesin pengembangan ini (Node 24, Chromium
-headless shell; **bukan** Poco X6 dan bukan WebView Android):
+headless shell; **bukan** perangkat Android kelas bawah dan bukan WebView Android):
 
 | Ukuran | 1.200 kartu | 2.016 kartu |
 | --- | ---: | ---: |
@@ -111,6 +111,6 @@ Catatan jujur: deteksi lama O(n²) terukur ±100 ms pada 1.000 kartu di
 mesin yang sama pada konsultasi Menara; indeks ember per slot
 menurunkannya ke orde milidetik. Render penuh 1.200 kartu masih
 ±113 ms di mesin ini, jadi virtualisasi belum dikerjakan membabi
-buta: gerbangnya adalah pengukuran di Poco X6/perangkat kelas bawah.
+buta: gerbangnya adalah pengukuran di perangkat Android kelas bawah.
 Hash dokumen di-cache per objek dokumen di antarmuka agar tidak
 dihitung ulang tiap render.

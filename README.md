@@ -5,22 +5,22 @@
 **725Bells** dibaca **“Seven to Five Bells”**: bel dari jam tujuh sampai
 jam lima.
 
-Perangkat lunak penjadwalan sumber terbuka, ditulis dalam Rust dan dibangun
-secara **clean-room**. Nama **725Bells** adalah nama utama untuk semua
-kegunaan: sekolah, kantor, pribadi, dan keperluan lain yang membutuhkan
-jadwal beraturan tanpa bentrok. Penjadwalan pelajaran sekolah adalah kasus
-pakai pertama yang dibangun dan diuji: hari dan jam belajar yang dinamis,
+Aplikasi penjadwalan open source yang ditulis dengan Rust dan dibangun
+secara **clean-room**. Nama **725Bells** dipakai untuk semua kegunaan:
+sekolah, kantor, pribadi, dan keperluan lain yang butuh jadwal rapi
+tanpa bentrok. Use case pertama yang dibangun dan diuji adalah jadwal
+pelajaran sekolah: hari dan jam belajar yang dinamis,
 istirahat, guru, mata pelajaran, rombongan belajar (rombel), kelompok peserta
 (misalnya peminatan atau kelompok agama), ruang, alokasi terpisah maupun
 gabungan paralel lintas rombel, blok jam pelajaran, serta aturan keras dan
 lunak. Model intinya tidak dikunci hanya untuk sekolah, sehingga profil
 kantor dan pribadi dapat ditambahkan di atas fondasi yang sama.
 
-725Bells adalah kontribusi terbuka untuk komunitas. Inti generiknya dapat
+725Bells adalah kontribusi open source untuk komunitas. Core-nya bisa
 dipakai ulang oleh sistem privat atau internal dengan data, tema, dan
 identitasnya sendiri; hal-hal privat itu tidak menjadi bagian repo ini.
 
-Proyek ini **bukan** produk, salinan, atau afiliasi dari merek perangkat lunak
+Proyek ini **bukan** produk, salinan, atau afiliasi dari merek aplikasi
 penjadwalan mana pun. Nama produk lain tidak dipakai sebagai nama proyek ini,
 dan repo ini hanya memuat data dummy generik — bukan data nyata milik
 pengguna mana pun.
@@ -33,7 +33,7 @@ validator independen, generator dan benchmark dummy berjenjang,
 impor/ekspor JSON dan CSV dengan batas payload, contoh dummy, desain
 sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe, fungsi
 perencana, dan dokumen — belum menghubungkan akun apa pun), serta
-prototipe kulit aplikasi Tauri lokal di `app/` (grid jadwal responsif
+prototipe shell aplikasi Tauri lokal di `app/` (grid jadwal responsif
 terang/gelap ID/EN, editor data induk + alokasi, kunci sel, autosave,
 cetak/ekspor CSV/Excel/JSON dari satu proyeksi, solver di perangkat,
 draf offline, setup profil server dummy; belum login jaringan dan
@@ -43,15 +43,15 @@ belum rilis platform).
 
 ```
 crates/bells725-core/   model + validasi + solver + validator + benchmark + JSON/CSV + sinkronisasi
-crates/bells725-cli/    biner `725bells`
+crates/bells725-cli/    binary `725bells`
 app/                  prototipe Tauri (frontend vanilla + crate aplikasi terpisah)
 contoh/               data dummy generik (JSON dan CSV)
 docs/                 arsitektur, sinkronisasi, rencana APK, prototipe Tauri
 ```
 
-Inti dan CLI tanpa dependensi eksternal: hanya pustaka standar Rust,
+Core dan CLI tanpa dependency eksternal: hanya standard library Rust,
 sehingga build berjalan offline dan audit lisensi tetap sederhana.
-Dependensi Tauri hanya hidup di crate aplikasi `app/src-tauri`.
+Dependency Tauri hanya ada di crate aplikasi `app/src-tauri`.
 
 ## Menjalankan
 
@@ -81,7 +81,7 @@ node --test app/tests/logic.test.mjs      # uji logika antarmuka
 - **Aturan** berkekuatan `keras` (wajib) atau `lunak` (pelanggaran dilaporkan
   beserta bobotnya): larangan, batas hari, batas jam, preferensi,
   tidak hari sama, berurutan, mulai bersamaan, distribusi, dan maks JP.
-- **Kapasitas ruang** ditegakkan dari `jumlah_peserta` rombel/kelompok.
+- **Kapasitas ruang** dicek dari `jumlah_peserta` rombel/kelompok.
   **Pengecualian bertanggal** menyatakan libur atau ketidaktersediaan
   guru/peserta/ruang pada tanggal konkret.
 - Hasil yang dihentikan batas node/waktu atau pembatalan selalu
@@ -90,7 +90,7 @@ node --test app/tests/logic.test.mjs      # uji logika antarmuka
 
 ## Sinkronisasi
 
-Data induk dan berkas Excel versi jadi adalah dua hal terpisah. Sinkronisasi
+Data master dan file Excel versi jadi adalah dua hal terpisah. Sinkronisasi
 yang dirancang memakai OAuth akun pemilik dengan scope seminimal mungkin,
 token tidak pernah masuk repo/chat/log, versi dikenali lewat hash SHA-256
 dan ETag/revisi, konflik terdeteksi tiga arah dan tidak pernah ditimpa

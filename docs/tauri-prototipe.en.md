@@ -224,7 +224,7 @@ server).
   unit-tested Rust service logic; the full Tauri crate also does not
   compile on this machine because system `gdk-3.0` is absent (services
   are tested through a standalone test crate over `bells725-core`).
-- Low-end device WebViews and the Poco X6 are not yet tested: the
+- Low-end Android device WebViews are not yet tested: the
   1,200-card grid is measured on the development machine (see
   `docs/benchmark.en.md`), still rendered in full without
   virtualization, and touch dragging in an Android WebView is not yet
@@ -238,7 +238,7 @@ server).
 
 ## Next steps
 
-1. Measure the 1,000+ card grid on a Poco X6 / low-end device;
+1. Measure the 1,000+ card grid on a low-end Android device;
    virtualize only if the numbers prove it (Phase 3 is
    measurement-gated).
 2. Debug APK smoke test and Windows build on a machine with the

@@ -34,7 +34,7 @@
   the platform share sheet with a file-download fallback. Cell-by-cell
   equivalence tests CSV↔XLSX↔matrix and export→parse-back; the XLSX was
   also read by LibreOffice and compared cell by cell with no
-  differences. A real device's share sheet, APK, Windows, and Poco X6
+  differences. A real device's share sheet, APK, Windows, and a low-end Android device
   are not yet verified.
 
 ## Unreleased — Phase 0+1: document foundation and one-command interaction
@@ -58,7 +58,7 @@
 - Named-phase solver progress without fake percentages; solver results
   as an Apply/Discard preview. Synthetic grid benchmark of 1,200/2,016
   cards measured on the development machine (docs/benchmark.en.md);
-  APK, Windows, and Poco X6 not yet verified.
+  APK, Windows, and a low-end Android device not yet verified.
 
 ## Unreleased — local Tauri prototype
 

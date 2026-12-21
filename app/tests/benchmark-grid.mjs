@@ -1,8 +1,7 @@
 // Benchmark grid besar sintetis (logika murni, tanpa DOM):
 //   node app/tests/benchmark-grid.mjs
-// Angka adalah ukuran mesin pengembangan ini, bukan perangkat kelas
-// bawah/Poco X6. Render DOM diukur benchmark-grid.html di peramban.
-// EN: Large synthetic grid benchmark (pure logic, no DOM): node app/tests/benchmark-grid.mjs. Numbers are this development machine's, not a low-end device/Poco X6; DOM rendering is measured by benchmark-grid.html in a browser.
+// Angka adalah ukuran mesin pengembangan ini, bukan perangkat Android kelas bawah. Render DOM diukur benchmark-grid.html di peramban.
+// EN: Large synthetic grid benchmark (pure logic, no DOM): node app/tests/benchmark-grid.mjs. Numbers are this development machine's, not a low-end Android device; DOM rendering is measured by benchmark-grid.html in a browser.
 import {
   buatDokumen,
   buatIndeksBentrok,

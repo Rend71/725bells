@@ -218,7 +218,7 @@ saat build: Tauri 2.13.1, tauri-build 2.8.1, Wry 0.58.2, WebKitGTK sistem
   penuh juga tidak terkompilasi di mesin ini karena `gdk-3.0` sistem
   tidak ada (layanan diuji lewat crate uji mandiri di atas
   `bells725-core`).
-- WebView perangkat kelas bawah dan Poco X6 belum diuji: grid 1.200
+- WebView perangkat kelas bawah dan perangkat Android kelas bawah belum diuji: grid 1.200
   kartu terukur di mesin pengembangan (lihat `docs/benchmark.md`),
   masih dirender penuh tanpa virtualisasi, dan seret sentuh di WebView
   Android belum terbukti. Ketuk-pindah dan keyboard adalah jalur
@@ -232,7 +232,7 @@ saat build: Tauri 2.13.1, tauri-build 2.8.1, Wry 0.58.2, WebKitGTK sistem
 
 ## Langkah berikut
 
-1. Ukur grid 1.000+ kartu di Poco X6/perangkat kelas bawah; virtualisasi
+1. Ukur grid 1.000+ kartu di perangkat Android kelas bawah; virtualisasi
    hanya bila angka membuktikannya (Fase 3 bergerbang ukur).
 2. Smoke APK debug dan build Windows di mesin ber-toolchain; bundel
    font dan ikon multiukuran; gerbang sentuh/offline/token yang sama.
