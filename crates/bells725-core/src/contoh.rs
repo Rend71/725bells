@@ -6,6 +6,13 @@ use crate::model::*;
 pub fn dummy() -> Data {
     let mut d = Data::default();
     let nama_hari = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat"];
+    let tanggal_hari = [
+        "2026-09-07",
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-11",
+    ];
     // Pola hari: 3 belajar, istirahat, 3 belajar, istirahat, 2 belajar.
     let pola = [
         JenisSlot::Belajar,
@@ -20,11 +27,13 @@ pub fn dummy() -> Data {
         JenisSlot::Belajar,
     ];
     for (i, nama) in nama_hari.into_iter().enumerate() {
+        let tanggal = tanggal_hari[i];
         let hari_id = format!("H{}", i + 1);
         d.hari.push(Hari {
             id: hari_id.clone(),
             nama: nama.into(),
             urutan: (i + 1) as u32,
+            tanggal: Some(tanggal.into()),
         });
         for (j, jenis) in pola.into_iter().enumerate() {
             d.slot.push(Slot {
@@ -65,10 +74,11 @@ pub fn dummy() -> Data {
             nama: nama.into(),
         });
     }
-    for id in ["X-1", "X-2", "X-3"] {
+    for (id, jumlah) in [("X-1", 30), ("X-2", 28), ("X-3", 32)] {
         d.rombel.push(Rombel {
             id: id.into(),
             nama: format!("Rombel {id}"),
+            jumlah_peserta: Some(jumlah),
         });
     }
     d.kelompok.push(Kelompok {
@@ -76,18 +86,21 @@ pub fn dummy() -> Data {
         nama: "Kelompok Agama A".into(),
         jenis: "agama".into(),
         rombel_ids: vec!["X-1".into(), "X-2".into(), "X-3".into()],
+        jumlah_peserta: Some(45),
     });
     d.kelompok.push(Kelompok {
         id: "AGM-B".into(),
         nama: "Kelompok Agama B".into(),
         jenis: "agama".into(),
         rombel_ids: vec!["X-1".into(), "X-2".into(), "X-3".into()],
+        jumlah_peserta: Some(45),
     });
     d.kelompok.push(Kelompok {
         id: "MIN-1".into(),
         nama: "Kelompok Peminatan 1".into(),
         jenis: "peminatan".into(),
         rombel_ids: vec!["X-1".into(), "X-2".into()],
+        jumlah_peserta: Some(24),
     });
     d.ruang.push(Ruang {
         id: "LAB-1".into(),
@@ -271,5 +284,12 @@ pub fn dummy() -> Data {
             slot_id: None,
         },
     ));
+    d.pengecualian.push(PengecualianTanggal {
+        id: "P-SEN-JUMAT".into(),
+        tanggal: "2026-09-11".into(),
+        subjek: Some(Subjek::Guru("G-SEN".into())),
+        slot_ids: vec![],
+        keterangan: Some("Pengajar seni berhalangan pada tanggal contoh".into()),
+    });
     d
 }

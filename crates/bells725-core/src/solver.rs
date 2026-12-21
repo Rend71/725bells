@@ -222,6 +222,58 @@ fn alasan_tolak(
         }
     }
 
+    // Kapasitas ruang: keras. Jumlah peserta yang tidak diketahui tidak
+    // boleh dianggap muat di ruang berkapasitas.
+    if let Some(ruang_id) = &kandidat.ruang_id {
+        if let Some(ruang) = data.cari_ruang(ruang_id) {
+            if let Some(kapasitas) = ruang.kapasitas {
+                match data.jumlah_peserta(&unit.peserta) {
+                    Some(jumlah) if jumlah > kapasitas => alasan.push(format!(
+                        "kapasitas ruang {ruang_id} {kapasitas} terlampaui oleh {jumlah} peserta {}",
+                        unit.peserta.join("+")
+                    )),
+                    None => alasan.push(format!(
+                        "jumlah peserta {} tidak diketahui; kapasitas ruang {ruang_id} {kapasitas} tidak dapat dibuktikan muat",
+                        unit.peserta.join("+")
+                    )),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // Pengecualian bertanggal: keras, hanya pada hari bertanggal cocok.
+    if let Some(tanggal) = data
+        .cari_hari(&kandidat.hari_id)
+        .and_then(|h| h.tanggal.as_deref())
+    {
+        for pengecualian in data.pengecualian.iter().filter(|p| p.tanggal == tanggal) {
+            let subjek_kena = match &pengecualian.subjek {
+                None => true,
+                Some(subjek) => {
+                    subjek_cocok(data, subjek, alokasi, &unit.peserta, &kandidat.ruang_id)
+                }
+            };
+            let slot_kena = pengecualian.slot_ids.is_empty()
+                || pengecualian
+                    .slot_ids
+                    .iter()
+                    .any(|s| kandidat.slot_ids.contains(s));
+            if subjek_kena && slot_kena {
+                alasan.push(format!(
+                    "pengecualian {} tanggal {} ({})",
+                    pengecualian.id,
+                    pengecualian.tanggal,
+                    pengecualian
+                        .subjek
+                        .as_ref()
+                        .map(|s| s.encode())
+                        .unwrap_or_else(|| "semua kegiatan".into())
+                ));
+            }
+        }
+    }
+
     for aturan in data.aturan.iter().filter(|a| a.kekuatan == Kekuatan::Keras) {
         match &aturan.jenis {
             AturanJenis::Larangan {
@@ -952,6 +1004,11 @@ mod tests {
                 id: hari.into(),
                 nama: hari.into(),
                 urutan,
+                tanggal: Some(if hari == "H1" {
+                    "2026-09-07".into()
+                } else {
+                    "2026-09-08".into()
+                }),
             });
             let jenis = [
                 JenisSlot::Belajar,
@@ -986,10 +1043,12 @@ mod tests {
         d.rombel.push(Rombel {
             id: "R1".into(),
             nama: "Rombel 1".into(),
+            jumlah_peserta: Some(30),
         });
         d.rombel.push(Rombel {
             id: "R2".into(),
             nama: "Rombel 2".into(),
+            jumlah_peserta: Some(28),
         });
         d
     }
@@ -1096,12 +1155,14 @@ mod tests {
             nama: "Kelompok 1".into(),
             jenis: "agama".into(),
             rombel_ids: vec!["R1".into()],
+            jumlah_peserta: Some(15),
         });
         d.kelompok.push(Kelompok {
             id: "K2".into(),
             nama: "Kelompok 2".into(),
             jenis: "agama".into(),
             rombel_ids: vec!["R2".into()],
+            jumlah_peserta: Some(14),
         });
         d.alokasi
             .push(alokasi("A1", "G1", &["K1"], 1, 0, ModeAlokasi::Gabungan));
@@ -1267,6 +1328,79 @@ mod tests {
         let h2 = selesaikan(&d, &KonfigurasiSolver::default());
         assert_eq!(h1.status, StatusHasil::Berhasil);
         assert_eq!(h1.penempatan, h2.penempatan);
+    }
+
+    #[test]
+    fn kapasitas_ruang_ditegakkan() {
+        let mut d = data_dasar();
+        d.ruang.push(Ruang {
+            id: "LAB".into(),
+            nama: "Lab".into(),
+            kapasitas: Some(20),
+        });
+        let mut a = alokasi("A1", "G1", &["R1"], 1, 0, ModeAlokasi::Terpisah);
+        a.ruang_ids = vec!["LAB".into()];
+        d.alokasi.push(a);
+        // R1 berisi 30 peserta, lab hanya muat 20: validasi sudah galat.
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Gagal);
+        assert!(
+            h.alasan_gagal.iter().any(|x| x.contains("tidak muat")),
+            "{:?}",
+            h.alasan_gagal
+        );
+
+        // Jumlah tidak diketahui juga tidak boleh dianggap muat.
+        d.rombel[0].jumlah_peserta = None;
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Gagal);
+        assert!(
+            h.alasan_gagal
+                .iter()
+                .any(|x| x.contains("tidak dapat dibuktikan muat")),
+            "{:?}",
+            h.alasan_gagal
+        );
+
+        // Sesudah jumlah diisi dan muat, berhasil.
+        d.rombel[0].jumlah_peserta = Some(18);
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+    }
+
+    #[test]
+    fn pengecualian_tanggal_ditegakkan() {
+        let mut d = data_dasar();
+        d.alokasi
+            .push(alokasi("A1", "G1", &["R1"], 4, 0, ModeAlokasi::Terpisah));
+        // G1 berhalangan sepanjang tanggal hari pertama; 4 JP harus muat
+        // di hari kedua (4 slot belajar).
+        d.pengecualian.push(PengecualianTanggal {
+            id: "P1".into(),
+            tanggal: "2026-09-07".into(),
+            subjek: Some(Subjek::Guru("G1".into())),
+            slot_ids: vec![],
+            keterangan: None,
+        });
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        assert!(h.penempatan.iter().all(|p| p.hari_id == "H2"));
+
+        // Libur total pada kedua tanggal membuat mustahil.
+        d.pengecualian.push(PengecualianTanggal {
+            id: "P2".into(),
+            tanggal: "2026-09-08".into(),
+            subjek: None,
+            slot_ids: vec![],
+            keterangan: Some("libur".into()),
+        });
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Gagal);
+        assert!(
+            h.alasan_gagal.iter().any(|x| x.contains("pengecualian")),
+            "{:?}",
+            h.alasan_gagal
+        );
     }
 
     #[test]

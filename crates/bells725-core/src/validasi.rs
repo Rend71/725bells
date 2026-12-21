@@ -46,6 +46,17 @@ fn cek_unik(nama: &str, ids: &[Id], hasil: &mut Vec<Masalah>) {
     }
 }
 
+fn cek_duplikat_daftar(konteks: &str, daftar: &[Id], hasil: &mut Vec<Masalah>) {
+    let mut terlihat = BTreeSet::new();
+    for id in daftar {
+        if !terlihat.insert(id.clone()) {
+            hasil.push(Masalah::galat(format!(
+                "{konteks}: '{id}' disebut lebih dari sekali"
+            )));
+        }
+    }
+}
+
 fn jam_valid(s: &str) -> bool {
     let mut bagian = s.split(':');
     let (Some(j), Some(m), None) = (bagian.next(), bagian.next(), bagian.next()) else {
@@ -102,6 +113,15 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         &data.aturan.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
         &mut hasil,
     );
+    cek_unik(
+        "pengecualian",
+        &data
+            .pengecualian
+            .iter()
+            .map(|x| x.id.clone())
+            .collect::<Vec<_>>(),
+        &mut hasil,
+    );
     // Id peserta harus unik lintas rombel dan kelompok.
     let peserta_ids: Vec<Id> = data
         .rombel
@@ -141,6 +161,21 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
             }
         }
     }
+    let mut tanggal_hari = BTreeSet::new();
+    for hari in &data.hari {
+        if let Some(tanggal) = &hari.tanggal {
+            if !tanggal_valid(tanggal) {
+                hasil.push(Masalah::galat(format!(
+                    "hari '{}': tanggal '{tanggal}' bukan tanggal YYYY-MM-DD yang sah",
+                    hari.id
+                )));
+            } else if !tanggal_hari.insert(tanggal.clone()) {
+                hasil.push(Masalah::galat(format!(
+                    "tanggal {tanggal} dipakai lebih dari satu hari"
+                )));
+            }
+        }
+    }
     for s in &data.slot {
         if !hari_ids.contains(s.hari_id.as_str()) {
             hasil.push(Masalah::galat(format!(
@@ -161,7 +196,34 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
         }
     }
 
+    for r in &data.rombel {
+        if r.jumlah_peserta == Some(0) {
+            hasil.push(Masalah::galat(format!(
+                "rombel '{}': jumlah_peserta nol",
+                r.id
+            )));
+        }
+    }
+    for ruang in &data.ruang {
+        if ruang.kapasitas == Some(0) {
+            hasil.push(Masalah::galat(format!(
+                "ruang '{}': kapasitas nol",
+                ruang.id
+            )));
+        }
+    }
     for k in &data.kelompok {
+        if k.jumlah_peserta == Some(0) {
+            hasil.push(Masalah::galat(format!(
+                "kelompok '{}': jumlah_peserta nol",
+                k.id
+            )));
+        }
+        cek_duplikat_daftar(
+            &format!("kelompok '{}' rombel_ids", k.id),
+            &k.rombel_ids,
+            &mut hasil,
+        );
         for r in &k.rombel_ids {
             if !rombel_ids.contains(r.as_str()) {
                 hasil.push(Masalah::galat(format!(
@@ -198,6 +260,21 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
     }
 
     for a in &data.alokasi {
+        cek_duplikat_daftar(
+            &format!("alokasi '{}' guru_ids", a.id),
+            &a.guru_ids,
+            &mut hasil,
+        );
+        cek_duplikat_daftar(
+            &format!("alokasi '{}' peserta", a.id),
+            &a.peserta,
+            &mut hasil,
+        );
+        cek_duplikat_daftar(
+            &format!("alokasi '{}' ruang_ids", a.id),
+            &a.ruang_ids,
+            &mut hasil,
+        );
         if !mapel_ids.contains(a.mapel_id.as_str()) {
             hasil.push(Masalah::galat(format!(
                 "alokasi '{}': mapel '{}' tidak dikenal",
@@ -231,6 +308,42 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                 hasil.push(Masalah::galat(format!(
                     "alokasi '{}': ruang '{}' tidak dikenal",
                     a.id, r
+                )));
+            }
+        }
+        // Kapasitas ruang adalah aturan keras. Bila jumlah peserta belum
+        // diketahui, ruang berkapasitas tidak dapat dibuktikan muat.
+        let peserta_per_sesi: Vec<&[Id]> = match a.mode {
+            ModeAlokasi::Gabungan => vec![a.peserta.as_slice()],
+            ModeAlokasi::Terpisah => a.peserta.iter().map(|p| std::slice::from_ref(p)).collect(),
+        };
+        for peserta in peserta_per_sesi {
+            let jumlah = data.jumlah_peserta(peserta);
+            let mut ada_ruang_muat = a.ruang_ids.is_empty();
+            let mut ada_kapasitas_tak_terbukti = false;
+            for ruang_id in &a.ruang_ids {
+                let Some(ruang) = data.cari_ruang(ruang_id) else {
+                    continue;
+                };
+                match (ruang.kapasitas, jumlah) {
+                    (None, _) => ada_ruang_muat = true,
+                    (Some(kapasitas), Some(jumlah)) if jumlah <= kapasitas => ada_ruang_muat = true,
+                    (Some(_), None) => ada_kapasitas_tak_terbukti = true,
+                    _ => {}
+                }
+            }
+            if ada_kapasitas_tak_terbukti && !ada_ruang_muat {
+                hasil.push(Masalah::peringatan(format!(
+                    "alokasi '{}': jumlah peserta {} belum diketahui, sehingga kapasitas ruang kandidat tidak dapat dibuktikan muat; isi jumlah_peserta atau kosongkan kapasitas ruang",
+                    a.id,
+                    peserta.join("+")
+                )));
+            } else if !ada_ruang_muat {
+                hasil.push(Masalah::galat(format!(
+                    "alokasi '{}': {} peserta {} tidak muat di ruang kandidat mana pun",
+                    a.id,
+                    jumlah.unwrap_or(0),
+                    peserta.join("+")
                 )));
             }
         }
@@ -424,6 +537,66 @@ pub fn validasi(data: &Data) -> Vec<Masalah> {
                         "aturan '{}': maks_jp tanpa batas",
                         aturan.id
                     )));
+                }
+            }
+        }
+    }
+
+    for pengecualian in &data.pengecualian {
+        if !tanggal_valid(&pengecualian.tanggal) {
+            hasil.push(Masalah::galat(format!(
+                "pengecualian '{}': tanggal '{}' bukan tanggal YYYY-MM-DD yang sah",
+                pengecualian.id, pengecualian.tanggal
+            )));
+            continue;
+        }
+        if let Some(subjek) = &pengecualian.subjek {
+            let dikenal = match subjek {
+                Subjek::Guru(id) => guru_ids.contains(id.as_str()),
+                Subjek::Peserta(id) => peserta_set.contains(id.as_str()),
+                Subjek::Ruang(id) => ruang_ids.contains(id.as_str()),
+                Subjek::Mapel(id) => mapel_ids.contains(id.as_str()),
+                Subjek::Alokasi(id) => alokasi_ids.contains(id.as_str()),
+            };
+            if !dikenal {
+                hasil.push(Masalah::galat(format!(
+                    "pengecualian '{}': subjek '{}' tidak dikenal",
+                    pengecualian.id,
+                    subjek.encode()
+                )));
+            }
+        }
+        cek_duplikat_daftar(
+            &format!("pengecualian '{}' slot_ids", pengecualian.id),
+            &pengecualian.slot_ids,
+            &mut hasil,
+        );
+        let hari_cocok = data
+            .hari
+            .iter()
+            .find(|h| h.tanggal.as_deref() == Some(pengecualian.tanggal.as_str()));
+        if hari_cocok.is_none() {
+            hasil.push(Masalah::peringatan(format!(
+                "pengecualian '{}' tanggal {} tidak cocok dengan tanggal hari mana pun; tidak berpengaruh pada data ini",
+                pengecualian.id, pengecualian.tanggal
+            )));
+        }
+        for slot_id in &pengecualian.slot_ids {
+            match data.cari_slot(slot_id) {
+                None => hasil.push(Masalah::galat(format!(
+                    "pengecualian '{}': slot '{slot_id}' tidak dikenal",
+                    pengecualian.id
+                ))),
+                Some(slot) => {
+                    let tanggal_slot = data
+                        .cari_hari(&slot.hari_id)
+                        .and_then(|h| h.tanggal.as_deref());
+                    if tanggal_slot != Some(pengecualian.tanggal.as_str()) {
+                        hasil.push(Masalah::galat(format!(
+                            "pengecualian '{}': slot '{slot_id}' bukan berasal dari tanggal {}",
+                            pengecualian.id, pengecualian.tanggal
+                        )));
+                    }
                 }
             }
         }

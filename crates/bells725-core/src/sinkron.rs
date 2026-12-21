@@ -200,6 +200,11 @@ pub fn ringkas_diff(lama: &Data, baru: &Data) -> Vec<String> {
         peta(&lama.aturan, |x| &x.id),
         peta(&baru.aturan, |x| &x.id),
     );
+    banding(
+        "pengecualian",
+        peta(&lama.pengecualian, |x| &x.id),
+        peta(&baru.pengecualian, |x| &x.id),
+    );
     hasil
 }
 

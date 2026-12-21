@@ -10,6 +10,11 @@ pub struct Hari {
     pub id: Id,
     pub nama: String,
     pub urutan: u32,
+    /// Tanggal konkret `YYYY-MM-DD` bila hari ini mewakili satu tanggal
+    /// tertentu (mis. satu pekan nyata). `None` berarti pola berulang
+    /// tanpa tanggal; pengecualian bertanggal hanya berpengaruh pada hari
+    /// yang tanggalnya cocok persis.
+    pub tanggal: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +68,10 @@ pub struct Mapel {
 pub struct Rombel {
     pub id: Id,
     pub nama: String,
+    /// Jumlah orang dalam rombel, untuk menegakkan kapasitas ruang.
+    /// `None` berarti belum diketahui; ruang berkapasitas tidak dapat
+    /// dibuktikan muat untuk peserta yang jumlahnya tidak diketahui.
+    pub jumlah_peserta: Option<u32>,
 }
 
 /// Kelompok peserta generik: peminatan, kelompok agama, pilihan, dan
@@ -76,6 +85,8 @@ pub struct Kelompok {
     pub nama: String,
     pub jenis: String,
     pub rombel_ids: Vec<Id>,
+    /// Jumlah orang dalam kelompok ini, untuk kapasitas ruang.
+    pub jumlah_peserta: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,6 +301,51 @@ pub struct Aturan {
     pub jenis: AturanJenis,
 }
 
+/// Ketidaktersediaan pada satu tanggal konkret: hari libur, pengajar
+/// berhalangan, peserta kegiatan lain, atau ruang dipakai pihak lain.
+///
+/// Semantiknya selalu keras. Pengecualian hanya berpengaruh bila ada
+/// `Hari` yang `tanggal`-nya sama persis dengan `tanggal` pengecualian;
+/// pola berulang tanpa tanggal tidak terpengaruh. `subjek: None` berarti
+/// semua kegiatan terlarang (mis. hari libur). `slot_ids` kosong berarti
+/// sepanjang hari itu; bila terisi, hanya slot yang disebut yang terlarang
+/// dan slot itu harus berasal dari hari bertanggal sama.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PengecualianTanggal {
+    pub id: Id,
+    /// `YYYY-MM-DD`.
+    pub tanggal: String,
+    pub subjek: Option<Subjek>,
+    pub slot_ids: Vec<Id>,
+    pub keterangan: Option<String>,
+}
+
+/// Apakah teks adalah tanggal kalender `YYYY-MM-DD` yang sah, termasuk
+/// tahun kabisat.
+pub fn tanggal_valid(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let angka =
+        |awal: usize, panjang: usize| -> Option<u32> { s.get(awal..awal + panjang)?.parse().ok() };
+    let (Some(tahun), Some(bulan), Some(tanggal)) = (angka(0, 4), angka(5, 2), angka(8, 2)) else {
+        return false;
+    };
+    if !(1..=12).contains(&bulan) || tanggal == 0 {
+        return false;
+    }
+    let kabisat = (tahun % 4 == 0 && tahun % 100 != 0) || tahun % 400 == 0;
+    let maks = match bulan {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if kabisat => 29,
+        2 => 28,
+        _ => return false,
+    };
+    tanggal <= maks
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Data {
     pub hari: Vec<Hari>,
@@ -301,6 +357,7 @@ pub struct Data {
     pub ruang: Vec<Ruang>,
     pub alokasi: Vec<Alokasi>,
     pub aturan: Vec<Aturan>,
+    pub pengecualian: Vec<PengecualianTanggal>,
 }
 
 impl Data {
@@ -322,6 +379,37 @@ impl Data {
 
     pub fn cari_alokasi(&self, id: &str) -> Option<&Alokasi> {
         self.alokasi.iter().find(|a| a.id == id)
+    }
+
+    pub fn cari_hari(&self, id: &str) -> Option<&Hari> {
+        self.hari.iter().find(|h| h.id == id)
+    }
+
+    pub fn cari_ruang(&self, id: &str) -> Option<&Ruang> {
+        self.ruang.iter().find(|r| r.id == id)
+    }
+
+    /// Jumlah peserta satu id rombel/kelompok; `None` bila id tidak
+    /// dikenal atau jumlahnya belum diisi.
+    pub fn jumlah_peserta_satuan(&self, peserta_id: &str) -> Option<u32> {
+        if let Some(r) = self.rombel.iter().find(|r| r.id == peserta_id) {
+            return r.jumlah_peserta;
+        }
+        self.kelompok
+            .iter()
+            .find(|k| k.id == peserta_id)
+            .and_then(|k| k.jumlah_peserta)
+    }
+
+    /// Jumlah seluruh peserta dalam daftar. `None` bila salah satu jumlah
+    /// tidak diketahui atau penjumlahannya meluap; kapasitas ruang tidak
+    /// boleh ditebak dari jumlah yang tidak lengkap.
+    pub fn jumlah_peserta(&self, peserta: &[Id]) -> Option<u32> {
+        let mut total = 0u32;
+        for id in peserta {
+            total = total.checked_add(self.jumlah_peserta_satuan(id)?)?;
+        }
+        Some(total)
     }
 
     /// Himpunan rombel asal satu peserta: rombel itu sendiri, atau rombel
@@ -416,6 +504,16 @@ mod tests {
     }
 
     #[test]
+    fn tanggal_kalender_valid() {
+        assert!(tanggal_valid("2026-09-07"));
+        assert!(tanggal_valid("2028-02-29"));
+        assert!(!tanggal_valid("2026-02-29"));
+        assert!(!tanggal_valid("2026-13-01"));
+        assert!(!tanggal_valid("07-09-2026"));
+        assert!(!tanggal_valid("2026-9-7"));
+    }
+
+    #[test]
     fn subjek_encode_parse() {
         for s in [
             Subjek::Guru("G1".into()),
@@ -436,16 +534,19 @@ mod tests {
         d.rombel.push(Rombel {
             id: "R1".into(),
             nama: "Rombel 1".into(),
+            jumlah_peserta: Some(30),
         });
         d.rombel.push(Rombel {
             id: "R2".into(),
             nama: "Rombel 2".into(),
+            jumlah_peserta: Some(28),
         });
         d.kelompok.push(Kelompok {
             id: "K1".into(),
             nama: "Kelompok 1".into(),
             jenis: "peminatan".into(),
             rombel_ids: vec!["R1".into()],
+            jumlah_peserta: Some(12),
         });
         assert!(d.peserta_bentrok(&["K1".into()], &["R1".into()]));
         assert!(!d.peserta_bentrok(&["K1".into()], &["R2".into()]));
@@ -455,12 +556,14 @@ mod tests {
             nama: "Kelompok 2".into(),
             jenis: "peminatan".into(),
             rombel_ids: vec!["R1".into()],
+            jumlah_peserta: Some(12),
         });
         d.kelompok.push(Kelompok {
             id: "K3".into(),
             nama: "Kelompok 3".into(),
             jenis: "agama".into(),
             rombel_ids: vec!["R1".into()],
+            jumlah_peserta: Some(12),
         });
         assert!(!d.peserta_bentrok(&["K1".into()], &["K2".into()]));
         assert!(d.peserta_bentrok(&["K1".into()], &["K3".into()]));

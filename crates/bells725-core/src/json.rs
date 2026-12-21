@@ -363,6 +363,7 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                             ("id", teks_nilai(&h.id)),
                             ("nama", teks_nilai(&h.nama)),
                             ("urutan", Nilai::Angka(h.urutan as f64)),
+                            ("tanggal", opt_teks(&h.tanggal)),
                         ])
                     })
                     .collect(),
@@ -423,6 +424,7 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                         objek(vec![
                             ("id", teks_nilai(&r.id)),
                             ("nama", teks_nilai(&r.nama)),
+                            ("jumlah_peserta", opt_u32(&r.jumlah_peserta)),
                         ])
                     })
                     .collect(),
@@ -439,6 +441,7 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                             ("nama", teks_nilai(&k.nama)),
                             ("jenis", teks_nilai(&k.jenis)),
                             ("rombel_ids", daftar_teks(&k.rombel_ids)),
+                            ("jumlah_peserta", opt_u32(&k.jumlah_peserta)),
                         ])
                     })
                     .collect(),
@@ -483,6 +486,29 @@ pub fn data_ke_json(data: &Data) -> Nilai {
         (
             "aturan",
             Nilai::Larik(data.aturan.iter().map(aturan_ke_json).collect()),
+        ),
+        (
+            "pengecualian",
+            Nilai::Larik(
+                data.pengecualian
+                    .iter()
+                    .map(|p| {
+                        objek(vec![
+                            ("id", teks_nilai(&p.id)),
+                            ("tanggal", teks_nilai(&p.tanggal)),
+                            (
+                                "subjek",
+                                match &p.subjek {
+                                    Some(subjek) => teks_nilai(&subjek.encode()),
+                                    None => Nilai::Null,
+                                },
+                            ),
+                            ("slot_ids", daftar_teks(&p.slot_ids)),
+                            ("keterangan", opt_teks(&p.keterangan)),
+                        ])
+                    })
+                    .collect(),
+            ),
         ),
     ])
 }
@@ -605,6 +631,7 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
             id: wajib_teks(h, "id", "hari")?,
             nama: wajib_teks(h, "nama", "hari")?,
             urutan: wajib_u32(h, "urutan", "hari")?,
+            tanggal: opsional_teks(h, "tanggal"),
         });
     }
     for s in daftar_objek(nilai, "slot")? {
@@ -635,6 +662,7 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
         data.rombel.push(Rombel {
             id: wajib_teks(r, "id", "rombel")?,
             nama: wajib_teks(r, "nama", "rombel")?,
+            jumlah_peserta: opsional_u32(r, "jumlah_peserta"),
         });
     }
     for k in daftar_objek(nilai, "kelompok")? {
@@ -643,6 +671,7 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
             nama: wajib_teks(k, "nama", "kelompok")?,
             jenis: wajib_teks(k, "jenis", "kelompok")?,
             rombel_ids: wajib_daftar_teks(k, "rombel_ids", "kelompok")?,
+            jumlah_peserta: opsional_u32(k, "jumlah_peserta"),
         });
     }
     for r in daftar_objek(nilai, "ruang")? {
@@ -669,6 +698,28 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
     }
     for a in daftar_objek(nilai, "aturan")? {
         data.aturan.push(aturan_dari_json(a)?);
+    }
+    // Medan tambahan skema v1: berkas lama tanpa "pengecualian" tetap sah.
+    if let Some(daftar) = nilai.get("pengecualian") {
+        let daftar = daftar
+            .larik()
+            .ok_or_else(|| "data: 'pengecualian' harus larik".to_string())?;
+        for p in daftar {
+            let subjek = match opsional_teks(p, "subjek") {
+                Some(teks) => Some(
+                    Subjek::parse(&teks)
+                        .ok_or_else(|| format!("pengecualian: subjek '{teks}' tidak dikenal"))?,
+                ),
+                None => None,
+            };
+            data.pengecualian.push(PengecualianTanggal {
+                id: wajib_teks(p, "id", "pengecualian")?,
+                tanggal: wajib_teks(p, "tanggal", "pengecualian")?,
+                subjek,
+                slot_ids: wajib_daftar_teks(p, "slot_ids", "pengecualian")?,
+                keterangan: opsional_teks(p, "keterangan"),
+            });
+        }
     }
     Ok(data)
 }

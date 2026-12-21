@@ -186,12 +186,15 @@ pub fn data_ke_csv(data: &Data) -> String {
     };
     let kepala = |kolom: &[&str]| kolom.iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
-    let mut baris = vec![kepala(&["id", "nama", "urutan"])];
-    baris.extend(
-        data.hari
-            .iter()
-            .map(|h| vec![h.id.clone(), h.nama.clone(), h.urutan.to_string()]),
-    );
+    let mut baris = vec![kepala(&["id", "nama", "urutan", "tanggal"])];
+    baris.extend(data.hari.iter().map(|h| {
+        vec![
+            h.id.clone(),
+            h.nama.clone(),
+            h.urutan.to_string(),
+            h.tanggal.clone().unwrap_or_default(),
+        ]
+    }));
     seksi("hari", baris);
 
     let mut baris = vec![kepala(&[
@@ -224,26 +227,36 @@ pub fn data_ke_csv(data: &Data) -> String {
                 .map(|m| (m.id.clone(), m.nama.clone()))
                 .collect(),
         ),
-        (
-            "rombel",
-            data.rombel
-                .iter()
-                .map(|r| (r.id.clone(), r.nama.clone()))
-                .collect(),
-        ),
     ] {
         let mut baris = vec![kepala(&["id", "nama"])];
         baris.extend(daftar.into_iter().map(|(id, nama)| vec![id, nama]));
         seksi(nama, baris);
     }
 
-    let mut baris = vec![kepala(&["id", "nama", "jenis", "rombel_ids"])];
+    let mut baris = vec![kepala(&["id", "nama", "jumlah_peserta"])];
+    baris.extend(data.rombel.iter().map(|r| {
+        vec![
+            r.id.clone(),
+            r.nama.clone(),
+            r.jumlah_peserta.map(|n| n.to_string()).unwrap_or_default(),
+        ]
+    }));
+    seksi("rombel", baris);
+
+    let mut baris = vec![kepala(&[
+        "id",
+        "nama",
+        "jenis",
+        "rombel_ids",
+        "jumlah_peserta",
+    ])];
     baris.extend(data.kelompok.iter().map(|k| {
         vec![
             k.id.clone(),
             k.nama.clone(),
             k.jenis.clone(),
             gabung(&k.rombel_ids),
+            k.jumlah_peserta.map(|n| n.to_string()).unwrap_or_default(),
         ]
     }));
     seksi("kelompok", baris);
@@ -295,6 +308,24 @@ pub fn data_ke_csv(data: &Data) -> String {
         ]
     }));
     seksi("aturan", baris);
+
+    let mut baris = vec![kepala(&[
+        "id",
+        "tanggal",
+        "subjek",
+        "slot_ids",
+        "keterangan",
+    ])];
+    baris.extend(data.pengecualian.iter().map(|p| {
+        vec![
+            p.id.clone(),
+            p.tanggal.clone(),
+            p.subjek.as_ref().map(|s| s.encode()).unwrap_or_default(),
+            gabung(&p.slot_ids),
+            p.keterangan.clone().unwrap_or_default(),
+        ]
+    }));
+    seksi("pengecualian", baris);
 
     keluar
 }
@@ -373,6 +404,42 @@ fn tabel_seksi(
     Ok(sisa.to_vec())
 }
 
+/// Seperti `tabel_seksi`, tetapi menerima beberapa kepala kolom yang sah
+/// (kepala baru dan kepala lama sebelum medan tambahan). Mengembalikan
+/// baris data dan indeks pilihan kepala yang cocok.
+fn tabel_seksi_pilihan(
+    seksi: &BTreeMap<String, String>,
+    nama: &str,
+    pilihan: &[&[&str]],
+) -> Result<(Vec<Vec<String>>, usize), String> {
+    let Some(teks) = seksi.get(nama) else {
+        return Ok((Vec::new(), 0));
+    };
+    let baris = parse_tabel(teks)?;
+    let Some((pertama, sisa)) = baris.split_first() else {
+        return Ok((Vec::new(), 0));
+    };
+    for (indeks, kepala) in pilihan.iter().enumerate() {
+        let diharapkan: Vec<String> = kepala.iter().map(|s| s.to_string()).collect();
+        if *pertama == diharapkan {
+            for b in sisa {
+                if b.len() != kepala.len() {
+                    return Err(format!(
+                        "seksi #{nama}: baris {b:?} punya {} kolom, diharapkan {}",
+                        b.len(),
+                        kepala.len()
+                    ));
+                }
+            }
+            return Ok((sisa.to_vec(), indeks));
+        }
+    }
+    Err(format!(
+        "seksi #{nama}: kepala kolom '{}' tidak dikenal",
+        pertama.join(",")
+    ))
+}
+
 fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
     let (id, kekuatan_teks, bobot_teks, jenis_teks, parameter) =
         (&baris[0], &baris[1], &baris[2], &baris[3], &baris[4]);
@@ -447,11 +514,20 @@ fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
 pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
     let seksi = pisah_seksi(teks)?;
     let mut data = Data::default();
-    for b in tabel_seksi(&seksi, "hari", &["id", "nama", "urutan"])? {
+    let (baris_hari, _) = tabel_seksi_pilihan(
+        &seksi,
+        "hari",
+        &[
+            &["id", "nama", "urutan", "tanggal"],
+            &["id", "nama", "urutan"],
+        ],
+    )?;
+    for b in baris_hari {
         data.hari.push(Hari {
             id: b[0].clone(),
             nama: b[1].clone(),
             urutan: u32_sel(&b[2], "hari urutan")?,
+            tanggal: b.get(3).and_then(|x| opt_teks_sel(x)),
         });
     }
     for b in tabel_seksi(
@@ -481,18 +557,39 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             nama: b[1].clone(),
         });
     }
-    for b in tabel_seksi(&seksi, "rombel", &["id", "nama"])? {
+    let (baris_rombel, _) = tabel_seksi_pilihan(
+        &seksi,
+        "rombel",
+        &[&["id", "nama", "jumlah_peserta"], &["id", "nama"]],
+    )?;
+    for b in baris_rombel {
         data.rombel.push(Rombel {
             id: b[0].clone(),
             nama: b[1].clone(),
+            jumlah_peserta: match b.get(2) {
+                Some(sel) => opt_u32_sel(sel, "rombel jumlah_peserta")?,
+                None => None,
+            },
         });
     }
-    for b in tabel_seksi(&seksi, "kelompok", &["id", "nama", "jenis", "rombel_ids"])? {
+    let (baris_kelompok, _) = tabel_seksi_pilihan(
+        &seksi,
+        "kelompok",
+        &[
+            &["id", "nama", "jenis", "rombel_ids", "jumlah_peserta"],
+            &["id", "nama", "jenis", "rombel_ids"],
+        ],
+    )?;
+    for b in baris_kelompok {
         data.kelompok.push(Kelompok {
             id: b[0].clone(),
             nama: b[1].clone(),
             jenis: b[2].clone(),
             rombel_ids: pisah(&b[3]),
+            jumlah_peserta: match b.get(4) {
+                Some(sel) => opt_u32_sel(sel, "kelompok jumlah_peserta")?,
+                None => None,
+            },
         });
     }
     for b in tabel_seksi(&seksi, "ruang", &["id", "nama", "kapasitas"])? {
@@ -536,6 +633,28 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
         &["id", "kekuatan", "bobot", "jenis", "parameter"],
     )? {
         data.aturan.push(aturan_dari_csv(&b)?);
+    }
+    // Seksi tambahan; berkas lama tanpa #pengecualian tetap sah.
+    for b in tabel_seksi(
+        &seksi,
+        "pengecualian",
+        &["id", "tanggal", "subjek", "slot_ids", "keterangan"],
+    )? {
+        let subjek =
+            if b[2].is_empty() {
+                None
+            } else {
+                Some(Subjek::parse(&b[2]).ok_or_else(|| {
+                    format!("pengecualian {}: subjek '{}' tidak dikenal", b[0], b[2])
+                })?)
+            };
+        data.pengecualian.push(PengecualianTanggal {
+            id: b[0].clone(),
+            tanggal: b[1].clone(),
+            subjek,
+            slot_ids: pisah(&b[3]),
+            keterangan: opt_teks_sel(&b[4]),
+        });
     }
     Ok(data)
 }

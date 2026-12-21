@@ -4,27 +4,32 @@
     {
       "id": "H1",
       "nama": "Senin",
-      "urutan": 1
+      "urutan": 1,
+      "tanggal": "2026-09-07"
     },
     {
       "id": "H2",
       "nama": "Selasa",
-      "urutan": 2
+      "urutan": 2,
+      "tanggal": "2026-09-08"
     },
     {
       "id": "H3",
       "nama": "Rabu",
-      "urutan": 3
+      "urutan": 3,
+      "tanggal": "2026-09-09"
     },
     {
       "id": "H4",
       "nama": "Kamis",
-      "urutan": 4
+      "urutan": 4,
+      "tanggal": "2026-09-10"
     },
     {
       "id": "H5",
       "nama": "Jumat",
-      "urutan": 5
+      "urutan": 5,
+      "tanggal": "2026-09-11"
     }
   ],
   "slot": [
@@ -488,15 +493,18 @@
   "rombel": [
     {
       "id": "X-1",
-      "nama": "Rombel X-1"
+      "nama": "Rombel X-1",
+      "jumlah_peserta": 30
     },
     {
       "id": "X-2",
-      "nama": "Rombel X-2"
+      "nama": "Rombel X-2",
+      "jumlah_peserta": 28
     },
     {
       "id": "X-3",
-      "nama": "Rombel X-3"
+      "nama": "Rombel X-3",
+      "jumlah_peserta": 32
     }
   ],
   "kelompok": [
@@ -508,7 +516,8 @@
         "X-1",
         "X-2",
         "X-3"
-      ]
+      ],
+      "jumlah_peserta": 45
     },
     {
       "id": "AGM-B",
@@ -518,7 +527,8 @@
         "X-1",
         "X-2",
         "X-3"
-      ]
+      ],
+      "jumlah_peserta": 45
     },
     {
       "id": "MIN-1",
@@ -527,7 +537,8 @@
       "rombel_ids": [
         "X-1",
         "X-2"
-      ]
+      ],
+      "jumlah_peserta": 24
     }
   ],
   "ruang": [
@@ -721,6 +732,15 @@
       "subjek": "alokasi:A-IPA",
       "hari_id": "H3",
       "slot_id": null
+    }
+  ],
+  "pengecualian": [
+    {
+      "id": "P-SEN-JUMAT",
+      "tanggal": "2026-09-11",
+      "subjek": "guru:G-SEN",
+      "slot_ids": [],
+      "keterangan": "Pengajar seni berhalangan pada tanggal contoh"
     }
   ]
 }
