@@ -1,0 +1,102 @@
+# Arsitektur
+
+## Prinsip
+
+- **Clean-room**: dibangun dari kebutuhan generik penjadwalan sekolah,
+  bukan dari kode, format berkas, atau antarmuka produk lain. Bukan
+  afiliasi merek mana pun; nama produk lain tidak dipakai.
+- **Tanpa dependensi eksternal**: hanya pustaka standar Rust. Build
+  offline, audit lisensi sederhana, permukaan serangan kecil. JSON, CSV,
+  dan SHA-256 diimplementasikan mandiri dan diuji (SHA-256 terhadap
+  vektor uji baku FIPS 180-4).
+- **Deterministik**: data sama → hasil sama. Semua pengurutan punya kunci
+  pemutus seri tetap; tidak ada keacakan.
+- **Jujur soal kegagalan**: status `gagal` berarti terbukti mustahil dalam
+  model; `batas_node` berarti pencarian dihentikan dan belum terbukti.
+  Alasan penolakan tersering pada kedalaman terdalam selalu dilaporkan.
+
+## Crate
+
+| Crate | Isi |
+| --- | --- |
+| `jadwal-core` | model, validasi, solver, JSON/CSV, contoh dummy, perencana sinkronisasi |
+| `jadwal-cli` | biner `jadwal` (demo, validasi, solve, konversi, hash, diff, sinkron-rencana) |
+
+Inti tidak tahu apa-apa soal berkas, jaringan, atau antarmuka; CLI dan
+calon aplikasi (lihat `docs/apk.md`) adalah kulit tipis di atasnya.
+
+## Model
+
+- **Hari/Slot**: hari dan jam sepenuhnya dinamis. Slot berjenis `belajar`
+  atau `istirahat`; `urutan` adalah posisi dalam hari termasuk istirahat.
+- **Guru, Mapel, Rombel, Ruang**: entitas dasar; ruang punya kapasitas
+  opsional (belum ditegakkan solver).
+- **Kelompok**: peserta generik dengan `jenis` teks bebas (peminatan,
+  agama, pilihan, …) dan daftar rombel asal. Semantik bentrok peserta:
+  - rombel vs rombel: hanya id sama;
+  - rombel vs kelompok: bila rombel termasuk rombel asal kelompok;
+  - kelompok vs kelompok: id sama, atau jenis berbeda dan berbagi rombel
+    asal. Kelompok **berjenis sama adalah partisi** murid yang saling
+    lepas, sehingga dapat berjalan sejajar (mis. dua kelompok agama dari
+    rombel yang sama). Bila dua kelompok sejenis ternyata berbagi murid,
+    beri jenis berbeda agar dianggap bentrok.
+- **Alokasi**: kebutuhan satu mapel — guru (boleh lebih dari satu),
+  peserta, kandidat ruang (kosong = tidak butuh ruang khusus), `total_jp`,
+  `blok`, `mode`, `grup_paralel` opsional.
+  - `blok` 0/1 = tanpa blok; 2/3/4/… = sesi berurutan sepanjang itu;
+    sisa JP menjadi sesi terakhir lebih pendek (5 JP blok 2 → 2+2+1).
+    Blok tidak pernah melintasi istirahat karena sesi harus menempati
+    urutan berturutan yang semuanya belajar.
+  - `mode: gabungan` = semua peserta bersama dalam sesi yang sama
+    (paralel lintas rombel/kelompok).
+  - `mode: terpisah` = tiap peserta mendapat sesinya sendiri, boleh beda
+    waktu; guru yang sama tetap tidak dapat bentrok dengan dirinya.
+- **Aturan**: `kekuatan` keras (wajib; menolak kandidat) atau lunak
+  (pelanggaran dihitung berbobot dan dilaporkan). Jenisnya:
+  `larangan`, `batas_hari`, `batas_jam` (rentang urutan slot),
+  `preferensi` (hari dan/atau slot mulai yang disukai), `tidak_hari_sama`,
+  `berurutan` (sesi ke-i `sesudah` tepat mengikuti sesi ke-i `sebelum`),
+  `mulai_bersamaan` (sesi ke-i semua alokasi mulai pada slot sama),
+  `distribusi` (maks JP satu alokasi per hari per peserta), dan `maks_jp`
+  (maks JP subjek per hari/minggu). Subjek ditulis `guru:ID`,
+  `peserta:ID`, `ruang:ID`, `mapel:ID`, atau `alokasi:ID`.
+
+## Solver
+
+1. Validasi struktural; galat menghentikan solver dengan alasan.
+2. Alokasi dikembangkan menjadi unit sesi (mode terpisah per peserta).
+3. Unit diurutkan: yang terikat `mulai_bersamaan`/`berurutan` lebih dulu,
+   lalu kandidat statis tersedikit, sesi terpanjang, lalu id — semua
+   deterministik.
+4. Backtracking dengan pemeriksaan maju: sesudah satu unit ditempatkan,
+   tiap unit tersisa harus masih punya kandidat yang tidak ditolak.
+5. Kandidat diurutkan menurut tambahan bobot pelanggaran lunak, sebaran
+   JP alokasi pada hari itu, lalu posisi waktu dan ruang.
+6. Bentrok guru, peserta, dan ruang selalu keras, apa pun aturannya.
+
+Keterbatasan fondasi yang disadari: pencarian eksak dapat meledak pada
+data besar (batas node menjaga kejujuran status, bukan kecepatan);
+optimasi lunak bersifat serakah per kandidat, bukan optimal global;
+kapasitas ruang dan ketersediaan rinci per tanggal belum dimodelkan.
+Jalur naik kelas yang wajar: heuristik perbaikan lokal (min-conflicts /
+simulated annealing deterministik ber-seed tetap) di atas penempatan
+awal, tanpa mengubah model.
+
+## Format data
+
+- **JSON** skema versi 1: objek dengan `hari`, `slot`, `guru`, `mapel`,
+  `rombel`, `kelompok`, `ruang`, `alokasi`, `aturan`. Contoh utuh:
+  `contoh/dummy.json`.
+- **CSV ber-seksi** satu berkas: seksi `#hari`, `#slot`, … `#aturan`;
+  daftar dalam sel dipisah `|`, parameter aturan `kunci=nilai;…`.
+  Contoh: `contoh/dummy.csv`. Hasil penempatan diekspor sebagai CSV datar
+  satu baris per sesi, siap dibuka aplikasi lembar kerja.
+- Keduanya round-trip teruji: JSON → model → JSON dan CSV → model → CSV
+  menghasilkan model yang sama persis.
+
+## Keamanan data
+
+Repo hanya memuat data dummy generik. `.gitignore` menutup rahasia,
+kredensial, data nyata, dan hasil ekspor lembar kerja. Sinkronisasi
+dengan layanan luar dirancang terpisah di `docs/sinkronisasi.md` dan
+belum menghubungkan akun apa pun.

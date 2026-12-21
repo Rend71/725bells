@@ -1,0 +1,47 @@
+# Rencana Aplikasi Android (APK)
+
+Status: rencana. Belum ada kode Android di repo ini; `jadwal-core` memang
+dirancang agar dapat dipakai ulang apa adanya.
+
+## Pilihan jalur
+
+1. **Inti Rust + kulit native tipis** (disarankan untuk jangka panjang):
+   `jadwal-core` dikompilasi sebagai pustaka Android (target
+   `aarch64-linux-android` dan kawan-kawan), dijembatani UniFFI atau JNI
+   tipis, antarmuka Kotlin/Jetpack Compose. Solver dan model tetap satu
+   sumber kebenaran dengan CLI.
+2. **Tauri mobile / webview**: antarmuka web di atas inti Rust yang sama.
+   Lebih cepat untuk tampilan tabel jadwal, tetapi ukuran dan perilaku
+   webview perlu diuji di perangkat kelas bawah.
+3. **Flutter + FFI**: masuk akal hanya bila tim sudah memakai Flutter;
+   jembatan FFI manual lebih banyak pekerjaan daripada UniFFI.
+
+Keputusan diambil sesudah prototipe tampilan jadwal dinilai di perangkat
+nyata; fondasi ini tidak mengunci pilihan.
+
+## Syarat yang tidak boleh dilanggar
+
+- **Offline-first**: data induk tersimpan lokal (berkas JSON kanonis di
+  penyimpanan aplikasi); solver berjalan di perangkat; sinkronisasi
+  mengikuti `docs/sinkronisasi.md` dan tidak menjadi syarat memakai
+  aplikasi.
+- **Tidak ada rahasia di APK**: tidak ada token, client secret, atau kunci
+  API tertanam. OAuth memakai PKCE dan token refresh di Android Keystore.
+- **Kunci penandatanganan** (keystore rilis) disimpan di luar repo,
+  dicadangkan terenkripsi, dan tidak pernah dibagikan lewat chat.
+- **Izin minimal**: tanpa izin yang tidak dibutuhkan fitur; akses berkas
+  lewat pemilih berkas sistem, bukan izin penyimpanan luas.
+- **Data dummy saja** di repo dan tangkapan layar; data nyata hanya di
+  perangkat pemilik dan salinan sinkronisasinya.
+- Ukuran dan kecepatan diuji di perangkat kelas bawah: solver dibatasi
+  node dengan status jujur, pekerjaan berat di luar utas antarmuka, dan
+  hasil parsial tidak pernah ditampilkan sebagai jadwal jadi.
+
+## Langkah berikutnya yang masuk akal
+
+1. Prototipe baca-saja: tampilkan hasil `jadwal demo` sebagai tabel
+   per rombel/guru dari JSON.
+2. Jembatan UniFFI untuk `validasi` dan `selesaikan`, uji di perangkat.
+3. Editor data induk sederhana (hari/slot/guru/alokasi/aturan) dengan
+   validasi langsung dari inti.
+4. Sinkronisasi sesuai desain, sesudah audit keamanan jalur OAuth.
