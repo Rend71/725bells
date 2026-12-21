@@ -1,29 +1,29 @@
-//! CLI `jadwal`: demo, validasi, solve, konversi JSON/CSV, hash versi,
+//! CLI `725bells`: demo, validasi, solve, konversi JSON/CSV, hash versi,
 //! diff dry-run, dan perencana sinkronisasi (tanpa jaringan/kredensial).
 
-use jadwal_core::contoh::dummy;
-use jadwal_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
-use jadwal_core::hash::sha256_hex;
-use jadwal_core::json::{data_dari_json, data_ke_json, hasil_ke_json, parse, serialisasi};
-use jadwal_core::model::Data;
-use jadwal_core::sinkron::{rencanakan, ringkas_diff, VersiDokumen};
-use jadwal_core::solver::{selesaikan, Hasil, KonfigurasiSolver, StatusHasil};
-use jadwal_core::validasi::{ada_galat, validasi, Tingkat};
+use bells725_core::contoh::dummy;
+use bells725_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
+use bells725_core::hash::sha256_hex;
+use bells725_core::json::{data_dari_json, data_ke_json, hasil_ke_json, parse, serialisasi};
+use bells725_core::model::Data;
+use bells725_core::sinkron::{rencanakan, ringkas_diff, VersiDokumen};
+use bells725_core::solver::{selesaikan, Hasil, KonfigurasiSolver, StatusHasil};
+use bells725_core::validasi::{ada_galat, validasi, Tingkat};
 use std::process::ExitCode;
 
 const BANTUAN: &str = "\
-jadwal — fondasi penjadwalan pelajaran (clean-room, data dummy generik)
+725Bells — fondasi penjadwalan pelajaran (clean-room, data dummy generik)
 
 Pemakaian:
-  jadwal demo [--json|--csv]          selesaikan contoh dummy bawaan
-  jadwal contoh-json                  cetak contoh dummy sebagai JSON
-  jadwal contoh-csv                   cetak contoh dummy sebagai CSV ber-seksi
-  jadwal validasi <berkas.json|.csv>  periksa struktur data
-  jadwal solve <berkas> [--keluar hasil.json] [--csv hasil.csv] [--batas-node N]
-  jadwal konversi <masuk> <keluar>    JSON <-> CSV menurut ekstensi
-  jadwal hash <berkas>                hash SHA-256 isi berkas (versi dokumen)
-  jadwal diff <lama> <baru>           ringkasan perbedaan data (dry-run)
-  jadwal sinkron-rencana --lokal HASH --jauh HASH [--basis HASH]
+  725bells demo [--json|--csv]          selesaikan contoh dummy bawaan
+  725bells contoh-json                  cetak contoh dummy sebagai JSON
+  725bells contoh-csv                   cetak contoh dummy sebagai CSV ber-seksi
+  725bells validasi <berkas.json|.csv>  periksa struktur data
+  725bells solve <berkas> [--keluar hasil.json] [--csv hasil.csv] [--batas-node N]
+  725bells konversi <masuk> <keluar>    JSON <-> CSV menurut ekstensi
+  725bells hash <berkas>                hash SHA-256 isi berkas (versi dokumen)
+  725bells diff <lama> <baru>           ringkasan perbedaan data (dry-run)
+  725bells sinkron-rencana --lokal HASH --jauh HASH [--basis HASH]
                                       rencana sinkronisasi tiga arah,
                                       tanpa jaringan dan tanpa kredensial
 
@@ -232,7 +232,7 @@ fn jalankan(args: &[String]) -> Result<u8, String> {
 }
 
 fn main() -> ExitCode {
-    // Pipa tertutup (mis. `jadwal demo | head`) harus mengakhiri proses
+    // Pipa tertutup (mis. `725bells demo | head`) harus mengakhiri proses
     // dengan tenang, bukan panic broken-pipe dari println!.
     #[cfg(unix)]
     unsafe {

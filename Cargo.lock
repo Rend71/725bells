@@ -3,12 +3,12 @@
 version = 3
 
 [[package]]
-name = "jadwal-cli"
+name = "bells725-cli"
 version = "0.1.0"
 dependencies = [
- "jadwal-core",
+ "bells725-core",
 ]
 
 [[package]]
-name = "jadwal-core"
+name = "bells725-core"
 version = "0.1.0"

@@ -1,6 +1,7 @@
-# Desain Antarmuka Responsif
+# Desain Antarmuka Responsif 725Bells
 
-Dokumen ini merangkum arah visual clean-room untuk aplikasi penjadwalan.
+Dokumen ini merangkum arah visual clean-room untuk **725Bells**, dibaca
+“Seven to Five Bells” — bel sekolah dari jam tujuh sampai jam lima.
 Tidak ada logo, ikon, aset, atau tata letak persis produk lain yang disalin.
 
 ## Prinsip layar

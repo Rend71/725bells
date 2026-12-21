@@ -1,12 +1,12 @@
 # Rencana Aplikasi Android (APK)
 
-Status: rencana. Belum ada kode Android di repo ini; `jadwal-core` memang
+Status: rencana. Belum ada kode Android di repo ini; `bells725-core` memang
 dirancang agar dapat dipakai ulang apa adanya.
 
 ## Pilihan jalur
 
 1. **Inti Rust + kulit native tipis** (disarankan untuk jangka panjang):
-   `jadwal-core` dikompilasi sebagai pustaka Android (target
+   `bells725-core` dikompilasi sebagai pustaka Android (target
    `aarch64-linux-android` dan kawan-kawan), dijembatani UniFFI atau JNI
    tipis, antarmuka Kotlin/Jetpack Compose. Solver dan model tetap satu
    sumber kebenaran dengan CLI.
@@ -39,7 +39,7 @@ nyata; fondasi ini tidak mengunci pilihan.
 
 ## Langkah berikutnya yang masuk akal
 
-1. Prototipe baca-saja: tampilkan hasil `jadwal demo` sebagai tabel
+1. Prototipe baca-saja: tampilkan hasil `725bells demo` sebagai tabel
    per rombel/guru dari JSON.
 2. Jembatan UniFFI untuk `validasi` dan `selesaikan`, uji di perangkat.
 3. Editor data induk sederhana (hari/slot/guru/alokasi/aturan) dengan

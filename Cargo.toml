@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/jadwal-core", "crates/jadwal-cli"]
+members = ["crates/bells725-core", "crates/bells725-cli"]
 
 [workspace.package]
 version = "0.1.0"

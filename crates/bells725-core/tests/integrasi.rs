@@ -1,9 +1,9 @@
-use jadwal_core::contoh::dummy;
-use jadwal_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
-use jadwal_core::json::{data_dari_json, data_ke_json, parse, serialisasi};
-use jadwal_core::model::JenisSlot;
-use jadwal_core::solver::{selesaikan, KonfigurasiSolver, StatusHasil};
-use jadwal_core::validasi::{ada_galat, validasi};
+use bells725_core::contoh::dummy;
+use bells725_core::csv::{data_dari_csv, data_ke_csv, penempatan_ke_csv};
+use bells725_core::json::{data_dari_json, data_ke_json, parse, serialisasi};
+use bells725_core::model::JenisSlot;
+use bells725_core::solver::{selesaikan, KonfigurasiSolver, StatusHasil};
+use bells725_core::validasi::{ada_galat, validasi};
 
 #[test]
 fn dummy_valid_dan_terpecahkan() {

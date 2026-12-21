@@ -19,8 +19,8 @@
 
 | Crate | Isi |
 | --- | --- |
-| `jadwal-core` | model, validasi, solver, JSON/CSV, contoh dummy, perencana sinkronisasi |
-| `jadwal-cli` | biner `jadwal` (demo, validasi, solve, konversi, hash, diff, sinkron-rencana) |
+| `bells725-core` | model, validasi, solver, JSON/CSV, contoh dummy, perencana sinkronisasi |
+| `bells725-cli` | biner `725bells` (demo, validasi, solve, konversi, hash, diff, sinkron-rencana) |
 
 Inti tidak tahu apa-apa soal berkas, jaringan, atau antarmuka; CLI dan
 calon aplikasi (lihat `docs/apk.md`) adalah kulit tipis di atasnya.

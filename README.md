@@ -1,4 +1,7 @@
-# Jadwal — Fondasi Penjadwalan Pelajaran
+# 725Bells — Fondasi Penjadwalan Pelajaran
+
+**725Bells** dibaca **“Seven to Five Bells”**: bel sekolah dari jam tujuh
+sampai jam lima.
 
 Perangkat lunak penjadwalan pelajaran sumber terbuka, ditulis dalam Rust,
 dibangun secara **clean-room** dari kebutuhan generik penjadwalan sekolah:
@@ -21,8 +24,8 @@ fungsi perencana, dan dokumen — belum menghubungkan akun apa pun).
 ## Struktur
 
 ```
-crates/jadwal-core/   model + validasi + solver + JSON/CSV + sinkronisasi
-crates/jadwal-cli/    biner `jadwal`
+crates/bells725-core/   model + validasi + solver + JSON/CSV + sinkronisasi
+crates/bells725-cli/    biner `725bells`
 contoh/               data dummy generik (JSON dan CSV)
 docs/                 arsitektur, sinkronisasi, dan rencana APK
 ```
@@ -34,11 +37,11 @@ berjalan offline dan audit lisensi tetap sederhana.
 
 ```sh
 cargo test
-cargo run -p jadwal-cli -- demo
-cargo run -p jadwal-cli -- validasi contoh/dummy.json
-cargo run -p jadwal-cli -- solve contoh/dummy.json
-cargo run -p jadwal-cli -- konversi contoh/dummy.json contoh/dummy.csv
-cargo run -p jadwal-cli -- hash contoh/dummy.json
+cargo run -p bells725-cli -- demo
+cargo run -p bells725-cli -- validasi contoh/dummy.json
+cargo run -p bells725-cli -- solve contoh/dummy.json
+cargo run -p bells725-cli -- konversi contoh/dummy.json contoh/dummy.csv
+cargo run -p bells725-cli -- hash contoh/dummy.json
 ```
 
 ## Model ringkas

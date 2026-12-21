@@ -1,5 +1,5 @@
 [package]
-name = "jadwal-core"
+name = "bells725-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

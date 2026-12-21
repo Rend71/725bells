@@ -15,6 +15,6 @@
 - Perencana sinkronisasi tiga arah (hash SHA-256 mandiri, ETag/revisi,
   konflik tidak ditimpa, dry-run/diff, audit tanpa rahasia); belum ada
   koneksi akun/jaringan/kredensial.
-- CLI `jadwal`: demo, contoh-json/csv, validasi, solve, konversi, hash,
+- CLI `725bells`: demo, contoh-json/csv, validasi, solve, konversi, hash,
   diff, sinkron-rencana.
 - Tanpa dependensi eksternal; lisensi MIT.

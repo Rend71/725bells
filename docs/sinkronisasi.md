@@ -1,6 +1,6 @@
 # Desain Sinkronisasi Excel / Google Sheets yang Aman
 
-Status: **desain + tipe/fungsi perencana teruji** (`jadwal-core::sinkron`).
+Status: **desain + tipe/fungsi perencana teruji** (`bells725-core::sinkron`).
 Belum ada koneksi akun, jaringan, atau kredensial apa pun di repo ini.
 Dokumen ini adalah syarat yang harus dipenuhi implementasi berikutnya.
 

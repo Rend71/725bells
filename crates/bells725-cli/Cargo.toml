@@ -1,14 +1,14 @@
 [package]
-name = "jadwal-cli"
+name = "bells725-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Antarmuka baris perintah untuk jadwal-core"
+description = "Antarmuka baris perintah untuk bells725-core"
 
 [[bin]]
-name = "jadwal"
+name = "725bells"
 path = "src/main.rs"
 
 [dependencies]
-jadwal-core = { path = "../jadwal-core" }
+bells725-core = { path = "../bells725-core" }
