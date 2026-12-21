@@ -1,5 +1,20 @@
 # Changelog
 
+## Belum dirilis — tahap bukti solver
+
+- Kapasitas ruang ditegakkan sebagai aturan keras dari jumlah peserta
+  rombel/kelompok; jumlah tak diketahui tidak dianggap muat.
+- Hari dapat bertanggal konkret dan pengecualian bertanggal menyatakan
+  libur/ketidaktersediaan subjek pada tanggal itu. Tambahan opsional
+  skema JSON/CSV v1; berkas lama tetap terbaca.
+- Solver: batas waktu, token pembatalan kooperatif, callback progres,
+  status `batas_waktu`/`dibatalkan`, hasil parsial berlabel diagnosis.
+- Validator independen hasil solver dan generator/benchmark dummy
+  deterministik (kecil, menengah, besar, sangat terkendala, mustahil)
+  lewat perintah CLI `benchmark`.
+- Parser JSON/CSV: batas payload/kedalaman/panjang, penolakan duplikat
+  dan angka tak berhingga, uji mutasi acak deterministik.
+
 ## 0.1.0 — fondasi clean-room
 
 - Model: hari/slot dinamis (belajar/istirahat), guru, mapel, rombel,

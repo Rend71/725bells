@@ -19,8 +19,8 @@
 
 | Crate | Isi |
 | --- | --- |
-| `bells725-core` | model, validasi, solver, JSON/CSV, contoh dummy, perencana sinkronisasi |
-| `bells725-cli` | biner `725bells` (demo, validasi, solve, konversi, hash, diff, sinkron-rencana) |
+| `bells725-core` | model, validasi, solver, validator independen, generator/benchmark dummy, JSON/CSV, contoh dummy, perencana sinkronisasi |
+| `bells725-cli` | biner `725bells` (demo, validasi, solve, benchmark, konversi, hash, diff, sinkron-rencana) |
 
 Inti tidak tahu apa-apa soal berkas, jaringan, atau antarmuka; CLI dan
 calon aplikasi (lihat `docs/apk.md`) adalah kulit tipis di atasnya.
@@ -62,8 +62,17 @@ gratis. Solver utama tetap berjalan di perangkat.
 
 - **Hari/Slot**: hari dan jam sepenuhnya dinamis. Slot berjenis `belajar`
   atau `istirahat`; `urutan` adalah posisi dalam hari termasuk istirahat.
-- **Guru, Mapel, Rombel, Ruang**: entitas dasar; ruang punya kapasitas
-  opsional (belum ditegakkan solver).
+  Hari dapat membawa `tanggal` konkret `YYYY-MM-DD` bila mewakili satu
+  pekan nyata; tanpa tanggal berarti pola berulang.
+- **Guru, Mapel, Rombel, Ruang**: entitas dasar. Rombel dan kelompok
+  dapat membawa `jumlah_peserta`; ruang dapat membawa `kapasitas`.
+  Kapasitas adalah aturan keras: peserta yang melebihi kapasitas tidak
+  boleh ditempatkan, dan jumlah peserta yang tidak diketahui tidak
+  boleh dianggap muat di ruang berkapasitas.
+- **Pengecualian bertanggal**: ketidaktersediaan keras pada satu tanggal
+  konkret — hari libur (tanpa subjek), guru/peserta/ruang/mapel/alokasi
+  tertentu, sepanjang hari atau hanya slot yang disebut. Pengecualian
+  hanya berpengaruh pada hari yang tanggalnya cocok persis.
 - **Kelompok**: peserta generik dengan `jenis` teks bebas (peminatan,
   agama, pilihan, …) dan daftar rombel asal. Semantik bentrok peserta:
   - rombel vs rombel: hanya id sama;
@@ -106,35 +115,50 @@ gratis. Solver utama tetap berjalan di perangkat.
 5. Kandidat diurutkan menurut tambahan bobot pelanggaran lunak, sebaran
    JP alokasi pada hari itu, lalu posisi waktu dan ruang.
 6. Bentrok guru, peserta, dan ruang selalu keras, apa pun aturannya.
+   Kapasitas ruang dan pengecualian bertanggal juga keras.
+7. Pencarian dapat dihentikan batas node, batas waktu dinding, token
+   pembatalan kooperatif dari pemanggil, atau callback progres yang
+   mengembalikan `false`. Statusnya jujur: `batas_node`, `batas_waktu`,
+   atau `dibatalkan` berarti belum terbukti mustahil, dan penempatan
+   yang menyertainya berlabel parsial/diagnosis, bukan jadwal jadi.
+   Callback progres menerima node, backtrack, kedalaman, penempatan
+   terdalam, total unit, dan waktu berlalu.
 
-Keterbatasan fondasi yang disadari: pencarian eksak dapat meledak pada
-data besar (batas node menjaga kejujuran status, bukan kecepatan);
-optimasi lunak bersifat serakah per kandidat, bukan optimal global;
-kapasitas ruang dan ketersediaan rinci per tanggal belum dimodelkan.
-Jalur naik kelas yang wajar: heuristik perbaikan lokal (min-conflicts /
-simulated annealing deterministik ber-seed tetap) di atas penempatan
-awal, tanpa mengubah model.
+Keterbatasan yang disadari: pencarian eksak dapat meledak pada data
+besar dan sangat terkendala (batas node/waktu menjaga kejujuran status,
+bukan kecepatan); optimasi lunak bersifat serakah per kandidat, bukan
+optimal global. Jalur naik kelas yang wajar: heuristik perbaikan lokal
+(min-conflicts / simulated annealing deterministik ber-seed tetap) di
+atas penempatan awal, tanpa mengubah model. CP-SAT dipakai sebagai
+pembanding desktop/server lebih dulu, bukan langsung ditanam ke
+aplikasi ponsel.
 
-Sebelum jaringan dan sinkronisasi otomatis dibangun, solver wajib
-dibuktikan dengan generator dummy deterministik berjenjang: kecil,
-menengah, besar, sangat terkendala, dan mustahil. Benchmark mencatat
-status, waktu, node, backtrack, memori, bobot lunak, dan hasil validator
-independen. Kapasitas ruang, ketersediaan per tanggal, batas waktu,
-pembatalan, dan progres solver adalah pekerjaan tahap pertama. CP-SAT
-dipakai sebagai pembanding desktop/server lebih dulu, bukan langsung
-ditanam ke aplikasi ponsel.
+Bukti solver memakai generator dummy deterministik berjenjang — kecil,
+menengah, besar, sangat terkendala, dan mustahil — plus validator
+independen yang memeriksa hasil dari nol. Cara menjalankan dan hasil
+terverifikasi terakhir ada di [benchmark.md](benchmark.md).
 
 ## Format data
 
 - **JSON** skema versi 1: objek dengan `hari`, `slot`, `guru`, `mapel`,
-  `rombel`, `kelompok`, `ruang`, `alokasi`, `aturan`. Contoh utuh:
-  `contoh/dummy.json`.
-- **CSV ber-seksi** satu berkas: seksi `#hari`, `#slot`, … `#aturan`;
-  daftar dalam sel dipisah `|`, parameter aturan `kunci=nilai;…`.
-  Contoh: `contoh/dummy.csv`. Hasil penempatan diekspor sebagai CSV datar
-  satu baris per sesi, siap dibuka aplikasi lembar kerja.
+  `rombel`, `kelompok`, `ruang`, `alokasi`, `aturan`, `pengecualian`.
+  Medan `tanggal` pada hari dan `jumlah_peserta` pada rombel/kelompok
+  adalah tambahan opsional skema v1; berkas lama tanpa medan itu tetap
+  terbaca. Contoh utuh: `contoh/dummy.json`.
+- **CSV ber-seksi** satu berkas: seksi `#hari`, `#slot`, … `#aturan`,
+  `#pengecualian`; daftar dalam sel dipisah `|`, parameter aturan
+  `kunci=nilai;…`. Kepala kolom lama tanpa `tanggal`/`jumlah_peserta`
+  tetap diterima. Contoh: `contoh/dummy.csv`. Hasil penempatan diekspor
+  sebagai CSV datar satu baris per sesi, siap dibuka aplikasi lembar
+  kerja.
 - Keduanya round-trip teruji: JSON → model → JSON dan CSV → model → CSV
   menghasilkan model yang sama persis.
+- Parser membatasi payload: ukuran berkas 10 MiB, kedalaman JSON,
+  jumlah nilai, panjang teks/sel, baris, dan kolom CSV. Kunci JSON,
+  seksi CSV, dan parameter aturan yang duplikat ditolak; angka JSON
+  mengikuti tata bahasa ketat dan harus berhingga; medan opsional
+  bertipe salah adalah galat, bukan diam-diam kosong. Uji mutasi acak
+  deterministik memastikan parser rusak tidak panic.
 
 ## Keamanan data
 

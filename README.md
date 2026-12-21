@@ -26,14 +26,16 @@ pengguna mana pun.
 ## Status
 
 Fondasi awal (versi 0.1.0): model data, validasi, solver deterministik
-(backtracking dengan heuristik), impor/ekspor JSON dan CSV, contoh dummy,
-serta desain sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe,
+(backtracking dengan heuristik, batas node/waktu, pembatalan, progres),
+validator independen, generator dan benchmark dummy berjenjang,
+impor/ekspor JSON dan CSV dengan batas payload, contoh dummy, serta
+desain sinkronisasi Excel/Google Sheets yang aman (baru berupa tipe,
 fungsi perencana, dan dokumen — belum menghubungkan akun apa pun).
 
 ## Struktur
 
 ```
-crates/bells725-core/   model + validasi + solver + JSON/CSV + sinkronisasi
+crates/bells725-core/   model + validasi + solver + validator + benchmark + JSON/CSV + sinkronisasi
 crates/bells725-cli/    biner `725bells`
 contoh/               data dummy generik (JSON dan CSV)
 docs/                 arsitektur, sinkronisasi, dan rencana APK
@@ -49,6 +51,7 @@ cargo test
 cargo run -p bells725-cli -- demo
 cargo run -p bells725-cli -- validasi contoh/dummy.json
 cargo run -p bells725-cli -- solve contoh/dummy.json
+cargo run --release -p bells725-cli -- benchmark --seed 725
 cargo run -p bells725-cli -- konversi contoh/dummy.json contoh/dummy.csv
 cargo run -p bells725-cli -- hash contoh/dummy.json
 ```
@@ -67,6 +70,12 @@ cargo run -p bells725-cli -- hash contoh/dummy.json
 - **Aturan** berkekuatan `keras` (wajib) atau `lunak` (pelanggaran dilaporkan
   beserta bobotnya): larangan, batas hari, batas jam, preferensi,
   tidak hari sama, berurutan, mulai bersamaan, distribusi, dan maks JP.
+- **Kapasitas ruang** ditegakkan dari `jumlah_peserta` rombel/kelompok.
+  **Pengecualian bertanggal** menyatakan libur atau ketidaktersediaan
+  guru/peserta/ruang pada tanggal konkret.
+- Hasil yang dihentikan batas node/waktu atau pembatalan selalu
+  berlabel parsial untuk diagnosis, bukan jadwal jadi. Benchmark dan
+  validator independen: [docs/benchmark.md](docs/benchmark.md).
 
 ## Sinkronisasi
 

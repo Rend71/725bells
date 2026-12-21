@@ -41,8 +41,9 @@ nyata; fondasi ini tidak mengunci pilihan.
 - **Data dummy saja** di repo dan tangkapan layar; data nyata hanya di
   perangkat pemilik dan salinan sinkronisasinya.
 - Ukuran dan kecepatan diuji di perangkat kelas bawah: solver dibatasi
-  node dengan status jujur, pekerjaan berat di luar utas antarmuka, dan
-  hasil parsial tidak pernah ditampilkan sebagai jadwal jadi.
+  node dan waktu, dapat dibatalkan lewat token kooperatif, melaporkan
+  progres berkala, pekerjaan berat di luar utas antarmuka, dan hasil
+  parsial tidak pernah ditampilkan sebagai jadwal jadi.
 
 ## Langkah berikutnya yang masuk akal
 
