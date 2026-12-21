@@ -33,12 +33,21 @@ Tidak ada logo, ikon, aset, atau tata letak persis produk lain yang disalin.
 
 ## Sistem visual
 
-- Hijau hutan tua untuk navigasi dan aksi utama, amber hangat untuk
-  perhatian, permukaan putih/abu sangat muda, garis grid tipis.
-- Kartu mata pelajaran memakai tint lembut dan garis aksen kiri; teks tetap
-  gelap dan kontras.
-- Radius kecil, bayangan hemat, angka jam tabular, target sentuh minimal
-  44 px pada ponsel/tablet.
+- Bahasa visual bawaan **Institutional**: Plus Jakarta Sans, sidebar pucat
+  pada mode terang, permukaan dongker pekat pada mode gelap, menu aktif
+  berupa blok kontras, aksen teal, kartu putih/dongker radius 12px, kontrol
+  radius 8px, garis halus, dan bayangan hemat.
+- Kartu jadwal memakai tint lembut pada mode terang dan tint gelap pada
+  mode gelap, selalu dengan garis aksen kiri dan label teks untuk blok,
+  gabungan, peringatan, dan konflik. Status tidak boleh hanya dibedakan
+  oleh warna.
+- Angka jam tabular, ikon garis terbaca, cincin fokus terlihat, dan target
+  sentuh minimal 44 px pada ponsel/tablet.
+- Token terang/gelap dan hasil uji kontrasnya ada di
+  [palet.md](palet.md).
+- Inti terbuka 725Bells dapat dipakai ulang oleh sistem internal atau
+  privat dengan tema dan data sendiri. Tema, logo, identitas, dan data
+  pemakai ulang tidak masuk repo publik ini.
 
 ## Batas implementasi
 
