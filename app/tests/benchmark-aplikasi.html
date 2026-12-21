@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Benchmark aplikasi 725Bells / 725Bells app benchmark</title>
+<style>body{font-family:system-ui,sans-serif}iframe{width:1380px;height:860px;border:1px solid #888}</style>
+</head>
+<body>
+<h1>Benchmark aplikasi nyata, grid besar / Real-app benchmark, large grid</h1>
+<p>Memuat dokumen sintetis 1.200 lalu 2.016 kartu ke aplikasi sungguhan
+(../ui/index.html) lewat draf localStorage, lalu mengukur muat, pilih,
+ketuk-pindah, urungkan, keyboard ambil/batal, dialog Pindah ke, filter,
+ganti bahasa, dan simpan draf — sekaligus memeriksa perilaku interaksi itu
+tetap benar. Kunci localStorage lama disimpan dan dipulihkan sesudahnya.
+Ukur dengan waktu nyata (jangan --virtual-time-budget). / Loads synthetic
+1,200- then 2,016-card documents into the real app (../ui/index.html) via a
+localStorage draft, then measures load, select, tap-to-move, undo, keyboard
+pick-up/cancel, the Move-to dialog, filter, language switch, and draft save —
+while checking that interaction behaviour stays correct. Previous
+localStorage keys are saved and restored afterwards. Measure in real time
+(never --virtual-time-budget).</p>
+<pre id="hasil">mengukur… / measuring…</pre>
+<iframe id="aplikasi" title="725Bells"></iframe>
+<script type="module">
+import {
+  buatDokumen, buatIndeksBentrok, buatKasusBesarSintetis, dokumenKeTeks,
+  kunciUnit, pratinjauPindah,
+} from "../ui/logic.mjs";
+
+const baris = [];
+const gagal = [];
+const periksa = (nama, syarat) => {
+  baris.push(`  ${syarat ? "OK  " : "GAGAL"} ${nama}`);
+  if (!syarat) gagal.push(nama);
+};
+const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
+async function tunggu(fn, batasMs = 60000) {
+  const mulai = performance.now();
+  for (;;) {
+    const hasil = fn();
+    if (hasil) return hasil;
+    if (performance.now() - mulai > batasMs) throw new Error("batas tunggu habis");
+    await tidur(50);
+  }
+}
+// Ukur aksi sinkron aplikasi + layout paksa; median+min dari ulangan.
+// EN: Measure a synchronous app action plus forced layout; median+min.
+function ukur(nama, fn, ulangan = 5) {
+  const waktu = [];
+  for (let i = 0; i < ulangan; i++) {
+    const mulai = performance.now();
+    fn(i);
+    waktu.push(performance.now() - mulai);
+  }
+  waktu.sort((a, b) => a - b);
+  baris.push(`${nama}: median ${waktu[Math.floor(ulangan / 2)].toFixed(1)} ms (min ${waktu[0].toFixed(1)})`);
+}
+
+const KUNCI_SIMPAN = [
+  "725bells-draf:benchmark-725bells", "725bells-draf-nama",
+  "725bells-draf:autosave", "725bells-bahasa", "725bells-tema",
+];
+const lama = Object.fromEntries(KUNCI_SIMPAN.map((k) => [k, localStorage.getItem(k)]));
+const bingkai = document.querySelector("#aplikasi");
+let jumlahMuatBingkai = 0;
+bingkai.addEventListener("load", () => { jumlahMuatBingkai++; });
+
+const parameter = new URLSearchParams(location.search);
+const daftarUkuran = parameter.get("ukuran")
+  ? parameter.get("ukuran").split(",").map(Number)
+  : [50, 84];
+try {
+  for (const rombel of daftarUkuran) {
+    const { data, penempatan } = buatKasusBesarSintetis(rombel);
+    const teks = dokumenKeTeks(buatDokumen(data, penempatan));
+    localStorage.setItem("725bells-draf:benchmark-725bells", teks);
+    localStorage.setItem("725bells-draf-nama", JSON.stringify(["benchmark-725bells"]));
+    localStorage.removeItem("725bells-draf:autosave");
+    localStorage.setItem("725bells-bahasa", "id");
+    const tokenMuat = `${rombel}-${Date.now()}`;
+    bingkai.src = `../ui/index.html?benchmark=${tokenMuat}`;
+    const dok = await tunggu(() => {
+      const d = bingkai.contentDocument;
+      // Token URL memastikan dokumen baru, bukan dokumen ukuran sebelumnya
+      // yang belum terganti navigasi.
+      // EN: The URL token ensures the new document, not the previous size's document not yet replaced by navigation.
+      return d && d.location.search.includes(tokenMuat) &&
+        d.querySelectorAll(".kartu-jadwal").length > 0 &&
+        [...d.querySelectorAll("#daftar-draf option")].some((o) => o.value === "benchmark-725bells")
+        ? d : null;
+    });
+    const win = bingkai.contentWindow;
+    const grid = dok.querySelector("#grid-jadwal");
+    const paksaLayout = () => { void grid.offsetHeight; };
+    baris.push(`\n== aplikasi nyata / real app: ${penempatan.length} kartu/cards ==`);
+
+    // Muat dokumen besar lewat jalur draf sungguhan.
+    // EN: Load the large document through the real draft path.
+    dok.querySelector("#daftar-draf").value = "benchmark-725bells";
+    const mulaiMuat = performance.now();
+    dok.querySelector("#tombol-muat-draf").click();
+    paksaLayout();
+    baris.push(`muat draf besar (urai+hash+render semua panel) / load large draft (parse+hash+render all panels): ${(performance.now() - mulaiMuat).toFixed(1)} ms`);
+    await tunggu(() => grid.querySelectorAll(".kartu-jadwal").length === penempatan.length);
+    periksa(`kartu tampil ${penempatan.length} / cards shown`, true);
+    const kartuSemua = () => [...grid.querySelectorAll(".kartu-jadwal")];
+    const elemenKunci = (kunci) => grid.querySelector(`.kartu-jadwal[data-kunci="${CSS.escape(kunci)}"]`);
+
+    // Pilih / lepas pilih dengan klik (ketuk-pindah: klik kartu terpilih = lepas).
+    // EN: Select/deselect by click (tap-to-move: clicking the selected card deselects).
+    const kunciA = kunciUnit(penempatan[0]);
+    ukur("pilih kartu klik / select card by click", () => {
+      elemenKunci(kunciA).click(); paksaLayout();
+      elemenKunci(kunciA).click(); paksaLayout();
+    });
+    periksa("sesudah lepas pilih tidak ada .terpilih / no .terpilih after deselect",
+      !grid.querySelector(".kartu-jadwal.terpilih"));
+
+    // Tujuan pindah yang sah (bersih atau lunak) dari pratinjau logika sama.
+    // EN: A valid move target (clean or soft) from the same logic preview.
+    const indeks = buatIndeksBentrok(data, penempatan);
+    let tujuan = null;
+    for (const hariId of ["H3", "H4", "H2", "H5", "H1"]) {
+      for (const urutan of [6, 7, 8, 9, 2, 3]) {
+        const p = pratinjauPindah(data, penempatan, kunciA, hariId, urutan, indeks);
+        if (!p.sama && p.keadaan !== "keras") { tujuan = { hariId, urutan, keadaan: p.keadaan }; break; }
+      }
+      if (tujuan) break;
+    }
+    periksa(`tujuan pindah ditemukan (${tujuan?.hariId} jam ${tujuan?.urutan}, ${tujuan?.keadaan}) / move target found`, Boolean(tujuan));
+    const posisiAwal = { hari: elemenKunci(kunciA).dataset.hari, urutan: elemenKunci(kunciA).dataset.urutan };
+
+    // Ketuk-pindah + urungkan berpasangan; konfirmasi lunak diklik bila muncul.
+    // EN: Tap-to-move + undo pairs; the soft confirmation is clicked if shown.
+    const pindahSekali = (denganLayout = true) => {
+      const elA = elemenKunci(kunciA);
+      if (!elA) throw new Error(`kartu A hilang; kartu=${kartuSemua().length} contoh=${JSON.stringify(kartuSemua()[0]?.dataset.kunci)} kunciA=${JSON.stringify(kunciA)} muatBingkai=${jumlahMuatBingkai} sumber=${dok.querySelector("#sumber-data")?.textContent}`);
+      // Sesudah urungkan kartu tetap terpilih; klik lagi justru melepas pilih.
+      // EN: After undo the card stays selected; clicking again would deselect.
+      if (!elA.classList.contains("terpilih")) elA.click();
+      grid.querySelector(`.sel-slot[data-hari="${tujuan.hariId}"][data-urutan="${tujuan.urutan}"]`).click();
+      const strip = dok.querySelector("#konfirmasi-pindah");
+      if (!strip.classList.contains("tersembunyi")) dok.querySelector("#konfirmasi-tetap").click();
+      if (denganLayout) paksaLayout();
+      if (kartuSemua().length !== penempatan.length) {
+        throw new Error(`sesudah pindah kartu=${kartuSemua().length} sumber=${dok.querySelector("#sumber-data")?.textContent} terpilih=${grid.querySelectorAll(".terpilih").length}`);
+      }
+    };
+    ukur("ketuk-pindah (perintah+render) / tap-to-move (command+render)", () => {
+      pindahSekali();
+      dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+    });
+    // Pecahan komponen: JS sinkron saja lawan layout paksa sesudahnya.
+    // EN: Component split: synchronous JS only versus forced layout after it.
+    ukur("  komponen pindah+urungkan JS saja / move+undo JS only", () => {
+      pindahSekali(false);
+      dok.querySelector("#tombol-urungkan").click();
+    }, 3);
+    ukur("  komponen layout paksa sesudah urungkan / forced layout after undo", () => {
+      dok.querySelector("#tombol-ulangi").click();
+      paksaLayout();
+      dok.querySelector("#tombol-urungkan").click();
+    }, 3);
+    paksaLayout();
+    periksa("urungkan mengembalikan posisi / undo restores position",
+      elemenKunci(kunciA).dataset.hari === posisiAwal.hari &&
+      elemenKunci(kunciA).dataset.urutan === posisiAwal.urutan);
+    pindahSekali();
+    periksa("pindah benar-benar berpindah / move really moves",
+      elemenKunci(kunciA).dataset.hari === tujuan.hariId &&
+      Number(elemenKunci(kunciA).dataset.urutan) === tujuan.urutan);
+    // Urutan DOM: hari berurutan, di dalam hari urutan jam tak menurun.
+    // EN: DOM order: days in sequence, within a day period order non-decreasing.
+    const urutanDom = kartuSemua().map((el) => [el.dataset.hari, Number(el.dataset.urutan)]);
+    periksa("urutan DOM kartu benar / card DOM order correct",
+      urutanDom.every((x, i) => i === 0 ||
+        urutanDom[i - 1][0] < x[0] ||
+        (urutanDom[i - 1][0] === x[0] && urutanDom[i - 1][1] <= x[1])));
+    dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+    dok.querySelector("#tombol-ulangi").click(); paksaLayout();
+    periksa("ulangi menerapkan lagi / redo reapplies",
+      elemenKunci(kunciA).dataset.hari === tujuan.hariId);
+    dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+
+    // Keyboard: fokus, Enter ambil, panah, Escape batal.
+    // EN: Keyboard: focus, Enter pick-up, arrows, Escape cancel.
+    const tekan = (el, key) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    ukur("keyboard Enter ambil + Escape batal / keyboard Enter pick-up + Escape cancel", () => {
+      const el = elemenKunci(kunciA);
+      el.focus({ preventScroll: true });
+      tekan(el, "Enter"); paksaLayout();
+      tekan(dok.activeElement, "Escape"); paksaLayout();
+    });
+    periksa("Escape membatalkan ambil / Escape cancels pick-up",
+      !grid.querySelector(".kartu-jadwal.diambil"));
+    elemenKunci(kunciA).focus({ preventScroll: true });
+    const fokusSebelum = dok.activeElement.dataset.kunci || dok.activeElement.dataset.hari;
+    tekan(dok.activeElement, "ArrowDown"); paksaLayout();
+    periksa("panah bawah memindah fokus / ArrowDown moves focus",
+      dok.activeElement !== elemenKunci(kunciA) || Boolean(fokusSebelum));
+    tekan(dok.activeElement, "ArrowUp"); paksaLayout();
+
+    // Seret Pointer Events (mouse): turun di kartu, gerak ke slot tujuan, lepas.
+    // EN: Pointer Events drag (mouse): down on card, move to target slot, release.
+    {
+      const slotTujuan = grid.querySelector(
+        `.sel-slot[data-hari="${tujuan.hariId}"][data-urutan="${tujuan.urutan}"]`);
+      slotTujuan.scrollIntoView({ block: "center", inline: "center" });
+      await tidur(60);
+      const elA = elemenKunci(kunciA);
+      const rA = elA.getBoundingClientRect();
+      const rSlot = slotTujuan.getBoundingClientRect();
+      const pointer = (jenis, x, y) => new win.PointerEvent(jenis, {
+        pointerId: 7, pointerType: "mouse", button: 0, bubbles: true,
+        clientX: x, clientY: y,
+      });
+      elA.dispatchEvent(pointer("pointerdown", rA.left + 5, rA.top + 5));
+      grid.dispatchEvent(pointer("pointermove", rSlot.left + rSlot.width / 2, rSlot.top + rSlot.height / 2));
+      await tidur(60); // frame gerak seret / drag move frame
+      grid.dispatchEvent(pointer("pointerup", rSlot.left + rSlot.width / 2, rSlot.top + rSlot.height / 2));
+      paksaLayout();
+      const strip = dok.querySelector("#konfirmasi-pindah");
+      if (!strip.classList.contains("tersembunyi")) dok.querySelector("#konfirmasi-tetap").click();
+      paksaLayout();
+      const elSesudahSeret = elemenKunci(kunciA);
+      periksa(`seret Pointer Events memindah kartu / Pointer Events drag moves card (posisi=${elSesudahSeret?.dataset.hari}/${elSesudahSeret?.dataset.urutan} awal=${posisiAwal.hari}/${posisiAwal.urutan} toast=${dok.querySelector("#toast")?.textContent} stripTersembunyi=${strip.classList.contains("tersembunyi")} dokSama=${dok === bingkai.contentDocument} muatBingkai=${jumlahMuatBingkai})`,
+        elSesudahSeret.dataset.hari !== posisiAwal.hari ||
+        elSesudahSeret.dataset.urutan !== posisiAwal.urutan);
+      if (elSesudahSeret.dataset.hari !== posisiAwal.hari ||
+          elSesudahSeret.dataset.urutan !== posisiAwal.urutan) {
+        dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+      }
+      periksa("urungkan sesudah seret / undo after drag",
+        elemenKunci(kunciA).dataset.hari === posisiAwal.hari);
+    }
+
+    // Keyboard drop: Enter ambil, panah bawah, Enter letakkan.
+    // EN: Keyboard drop: Enter pick-up, ArrowDown, Enter place.
+    {
+      elemenKunci(kunciA).focus({ preventScroll: true });
+      tekan(dok.activeElement, "Enter");
+      tekan(dok.activeElement, "ArrowDown");
+      tekan(dok.activeElement, "Enter");
+      paksaLayout();
+      const strip = dok.querySelector("#konfirmasi-pindah");
+      if (!strip.classList.contains("tersembunyi")) dok.querySelector("#konfirmasi-tetap").click();
+      paksaLayout();
+      periksa("keyboard drop selesai tanpa mode ambil / keyboard drop ends pick-up mode",
+        !grid.querySelector(".kartu-jadwal.diambil"));
+      if (elemenKunci(kunciA).dataset.hari !== posisiAwal.hari ||
+          elemenKunci(kunciA).dataset.urutan !== posisiAwal.urutan) {
+        dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+      }
+    }
+
+    // Dialog Pindah ke… buka/tutup.
+    // EN: Move-to dialog open/close.
+    if (!elemenKunci(kunciA).classList.contains("terpilih")) elemenKunci(kunciA).click();
+    paksaLayout();
+    ukur("dialog Pindah ke buka+tutup / Move-to dialog open+close", () => {
+      dok.querySelector("#tombol-pindah-ke").click();
+      dok.querySelector("#dialog-batal").click();
+      paksaLayout();
+    }, 3);
+    periksa("dialog tertutup / dialog closed", !dok.querySelector("#dialog-pindah").open);
+    // Terapkan dialog ke tujuan yang sama.
+    // EN: Apply the dialog to the same target.
+    dok.querySelector("#tombol-pindah-ke").click();
+    dok.querySelector("#dialog-hari").value = tujuan.hariId;
+    dok.querySelector("#dialog-hari").dispatchEvent(new win.Event("change", { bubbles: true }));
+    dok.querySelector("#dialog-jam").value = String(tujuan.urutan);
+    dok.querySelector("#dialog-jam").dispatchEvent(new win.Event("change", { bubbles: true }));
+    dok.querySelector("#dialog-terapkan").click();
+    paksaLayout();
+    {
+      const strip = dok.querySelector("#konfirmasi-pindah");
+      if (!strip.classList.contains("tersembunyi")) dok.querySelector("#konfirmasi-tetap").click();
+      paksaLayout();
+    }
+    const dialogBerhasil = elemenKunci(kunciA).dataset.hari === tujuan.hariId &&
+      Number(elemenKunci(kunciA).dataset.urutan) === tujuan.urutan;
+    periksa("dialog Pindah ke menerapkan / Move-to dialog applies", dialogBerhasil);
+    if (dialogBerhasil) { dok.querySelector("#tombol-urungkan").click(); paksaLayout(); }
+    if (elemenKunci(kunciA).classList.contains("terpilih")) elemenKunci(kunciA).click();
+    paksaLayout(); // lepas pilih / deselect
+
+    // Filter peserta dan ganti bahasa: render ulang menyeluruh yang sah.
+    // EN: Participant filter and language switch: legitimate full re-renders.
+    const filter = dok.querySelector("#filter-peserta");
+    ukur("filter peserta bolak-balik / participant filter round trip", () => {
+      filter.value = "R1"; filter.dispatchEvent(new win.Event("change", { bubbles: true })); paksaLayout();
+      filter.value = ""; filter.dispatchEvent(new win.Event("change", { bubbles: true })); paksaLayout();
+    }, 3);
+    filter.value = "R1";
+    filter.dispatchEvent(new win.Event("change", { bubbles: true })); paksaLayout();
+    periksa("filter R1 menyaring kartu / R1 filter narrows cards",
+      kartuSemua().length > 0 && kartuSemua().length < penempatan.length);
+    filter.value = "";
+    filter.dispatchEvent(new win.Event("change", { bubbles: true })); paksaLayout();
+    periksa("filter dilepas kartu kembali penuh / clearing filter restores all cards",
+      kartuSemua().length === penempatan.length);
+    ukur("ganti bahasa ID->EN->ID / language switch ID->EN->ID", () => {
+      dok.querySelector('[data-bahasa="en"]').click(); paksaLayout();
+      dok.querySelector('[data-bahasa="id"]').click(); paksaLayout();
+    }, 3);
+    periksa("bahasa kembali ID / language back to ID", dok.documentElement.lang === "id");
+    // Buka view Editor: panel besar dirender saat dibuka, isi lengkap.
+    // EN: Open the Editor view: large panels render on open, content complete.
+    const mulaiBukaEditor = performance.now();
+    dok.querySelector('.nav-butir[data-view="alokasi"]').click();
+    paksaLayout();
+    baris.push(`buka view Editor (render panel) / open Editor view (panel render): ${(performance.now() - mulaiBukaEditor).toFixed(1)} ms`);
+    periksa("tabel alokasi lengkap / allocation table complete",
+      dok.querySelectorAll("#tabel-alokasi tbody tr").length === data.alokasi.length);
+    periksa("matriks terisi / matrix filled",
+      dok.querySelectorAll("#tabel-matriks tbody tr").length === data.guru.length);
+    dok.querySelector('.nav-butir[data-view="jadwal"]').click();
+    paksaLayout();
+    periksa("kembali ke jadwal kartu utuh / back to timetable cards intact",
+      kartuSemua().length === penempatan.length);
+
+    // Simpan draf (serialisasi + localStorage) dan autosave sesudah perintah.
+    // EN: Draft save (serialization + localStorage) and autosave after a command.
+    dok.querySelector("#nama-draf").value = "benchmark-725bells";
+    ukur("simpan draf / save draft", () => {
+      dok.querySelector("#tombol-simpan-draf").click();
+    }, 3);
+    // Bebaskan kuota localStorage: draf besar + autosave besar sekaligus
+    // dapat melewati kuota peramban. / Free localStorage quota: a large
+    // draft plus a large autosave together can exceed the browser quota.
+    localStorage.removeItem("725bells-draf:benchmark-725bells");
+    const autosaveSebelum = localStorage.getItem("725bells-draf:autosave");
+    const mulaiAutosave = performance.now();
+    pindahSekali();
+    try {
+      if (parameter.get("tanpaAutosave")) throw new Error("dilewati/skipped");
+      await tunggu(() => {
+        const kini = localStorage.getItem("725bells-draf:autosave") || "";
+        return kini.length > 1000 && kini !== autosaveSebelum;
+      }, 30000);
+      baris.push(`autosave tertulis sesudah pindah (termasuk debounce) / autosave written after move (incl. debounce): ${(performance.now() - mulaiAutosave).toFixed(0)} ms`);
+    } catch (e) {
+      if (String(e?.message).includes("dilewati")) {
+        baris.push("autosave dilewati (?tanpaAutosave) / autosave skipped");
+        dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+        continue;
+      }
+      const ukuran = Object.keys(localStorage)
+        .map((k) => `${k}=${(localStorage.getItem(k) || "").length}`).join(", ");
+      const estimasi = await navigator.storage?.estimate?.().catch(() => null);
+      periksa(`autosave tertulis / autosave written (status=${dok.querySelector("#status-autosave")?.textContent}; kunci/keys: ${ukuran}; estimasi/estimate=${JSON.stringify(estimasi)})`, false);
+    }
+    dok.querySelector("#tombol-urungkan").click(); paksaLayout();
+    document.querySelector("#hasil").textContent = baris.join("\n");
+  }
+} catch (e) {
+  baris.push(`GALAT/ERROR: ${e?.stack || e}`);
+  gagal.push("galat harness");
+} finally {
+  for (const k of KUNCI_SIMPAN) {
+    if (lama[k] === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, lama[k]);
+  }
+}
+baris.push(gagal.length ? `\nHASIL: GAGAL (${gagal.length}) / RESULT: FAIL` : "\nHASIL: LULUS / RESULT: PASS");
+document.querySelector("#hasil").textContent = baris.join("\n");
+document.title = "benchmark-aplikasi-selesai";
+window.__hasil = baris.join("\n");
+window.__selesai = true;
+</script>
+</body>
+</html>

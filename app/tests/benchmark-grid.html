@@ -4,37 +4,70 @@
 <meta charset="utf-8">
 <title>Benchmark grid 725Bells / 725Bells grid benchmark</title>
 <link rel="stylesheet" href="../ui/styles.css">
+<style>.grid-bungkus{max-height:65vh}</style>
 </head>
 <body>
 <main class="utama">
   <h1>Benchmark grid besar sintetis / Large synthetic grid benchmark</h1>
-  <p class="catatan">Harness pengukuran DOM: proyeksi + render kartu seperti
-  aplikasi, deteksi bentrok terindeks, pilih, dan pindah+render ulang.
-  Angka mesin ini saja; bukan perangkat Android kelas bawah. / DOM measurement harness:
-  projection + card rendering as in the app, indexed conflict
-  detection, selection, and move + re-render. This machine only;
-  not a low-end Android device.</p>
+  <p class="catatan">Harness pengukuran DOM: proyeksi + render kartu penuh seperti
+  aplikasi, deteksi bentrok terindeks, pilih, pindah+render ulang, simpan/muat
+  dokumen, pada 1.200 dan 2.016 kartu. Render inkremental aplikasi nyata diukur
+  benchmark-aplikasi.html. Angka mesin ini saja; bukan perangkat Android kelas
+  bawah. Ukur dengan waktu nyata (jangan --virtual-time-budget). / DOM
+  measurement harness: projection + full card rendering as in the app, indexed
+  conflict detection, selection, move + re-render, document save/load, at 1,200
+  and 2,016 cards. The real app's incremental rendering is measured by
+  benchmark-aplikasi.html. This machine only; not a low-end Android device.
+  Measure in real time (never --virtual-time-budget).</p>
   <pre id="hasil">mengukur… / measuring…</pre>
   <div class="grid-bungkus"><div class="grid-jadwal" id="grid"></div></div>
 </main>
 <script type="module">
 import {
   buatDokumen, buatIndeksBentrok, buatKasusBesarSintetis, buatMesinPerintah,
-  deteksiBentrok, kunciUnit, proyeksiTampilan, terapkanPerintah,
+  deteksiBentrok, dokumenDariTeks, dokumenKeTeks, hashDokumen, kunciUnit,
+  proyeksiTampilan, terapkanPerintah, urungkanPerintah,
 } from "../ui/logic.mjs";
 
-const { data, penempatan } = buatKasusBesarSintetis(50); // 1.200 kartu / 1,200 cards
 const grid = document.querySelector("#grid");
 const baris = [];
-const ukur = (nama, fn) => {
-  const mulai = performance.now();
-  const hasil = fn();
-  const ms = performance.now() - mulai;
-  baris.push(`${nama}: ${ms.toFixed(1)} ms`);
+// Varian CSS eksperimen lewat ?varian=cv|contain|keduanya untuk menilai
+// content-visibility/contain pada kartu sebelum diputuskan masuk styles.css.
+// EN: CSS experiment variants via ?varian=cv|contain|keduanya to judge
+// content-visibility/contain on cards before deciding on styles.css.
+const varian = new URLSearchParams(location.search).get("varian") || "dasar";
+if (varian !== "dasar") {
+  const gaya = document.createElement("style");
+  gaya.textContent =
+    (varian === "cv" || varian === "keduanya"
+      ? ".kartu-jadwal{content-visibility:auto;contain-intrinsic-size:auto 104px 64px}" : "") +
+    (varian === "cv60"
+      ? ".kartu-jadwal{content-visibility:auto;contain-intrinsic-size:auto 104px 60px}" : "") +
+    (varian === "contain" || varian === "keduanya"
+      ? ".kartu-jadwal{contain:layout style}" : "");
+  document.head.append(gaya);
+}
+baris.push(`varian CSS/CSS variant: ${varian}`);
+// Pemanasan sekali, lalu median+min dari ulangan yang sama.
+// EN: One warmup, then median+min over the repeats.
+const ukur = (nama, fn, ulangan = 5) => {
+  let hasil = fn();
+  const waktu = [];
+  for (let i = 0; i < ulangan; i++) {
+    const mulai = performance.now();
+    hasil = fn();
+    waktu.push(performance.now() - mulai);
+  }
+  waktu.sort((a, b) => a - b);
+  baris.push(`${nama}: median ${waktu[Math.floor(ulangan / 2)].toFixed(1)} ms (min ${waktu[0].toFixed(1)})`);
   return hasil;
 };
+const jeda = () => new Promise((r) => setTimeout(r, 30));
 
-function render(proyeksi) {
+// Render penuh persis pola lama aplikasi: fragmen baru, semua kartu dibuat
+// ulang, layout dipaksa agar terukur. / Full render exactly as the app's old
+// pattern: fresh fragment, every card recreated, layout forced so it counts.
+function renderPenuh(proyeksi) {
   const kolomAwal = new Map();
   let kolom = 2;
   for (const hari of proyeksi.hari) { kolomAwal.set(hari.id, kolom); kolom += hari.jumlahJalur; }
@@ -63,29 +96,97 @@ function render(proyeksi) {
     }
   }
   grid.replaceChildren(fragmen);
-  void grid.offsetHeight; // paksa layout agar terukur / force layout so it is measured
+  void grid.offsetHeight;
 }
 
-const indeks = ukur("indeks bentrok / conflict index", () => buatIndeksBentrok(data, penempatan));
-const bentrok = ukur("deteksi bentrok / conflict detection", () => deteksiBentrok(data, penempatan, indeks));
-baris.push(`kartu/cards: ${penempatan.length}, bentrok/conflicts: ${bentrok.length}`);
-const proyeksi = ukur("proyeksi / projection", () => proyeksiTampilan(data, penempatan));
-ukur("render DOM 1.200 kartu / render 1,200 DOM cards", () => render(proyeksi));
-ukur("pilih kartu (kelas + fokus) / select card (class + focus)", () => {
-  const el = grid.querySelector(".kartu-jadwal");
-  el.classList.add("terpilih");
-  el.tabIndex = 0;
-  el.focus();
-  void el.offsetHeight;
-});
-const mesin = buatMesinPerintah(buatDokumen(data, penempatan));
-const kunci = kunciUnit(penempatan[0]);
-ukur("pindah + proyeksi + render ulang / move + projection + re-render", () => {
-  terapkanPerintah(mesin, { jenis: "pindah", kunci, hari_id: "H3", urutan: 6 });
-  render(proyeksiTampilan(mesin.dokumen.data, mesin.dokumen.penempatan));
-});
+for (const rombel of [50, 84]) {
+  const { data, penempatan } = buatKasusBesarSintetis(rombel);
+  const dokumen = buatDokumen(data, penempatan);
+  baris.push(`\n== ${penempatan.length} kartu/cards ==`);
+  const indeks = ukur("indeks bentrok / conflict index", () => buatIndeksBentrok(data, penempatan));
+  const bentrok = ukur("deteksi bentrok / conflict detection", () => deteksiBentrok(data, penempatan, indeks));
+  baris.push(`bentrok/conflicts: ${bentrok.length}`);
+  const proyeksi = ukur("proyeksi / projection", () => proyeksiTampilan(data, penempatan));
+  ukur("render DOM penuh / full DOM render", () => renderPenuh(proyeksi));
+  // Pemeriksaan kebenaran varian: ukuran gulir, kartu jauh di kanan dapat
+  // ditemukan elementFromPoint sesudah digulir, dan dapat difokus.
+  // EN: Variant correctness checks: scroll size, a far-right card is found
+  // by elementFromPoint after scrolling, and can be focused.
+  {
+    const bungkus = grid.parentElement;
+    const kartu = grid.querySelectorAll(".kartu-jadwal");
+    const jauh = kartu[kartu.length - 1];
+    jauh.scrollIntoView({ block: "center", inline: "center" });
+    void grid.offsetHeight;
+    const r = jauh.getBoundingClientRect();
+    const kena = document.elementFromPoint(
+      Math.min(innerWidth - 5, Math.max(5, r.left + r.width / 2)),
+      Math.min(innerHeight - 5, Math.max(5, r.top + r.height / 2)),
+    );
+    jauh.tabIndex = 0;
+    jauh.focus({ preventScroll: true });
+    baris.push(`cek varian/variant check: scroll ${bungkus.scrollWidth}x${bungkus.scrollHeight}, tinggi kartu jauh/far card height ${jauh.offsetHeight}, elementFromPoint=${kena?.closest?.(".kartu-jadwal") === jauh ? "kartu/card" : kena?.className || "null"}, fokus/focus=${document.activeElement === jauh}`);
+    bungkus.scrollLeft = 0;
+  }
+  ukur("pilih kartu (kelas + fokus) / select card (class + focus)", () => {
+    const el = grid.querySelector(".kartu-jadwal");
+    el.classList.toggle("terpilih");
+    el.tabIndex = 0;
+    el.focus({ preventScroll: true });
+    void el.offsetHeight;
+  });
+  // Strategi penyelarasan urutan DOM saat satu kartu berpindah jauh:
+  // insertBefore per simpul bergeser, replaceChildren semua, atau
+  // tanpa urut ulang (simpul tetap di tempat lama).
+  // EN: DOM-order reconciliation strategies when one card moves far:
+  // insertBefore per shifted node, replaceChildren all, or no reorder
+  // (node stays in its old place).
+  {
+    renderPenuh(proyeksi);
+    const semua = [...grid.children];
+    const bergeser = [...semua];
+    const [kartuPindah] = bergeser.splice(200, 1);
+    bergeser.splice(900, 0, kartuPindah);
+    const selaraskan = (diinginkan) => {
+      let kursor = grid.firstChild;
+      for (const simpul of diinginkan) {
+        if (simpul === kursor) kursor = kursor.nextSibling;
+        else grid.insertBefore(simpul, kursor);
+      }
+      void grid.offsetHeight;
+    };
+    ukur("urut ulang insertBefore / reorder via insertBefore", () => {
+      selaraskan(bergeser);
+      selaraskan(semua);
+    }, 3);
+    ukur("urut ulang replaceChildren / reorder via replaceChildren", () => {
+      grid.replaceChildren(...bergeser);
+      void grid.offsetHeight;
+      grid.replaceChildren(...semua);
+      void grid.offsetHeight;
+    }, 3);
+    ukur("tanpa urut ulang (layout saja) / no reorder (layout only)", () => {
+      void grid.offsetHeight;
+    }, 3);
+  }
+  const mesin = buatMesinPerintah(buatDokumen(data, penempatan));
+  const kunci = kunciUnit(penempatan[0]);
+  ukur("pindah + proyeksi + render penuh / move + projection + full render", () => {
+    terapkanPerintah(mesin, { jenis: "pindah", kunci, hari_id: "H3", urutan: 6 });
+    renderPenuh(proyeksiTampilan(mesin.dokumen.data, mesin.dokumen.penempatan));
+    urungkanPerintah(mesin);
+  });
+  ukur("hash dokumen / document hash", () => hashDokumen(dokumen));
+  const teks = ukur("simpan dokumen ke teks / save document to text", () => dokumenKeTeks(dokumen), 3);
+  baris.push(`ukuran teks/size: ${(teks.length / 1024).toFixed(0)} KiB`);
+  ukur("muat teks ke dokumen / load text to document", () => dokumenDariTeks(teks), 3);
+  document.querySelector("#hasil").textContent = baris.join("\n");
+  await jeda();
+}
 document.querySelector("#hasil").textContent = baris.join("\n");
 document.title = "benchmark-selesai";
+window.__hasil = baris.join("\n");
+window.__selesai = true;
 </script>
 </body>
 </html>

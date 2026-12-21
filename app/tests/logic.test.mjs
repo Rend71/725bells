@@ -6,6 +6,11 @@ import { readFileSync } from "node:fs";
 import {
   buatDokumen,
   buatKasusBesarSintetis,
+  hariTerurut,
+  serialisasiKanonis,
+  sha256Hex,
+  slotHari,
+  unitDiharapkan,
   csvPenempatan,
   deteksiBentrok,
   dokumenDariTeks,
@@ -365,4 +370,43 @@ test("ekspor setara: CSV matriks, XLSX sel per sel, CSV penempatan bolak-balik",
   const balik = uraiCsvPenempatan(csvPenempatan(proyeksi));
   assert.equal(balik.length, hasil.penempatan.length);
   assert.ok(balik.every((b) => b.mapel && b.hari && b.urutan_mulai));
+});
+
+test("performa Fase 3: serialisasi/SHA/kunci/proyeksi setara jalur lama", () => {
+  // Vektor SHA-256 baku + pelolosan kanonis karakter kontrol/kutip.
+  // EN: Standard SHA-256 vectors plus canonical escaping of control/quote characters.
+  assert.equal(sha256Hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  assert.equal(sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  assert.equal(
+    serialisasiKanonis({ b: 'a"b\\c\nd\u0001e', a: [1, null, true] }),
+    '{"a":[1,null,true],"b":"a\\"b\\\\c\\nd\\u0001e"}',
+  );
+  // Kunci unit: peserta tak terurut dan tunggal menghasilkan kunci sama.
+  // EN: Unit key: unsorted and single participants produce the same key.
+  assert.equal(
+    kunciUnit({ alokasi_id: "A", peserta: ["R2", "R1"], sesi_ke: 0 }),
+    kunciUnit({ alokasi_id: "A", peserta: ["R1", "R2"], sesi_ke: 0 }),
+  );
+  assert.equal(kunciUnit({ alokasi_id: "A", peserta: ["R1"], sesi_ke: 2 }), "A\u0001R1\u00012");
+  // Proyeksi dengan indeks/bentrok serahan sama persis dengan hitung sendiri.
+  // EN: Projection with handed-in index/conflicts equals computing its own.
+  const besar = buatKasusBesarSintetis(12);
+  const indeks = buatIndeksBentrok(besar.data, besar.penempatan);
+  const bentrok = deteksiBentrok(besar.data, besar.penempatan, indeks);
+  assert.deepEqual(
+    proyeksiTampilan(besar.data, besar.penempatan, { indeks, bentrok }),
+    proyeksiTampilan(besar.data, besar.penempatan),
+  );
+  // Cache per data mengembalikan salinan: mutasi hasil tidak meracuni cache.
+  // EN: Per-data caches return copies: mutating a result does not poison the cache.
+  const hari = hariTerurut(data);
+  hari.length = 0;
+  assert.ok(hariTerurut(data).length > 0);
+  const slot = slotHari(data, data.hari[0].id);
+  slot.length = 0;
+  assert.ok(slotHari(data, data.hari[0].id).length > 0);
+  const unit = unitDiharapkan(data);
+  const jumlahUnit = unit.length;
+  unit.length = 0;
+  assert.equal(unitDiharapkan(data).length, jumlahUnit);
 });

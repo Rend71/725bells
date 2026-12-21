@@ -100,9 +100,44 @@ function hashDokumenCache(dok) {
   if (!cacheHash.has(dok)) cacheHash.set(dok, hashDokumen(dok));
   return cacheHash.get(dok);
 }
+// Pekerjaan berat yang tidak menghalangi interaksi (hash tampilan,
+// serialisasi validator Rust) ditunda ke waktu idle peramban.
+// EN: Heavy work that does not block interaction (display hash, Rust validator serialization) is deferred to browser idle time.
+const tundaKeIdle = (fn) => {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(fn, { timeout: 500 });
+  } else {
+    setTimeout(fn, 0);
+  }
+};
+// Di atas ambang ini animasi FLIP dan hash sinkron dilewati/ditunda:
+// membaca rect dan meng-hash dokumen besar memaksa layout/kerja CPU
+// di tengah penangan perintah. Interaksi tidak berubah.
+// EN: Above this threshold FLIP animation and synchronous hashing are skipped/deferred: reading rects and hashing a large document force layout/CPU work inside the command handler. Interaction is unchanged.
+const AMBANG_GRID_BESAR = 400;
+const gridBesar = () => keadaan.mesin && penempatanAktif().length > AMBANG_GRID_BESAR;
+
 const dataAktif = () => dokumen().data;
 const penempatanAktif = () => dokumen().penempatan;
 const kunciSet = () => new Set(dokumen().kunci || []);
+
+// Keadaan render inkremental grid (Fase 3): proyeksi+indeks dipakai
+// ulang selama data/penempatan/filter/kunci sama, simpul kartu dan
+// statis dipakai ulang per kunci/sidik, panel lain di-skip bila
+// ketergantungannya tidak berubah. Perilaku interaksi tidak berubah.
+// EN: Incremental grid-render state (Phase 3): projection+index are reused while data/placements/filter/locks are unchanged, card and static nodes are reused per key/signature, and other panels skip when their dependencies are unchanged. Interaction behaviour is unchanged.
+let proyeksiTerakhir = null;
+let indeksTerakhir = null;
+let cacheProyeksi = null;
+let kolomAwalHariTerakhir = new Map();
+const elemenPerKunci = new Map();
+let statisGrid = { sidik: null, simpul: [], slotPerKunci: new Map() };
+let pemilihHariCache = { sidik: null, tombol: [], hariAktif: null };
+let gayaGridTerakhir = { kolom: "", baris: "", kolomHari: "" };
+let sidikRenderGridTerakhir = null;
+let cacheBentrokPanel = { bentrok: null, sidik: null };
+let sidikDetailTerakhir = null;
+let autosaveDokumenTerakhir = null;
 
 let t = buatPenerjemah("id");
 const pesanRust = (pesan) => terjemahkanPesanRust(pesan, keadaan.bahasa);
@@ -136,10 +171,24 @@ function renderSumber() {
   if (keadaan.sumber.kunci === "sumber.ringkasanDummy") parameter.sumber = t("sumber.dummy");
   let teks = t(keadaan.sumber.kunci, parameter);
   if (keadaan.mesin) {
-    teks += ` · ${t("detail.revisiHash", {
-      revisi: dokumen().revisi,
-      hash: hashDokumenCache(dokumen()).slice(0, 8),
-    })}`;
+    const dok = dokumen();
+    if (cacheHash.has(dok) || !gridBesar()) {
+      teks += ` · ${t("detail.revisiHash", {
+        revisi: dok.revisi,
+        hash: hashDokumenCache(dok).slice(0, 8),
+      })}`;
+    } else {
+      // Hash dokumen besar dihitung saat idle; sampai itu tampil "…",
+      // bukan hash lama yang basi.
+      // EN: A large document's hash is computed at idle; until then "…" shows, not a stale old hash.
+      teks += ` · ${t("detail.revisiHash", { revisi: dok.revisi, hash: "…" })}`;
+      tundaKeIdle(() => {
+        if (keadaan.mesin && dokumen() === dok) {
+          hashDokumenCache(dok);
+          renderSumber();
+        }
+      });
+    }
   }
   $("#sumber-data").textContent = teks;
 }
@@ -180,10 +229,16 @@ function statusTampil(status) {
 function namaDari(peta, id) {
   return namaTampil(peta.get(id)?.nama || id);
 }
+const cacheTintMapel = new Map();
 function tintMapel(mapelId) {
-  let h = 0;
-  for (const c of mapelId) h = (h * 31 + c.charCodeAt(0)) % 997;
-  return (h % 5) + 1;
+  let tint = cacheTintMapel.get(mapelId);
+  if (tint === undefined) {
+    let h = 0;
+    for (const c of mapelId) h = (h * 31 + c.charCodeAt(0)) % 997;
+    tint = (h % 5) + 1;
+    cacheTintMapel.set(mapelId, tint);
+  }
+  return tint;
 }
 
 // --- Toast dengan tombol Urungkan -------------------------------------------
@@ -223,6 +278,13 @@ function tampilView(nama) {
   $$(".view").forEach((v) => v.classList.toggle("aktif", v.id === `view-${nama}`));
   $$(".nav-butir").forEach((b) => b.classList.toggle("aktif", b.dataset.view === nama));
   $("#judul-view").textContent = t(`nav.${nama}`);
+  // Panel editor/alokasi dirender saat view-nya dibuka; selama
+  // tersembunyi render-nya ditunda (isi sama saat dibuka).
+  // EN: Editor/allocation panels render when their view opens; while hidden their rendering is deferred (same content on open).
+  if (nama === "alokasi" && keadaan.mesin) {
+    renderAlokasi();
+    renderPanelFase2();
+  }
 }
 $$(".nav-butir").forEach((b) => b.addEventListener("click", () => tampilView(b.dataset.view)));
 
@@ -309,13 +371,23 @@ function segarkanTombolRiwayat() {
 /// EN: Validator status: computed locally at once; in Tauri the independent Rust validator decides (generation discards stale results).
 function segarkanStatusValidator() {
   const dok = dokumen();
-  const bentrok = deteksiBentrok(dok.data, dok.penempatan);
+  // Bentrok dari proyeksi render terakhir atas penempatan yang sama
+  // dipakai ulang; deteksi penuh hanya bila belum ada proyeksi cocok.
+  // EN: Conflicts from the last render projection over the same placements are reused; full detection only when no matching projection exists.
+  const bentrok = cacheProyeksi && cacheProyeksi.penempatan === dok.penempatan
+    ? cacheProyeksi.proyeksi.bentrok
+    : deteksiBentrok(dok.data, dok.penempatan);
   dok.statusValidator = statusValidatorLokal(dok.data, dok.penempatan, bentrok);
   renderLencana();
   if (!invoke) return;
   const generasi = ++keadaan.generasiValidasi;
-  const teksDokumen = dokumenKeTeks(dok);
-  invoke("validasi_dokumen", { dataJson: teksDokumen })
+  // Serialisasi untuk validator Rust ditunda ke idle; status lokal di
+  // atas sudah tampil seketika dan generasi membuang hasil basi.
+  // EN: Serialization for the Rust validator is deferred to idle; the local status above already shows at once and the generation discards stale results.
+  tundaKeIdle(() => {
+    if (generasi !== keadaan.generasiValidasi) return;
+    const teksDokumen = dokumenKeTeks(dok);
+    invoke("validasi_dokumen", { dataJson: teksDokumen })
     .then((hasilTeks) => {
       if (generasi !== keadaan.generasiValidasi) return;
       const hasil = JSON.parse(hasilTeks);
@@ -326,7 +398,8 @@ function segarkanStatusValidator() {
       };
       renderLencana();
     })
-    .catch(() => { /* status lokal tetap tampil; tidak dikarang / local status stays shown; nothing invented */ });
+      .catch(() => { /* status lokal tetap tampil; tidak dikarang / local status stays shown; nothing invented */ });
+  });
 }
 
 function sesudahDokumenBerubah(opsi = {}) {
@@ -350,7 +423,8 @@ function jadwalkanAutosave() {
   keadaan.autosaveTimer = setTimeout(simpanAutosave, 800);
 }
 async function simpanAutosave() {
-  if (!keadaan.mesin) return;
+  if (!keadaan.mesin || dokumen() === autosaveDokumenTerakhir) return;
+  const dokDisimpan = dokumen();
   try {
     const teksDokumen = dokumenKeTeks(dokumen());
     if (invoke) {
@@ -361,11 +435,12 @@ async function simpanAutosave() {
       if (!daftar.includes("autosave")) daftar.push("autosave");
       localStorage.setItem("725bells-draf-nama", JSON.stringify(daftar));
     }
+    autosaveDokumenTerakhir = dokDisimpan;
     keadaan.statusAutosave = {
       kunci: "draf.autosaveStatus",
       parameter: {
         waktu: new Date().toLocaleTimeString(keadaan.bahasa === "en" ? "en-GB" : "id-ID"),
-        revisi: dokumen().revisi,
+        revisi: dokDisimpan.revisi,
       },
     };
   } catch (e) {
@@ -387,8 +462,12 @@ function renderStatusAutosave() {
 /// Terapkan perintah lewat mesin; animasi FLIP kartu yang berpindah.
 /// EN: Apply a command through the engine, with FLIP animation for moved cards.
 function jalankanPerintah(perintah, opsi = {}) {
-  const kunciAnimasi = opsi.kunciAnimasi || perintah.kunci || null;
-  const sebelum = kunciAnimasi ? elemenKartu(kunciAnimasi)?.getBoundingClientRect() : null;
+  // Perintah ganti-data membawa kunci sebagai daftar kunci sel, bukan
+  // kunci unit satu kartu; hanya kunci string yang memilih kartu.
+  // EN: Replace-data commands carry kunci as the cell-lock list, not one card's unit key; only a string key selects a card.
+  const kunciPerintah = typeof perintah.kunci === "string" ? perintah.kunci : null;
+  const kunciAnimasi = opsi.kunciAnimasi || kunciPerintah;
+  const sebelum = kunciAnimasi && !gridBesar() ? elemenKartu(kunciAnimasi)?.getBoundingClientRect() : null;
   const hasil = terapkanPerintah(keadaan.mesin, perintah);
   if (!hasil.ok) {
     toast("awas", "pindah.alasan", { alasan: t(hasil.kode) });
@@ -398,29 +477,16 @@ function jalankanPerintah(perintah, opsi = {}) {
   if (hasil.dibuang) {
     toast("awas", "editor.kartuGugur", { jumlah: hasil.dibuang }, { urungkan: true });
   }
-  if (perintah.kunci) keadaan.terpilihKunci = perintah.kunci;
+  if (kunciPerintah) keadaan.terpilihKunci = kunciPerintah;
   sesudahDokumenBerubah({ fokusKunci: opsi.fokusKunci ?? keadaan.terpilihKunci, tanpaAutosave: Boolean(opsi.sistem) });
-  if (sebelum && kunciAnimasi && !gerakDikurangi()) {
-    const el = elemenKartu(kunciAnimasi);
-    if (el) {
-      const sesudah = el.getBoundingClientRect();
-      const dx = sebelum.left - sesudah.left;
-      const dy = sebelum.top - sesudah.top;
-      if (dx || dy) {
-        el.animate(
-          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-          { duration: 220, easing: "ease-out" },
-        );
-      }
-    }
-  }
+  animasikanDari(kunciAnimasi, sebelum);
   return hasil;
 }
 
 function lakukanUrung() {
   keadaan.autosaveAktif = true;
   const kunci = keadaan.terpilihKunci;
-  const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
+  const sebelum = kunci && !gridBesar() ? elemenKartu(kunci)?.getBoundingClientRect() : null;
   const hasil = urungkanPerintah(keadaan.mesin);
   if (!hasil.ok) return;
   sesudahDokumenBerubah({ fokusKunci: kunci });
@@ -430,26 +496,36 @@ function lakukanUrung() {
 function lakukanUlang() {
   keadaan.autosaveAktif = true;
   const kunci = keadaan.terpilihKunci;
-  const sebelum = kunci ? elemenKartu(kunci)?.getBoundingClientRect() : null;
+  const sebelum = kunci && !gridBesar() ? elemenKartu(kunci)?.getBoundingClientRect() : null;
   const hasil = ulangiPerintah(keadaan.mesin);
   if (!hasil.ok) return;
   sesudahDokumenBerubah({ fokusKunci: kunci });
   animasikanDari(kunci, sebelum);
   toast("info", "pindah.diulangi");
 }
+let generasiAnimasiFlip = 0;
 function animasikanDari(kunci, sebelum) {
   if (!kunci || !sebelum || gerakDikurangi()) return;
-  const el = elemenKartu(kunci);
-  if (!el) return;
-  const sesudah = el.getBoundingClientRect();
-  const dx = sebelum.left - sesudah.left;
-  const dy = sebelum.top - sesudah.top;
-  if (dx || dy) {
-    el.animate(
-      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-      { duration: 220, easing: "ease-out" },
-    );
-  }
+  // Rect sesudah dibaca pada frame lukisan berikutnya, berbagi layout
+  // dengan lukisan itu; membaca sinkron di sini memaksa layout grid
+  // besar di tengah penangan perintah. Perintah berikutnya membatalkan
+  // animasi tertunda agar delta tidak basi.
+  // EN: The after-rect is read on the next paint frame, sharing layout with that paint; reading it synchronously here forces large-grid layout inside the command handler. A newer command cancels the pending animation so the delta cannot go stale.
+  const generasi = ++generasiAnimasiFlip;
+  requestAnimationFrame(() => {
+    if (generasi !== generasiAnimasiFlip) return;
+    const el = elemenKartu(kunci);
+    if (!el) return;
+    const sesudah = el.getBoundingClientRect();
+    const dx = sebelum.left - sesudah.left;
+    const dy = sebelum.top - sesudah.top;
+    if (dx || dy) {
+      el.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+        { duration: 220, easing: "ease-out" },
+      );
+    }
+  });
 }
 $("#tombol-urungkan").addEventListener("click", lakukanUrung);
 $("#tombol-ulangi").addEventListener("click", lakukanUlang);
@@ -471,50 +547,228 @@ function modePonsel() {
   return matchMedia("(max-width: 760px)").matches;
 }
 function elemenKartu(kunci) {
+  if (typeof kunci !== "string") return null;
+  const catatan = elemenPerKunci.get(kunci);
+  if (catatan && catatan.el.parentNode === $("#grid-jadwal")) return catatan.el;
   return $(`.kartu-jadwal[data-kunci="${CSS.escape(kunci)}"]`);
 }
 function elemenSlot(hariId, urutan) {
-  return $(`.sel-slot[data-hari="${CSS.escape(hariId)}"][data-urutan="${urutan}"]`);
+  return statisGrid.slotPerKunci.get(`${hariId}\u0001${urutan}`) ||
+    $(`.sel-slot[data-hari="${CSS.escape(hariId)}"][data-urutan="${urutan}"]`);
 }
 
-let proyeksiTerakhir = null;
-let indeksTerakhir = null;
-
-function renderGrid(opsi = {}) {
-  const grid = $("#grid-jadwal");
-  if (!keadaan.mesin) { grid.innerHTML = ""; return; }
+/// Proyeksi + indeks untuk keadaan dokumen sekarang, dipakai ulang
+/// selama data/penempatan/filter/kunci sel tidak berubah referensinya.
+/// EN: Projection + index for the current document state, reused while data/placements/filter/cell-locks keep their references.
+function proyeksiSekarang() {
   const data = dataAktif();
   const penempatan = penempatanAktif();
-  indeksTerakhir = buatIndeksBentrok(data, penempatan);
+  const filter = $("#filter-peserta").value;
+  const kunciRef = dokumen().kunci || [];
+  if (
+    cacheProyeksi &&
+    cacheProyeksi.data === data &&
+    cacheProyeksi.penempatan === penempatan &&
+    cacheProyeksi.filter === filter &&
+    cacheProyeksi.kunciRef === kunciRef
+  ) {
+    return cacheProyeksi;
+  }
+  const indeks = buatIndeksBentrok(data, penempatan);
+  const bentrok = deteksiBentrok(data, penempatan, indeks);
   const proyeksi = proyeksiTampilan(data, penempatan, {
-    filterPeserta: $("#filter-peserta").value,
-    kunciSet: kunciSet(),
+    filterPeserta: filter,
+    kunciSet: new Set(kunciRef),
+    indeks,
+    bentrok,
   });
+  const kartuPerKunci = new Map();
+  for (const hari of proyeksi.hari) {
+    for (const kartu of hari.kartu) kartuPerKunci.set(kartu.kunci, kartu);
+  }
+  const bentrokPerKunci = new Map();
+  for (const b of bentrok) {
+    for (const k of b.kunci) {
+      const daftar = bentrokPerKunci.get(k);
+      if (daftar) daftar.push(b);
+      else bentrokPerKunci.set(k, [b]);
+    }
+  }
+  cacheProyeksi = {
+    data, penempatan, filter, kunciRef, indeks, proyeksi,
+    kartuPerKunci, bentrokPerKunci,
+    kunciPenempatan: new Set(indeks.kunci),
+  };
   proyeksiTerakhir = proyeksi;
+  indeksTerakhir = indeks;
+  // Pangkas simpul kartu dokumen lama agar cache tidak tumbuh tanpa batas.
+  // EN: Prune card nodes from older documents so the cache cannot grow without bound.
+  if (elemenPerKunci.size > penempatan.length * 2 + 100) {
+    for (const kunci of elemenPerKunci.keys()) {
+      if (!cacheProyeksi.kunciPenempatan.has(kunci)) elemenPerKunci.delete(kunci);
+    }
+  }
+  return cacheProyeksi;
+}
+
+/// Selaraskan urutan anak wadah ke urutan yang diinginkan dengan
+/// memindah sesedikit mungkin simpul: suburutan menaik terpanjang
+/// (LIS) dari urutan sekarang tetap di tempat, sisanya disisipkan.
+/// Pindah satu kartu jauh hanya memindah simpul kartu itu, bukan
+/// semua simpul yang bergeser. Simpul basi dibuang.
+/// EN: Reconcile a container's child order to the desired order moving as few nodes as possible: the longest increasing subsequence (LIS) of the current order stays put, the rest are inserted. Moving one card far moves only that card's node, not every shifted node. Stale nodes are removed.
+function selaraskanUrutan(wadah, diinginkan) {
+  const diinginkanSet = new Set(diinginkan);
+  for (const simpul of [...wadah.childNodes]) {
+    if (!diinginkanSet.has(simpul)) simpul.remove();
+  }
+  const posisi = new Map();
+  [...wadah.childNodes].forEach((simpul, i) => posisi.set(simpul, i));
+  const urutan = diinginkan.map((simpul) => posisi.get(simpul) ?? -1);
+  // LIS atas posisi yang sudah ada di wadah.
+  // EN: LIS over positions already in the container.
+  const ekor = []; // indeks ke diinginkan / indices into diinginkan
+  const pendahulu = new Array(diinginkan.length).fill(-1);
+  for (let i = 0; i < urutan.length; i++) {
+    if (urutan[i] < 0) continue;
+    let lo = 0;
+    let hi = ekor.length;
+    while (lo < hi) {
+      const tengah = (lo + hi) >> 1;
+      if (urutan[ekor[tengah]] < urutan[i]) lo = tengah + 1;
+      else hi = tengah;
+    }
+    if (lo > 0) pendahulu[i] = ekor[lo - 1];
+    ekor[lo] = i;
+  }
+  const tetap = new Set();
+  for (let i = ekor.length ? ekor[ekor.length - 1] : -1; i >= 0; i = pendahulu[i]) {
+    tetap.add(i);
+  }
+  for (let i = diinginkan.length - 1; i >= 0; i--) {
+    if (urutan[i] >= 0 && tetap.has(i)) continue;
+    wadah.insertBefore(diinginkan[i], diinginkan[i + 1] || null);
+  }
+}
+
+let generasiFokusGrid = 0;
+function jadwalkanFokusGrid(el) {
+  if (!el || document.activeElement === el) return;
+  // focus() sinkron memaksa layout grid besar di tengah penangan
+  // perintah; tunda ke frame lukisan berikutnya (berbagi layout
+  // dengannya). Bila pengguna sudah memindah fokus sendiri sebelum
+  // frame itu, fokus tertunda dibatalkan.
+  // EN: Synchronous focus() forces large-grid layout inside the command handler; defer to the next paint frame (sharing its layout). If the user already moved focus themselves before that frame, the deferred focus is cancelled.
+  const fokusSaatJadwal = document.activeElement;
+  const generasi = ++generasiFokusGrid;
+  requestAnimationFrame(() => {
+    if (generasi !== generasiFokusGrid) return;
+    if (document.activeElement !== fokusSaatJadwal) return;
+    if (el.isConnected) el.focus({ preventScroll: true });
+  });
+}
+
+function fokusSesudahRenderGrid(opsi, fokusDiGrid) {
+  // Fokus tidak hancur oleh render ulang.
+  // EN: Focus survives re-rendering.
+  if (opsi.fokusKunci) {
+    jadwalkanFokusGrid(elemenKartu(opsi.fokusKunci));
+  } else if (opsi.fokusSlot) {
+    jadwalkanFokusGrid(elemenSlot(opsi.fokusSlot.hari_id, opsi.fokusSlot.urutan));
+  } else if (fokusDiGrid && keadaan.terpilihKunci) {
+    jadwalkanFokusGrid(elemenKartu(keadaan.terpilihKunci));
+  }
+}
+
+/// Render grid inkremental: simpul statis (kepala/jam/slot) dan kartu
+/// dipakai ulang; hanya kartu yang sidik posisi/kelas/isi/aria/tab-nya
+/// berubah yang disentuh, simpul basi dibuang, urutan DOM diselaraskan
+/// tanpa memindah simpul yang sudah di tempatnya. Render dengan sidik
+/// keseluruhan sama tidak menyentuh DOM grid sama sekali.
+/// EN: Incremental grid render: static nodes (headers/times/slots) and cards are reused; only cards whose position/class/content/aria/tab signature changed are touched, stale nodes are removed, and DOM order is reconciled without moving nodes already in place. A render with an identical overall signature does not touch the grid DOM at all.
+function renderGrid(opsi = {}) {
+  const grid = $("#grid-jadwal");
+  if (!keadaan.mesin) {
+    grid.innerHTML = "";
+    elemenPerKunci.clear();
+    statisGrid = { sidik: null, simpul: [], slotPerKunci: new Map() };
+    cacheProyeksi = null;
+    proyeksiTerakhir = null;
+    indeksTerakhir = null;
+    sidikRenderGridTerakhir = null;
+    return;
+  }
+  const data = dataAktif();
+  const penempatan = penempatanAktif();
+  const cache = proyeksiSekarang();
+  const proyeksi = cache.proyeksi;
   const semuaHari = hariTerurut(data);
   if (!keadaan.hariPonsel || !semuaHari.some((h) => h.id === keadaan.hariPonsel)) {
     keadaan.hariPonsel = semuaHari[0]?.id;
   }
-  const hariTampil = modePonsel()
+  const ponsel = modePonsel();
+  const hariTampil = ponsel
     ? proyeksi.hari.filter((h) => h.id === keadaan.hariPonsel)
     : proyeksi.hari;
-  grid.classList.toggle("satu-hari", modePonsel());
-  const slotContoh = slotHari(data, semuaHari[0].id);
-  grid.style.gridTemplateRows = `auto repeat(${slotContoh.length}, minmax(64px, auto))`;
+  if (!keadaan.tabKunci || !cache.kunciPenempatan.has(keadaan.tabKunci)) {
+    keadaan.tabKunci = penempatan.length ? kunciUnit(penempatan[0]) : null;
+  }
 
+  // Jalur cepat: tidak ada yang berubah untuk grid.
+  // EN: Fast path: nothing changed for the grid.
+  const sidikRender = [
+    cache, ponsel, keadaan.hariPonsel, keadaan.bahasa, keadaan.dataDummy,
+    keadaan.terpilihKunci, keadaan.modeAmbilKunci, keadaan.tabKunci,
+    hariTampil.map((h) => h.id).join("\u0001"),
+  ];
+  const fokusSebelumnya = document.activeElement;
+  const fokusDiGrid = grid.contains(fokusSebelumnya);
+  if (
+    sidikRenderGridTerakhir &&
+    sidikRender.every((nilai, i) => nilai === sidikRenderGridTerakhir[i]) &&
+    grid.childElementCount > 0
+  ) {
+    renderBentrok(proyeksi.bentrok);
+    renderDetail();
+    fokusSesudahRenderGrid(opsi, fokusDiGrid);
+    return;
+  }
+  sidikRenderGridTerakhir = sidikRender;
+
+  grid.classList.toggle("satu-hari", ponsel);
+  const slotContoh = slotHari(data, semuaHari[0].id);
+  const barisGaya = `auto repeat(${slotContoh.length}, minmax(64px, auto))`;
+  if (gayaGridTerakhir.baris !== barisGaya) {
+    grid.style.gridTemplateRows = barisGaya;
+    gayaGridTerakhir.baris = barisGaya;
+  }
+
+  // Pemilih hari (ponsel): tombol dipakai ulang, hanya keadaan aktif berubah.
+  // EN: Day picker (phone): buttons are reused, only the active state changes.
   const pemilih = $("#pemilih-hari");
-  pemilih.innerHTML = "";
-  for (const hari of semuaHari) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = namaTampil(hari.nama);
-    b.setAttribute("aria-selected", String(hari.id === keadaan.hariPonsel));
-    b.classList.toggle("aktif", hari.id === keadaan.hariPonsel);
-    b.addEventListener("click", () => {
-      keadaan.hariPonsel = hari.id;
-      renderGrid();
-    });
-    pemilih.append(b);
+  const sidikPemilih = `${keadaan.bahasa}\u0001${keadaan.dataDummy}\u0001${
+    semuaHari.map((h) => `${h.id}\u0002${namaTampil(h.nama)}`).join("\u0001")}`;
+  if (pemilihHariCache.sidik !== sidikPemilih) {
+    pemilih.innerHTML = "";
+    pemilihHariCache = { sidik: sidikPemilih, tombol: [], hariAktif: null };
+    for (const hari of semuaHari) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = namaTampil(hari.nama);
+      b.addEventListener("click", () => {
+        keadaan.hariPonsel = hari.id;
+        renderGrid();
+      });
+      pemilih.append(b);
+      pemilihHariCache.tombol.push({ hariId: hari.id, el: b });
+    }
+  }
+  if (pemilihHariCache.hariAktif !== keadaan.hariPonsel) {
+    pemilihHariCache.hariAktif = keadaan.hariPonsel;
+    for (const { hariId, el } of pemilihHariCache.tombol) {
+      el.setAttribute("aria-selected", String(hariId === keadaan.hariPonsel));
+      el.classList.toggle("aktif", hariId === keadaan.hariPonsel);
+    }
   }
 
   const kolomAwalHari = new Map();
@@ -523,135 +777,268 @@ function renderGrid(opsi = {}) {
     kolomAwalHari.set(hari.id, kolom);
     kolom += hari.jumlahJalur;
   }
+  kolomAwalHariTerakhir = kolomAwalHari;
   const totalJalur = hariTampil.reduce((n, h) => n + h.jumlahJalur, 0);
-  grid.style.gridTemplateColumns = `64px repeat(${totalJalur}, minmax(104px, 1fr))`;
-  grid.dataset.kolomHari = JSON.stringify([...kolomAwalHari.entries()]);
-
-  const fokusSebelumnya = document.activeElement;
-  const fokusDiGrid = grid.contains(fokusSebelumnya);
-  grid.innerHTML = "";
-
-  const sudut = document.createElement("div");
-  sudut.className = "sel-kepala";
-  sudut.textContent = t("jadwal.jam");
-  grid.append(sudut);
-  for (const hari of hariTampil) {
-    const el = document.createElement("div");
-    el.className = "sel-kepala";
-    el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
-    el.style.gridRow = "1";
-    el.textContent = hari.tanggal
-      ? `${namaTampil(hari.nama)} · ${hari.tanggal}`
-      : namaTampil(hari.nama);
-    grid.append(el);
+  const kolomGaya = `64px repeat(${totalJalur}, minmax(104px, 1fr))`;
+  if (gayaGridTerakhir.kolom !== kolomGaya) {
+    grid.style.gridTemplateColumns = kolomGaya;
+    gayaGridTerakhir.kolom = kolomGaya;
   }
-  slotContoh.forEach((slot, i) => {
-    const el = document.createElement("div");
-    el.className = "sel-jam";
-    el.style.gridColumn = "1";
-    el.style.gridRow = String(i + 2);
-    el.innerHTML = slot.jenis === "istirahat"
-      ? `<strong>—</strong>${lolosHtml(slot.mulai)}`
-      : `<strong>${slot.urutan}</strong>${lolosHtml(slot.mulai)}–${lolosHtml(slot.selesai)}`;
-    grid.append(el);
-  });
+  const kolomHariTeks = JSON.stringify([...kolomAwalHari.entries()]);
+  if (gayaGridTerakhir.kolomHari !== kolomHariTeks) {
+    grid.dataset.kolomHari = kolomHariTeks;
+    gayaGridTerakhir.kolomHari = kolomHariTeks;
+  }
 
-  // Sel slot: target ketuk/seret/keyboard, termasuk di bawah kartu.
-  // EN: Slot cells: tap/drag/keyboard targets, including under cards.
-  for (const hari of hariTampil) {
-    for (const slot of hari.slot) {
+  // Simpul statis: sudut, kepala hari, jam, sel slot (target
+  // ketuk/seret/keyboard, termasuk di bawah kartu).
+  // EN: Static nodes: corner, day headers, times, slot cells (tap/drag/keyboard targets, including under cards).
+  const sidikStatis = [
+    keadaan.bahasa, keadaan.dataDummy,
+    hariTampil.map((h) => [
+      h.id, namaTampil(h.nama), h.tanggal || "", h.jumlahJalur, kolomAwalHari.get(h.id),
+      h.slot.map((s) => `${s.urutan}:${s.jenis}`).join(","),
+    ].join("\u0002")).join("\u0001"),
+    slotContoh.map((s) => `${s.urutan}:${s.jenis}:${s.mulai}:${s.selesai}`).join("\u0001"),
+  ].join("\u0003");
+  if (statisGrid.sidik !== sidikStatis) {
+    const simpul = [];
+    const slotPerKunci = new Map();
+    const sudut = document.createElement("div");
+    sudut.className = "sel-kepala";
+    sudut.textContent = t("jadwal.jam");
+    simpul.push(sudut);
+    for (const hari of hariTampil) {
       const el = document.createElement("div");
-      el.className = "sel-slot" + (slot.jenis === "istirahat" ? " istirahat" : " tujuan");
+      el.className = "sel-kepala";
       el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
-      el.style.gridRow = String(slot.urutan + 1);
-      el.dataset.hari = hari.id;
-      el.dataset.urutan = String(slot.urutan);
-      el.tabIndex = -1;
-      if (slot.jenis === "istirahat") el.textContent = t("jadwal.istirahat");
-      grid.append(el);
+      el.style.gridRow = "1";
+      el.textContent = hari.tanggal
+        ? `${namaTampil(hari.nama)} · ${hari.tanggal}`
+        : namaTampil(hari.nama);
+      simpul.push(el);
     }
+    slotContoh.forEach((slot, i) => {
+      const el = document.createElement("div");
+      el.className = "sel-jam";
+      el.style.gridColumn = "1";
+      el.style.gridRow = String(i + 2);
+      el.innerHTML = slot.jenis === "istirahat"
+        ? `<strong>—</strong>${lolosHtml(slot.mulai)}`
+        : `<strong>${slot.urutan}</strong>${lolosHtml(slot.mulai)}–${lolosHtml(slot.selesai)}`;
+      simpul.push(el);
+    });
+    for (const hari of hariTampil) {
+      for (const slot of hari.slot) {
+        const el = document.createElement("div");
+        el.className = "sel-slot" + (slot.jenis === "istirahat" ? " istirahat" : " tujuan");
+        el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
+        el.style.gridRow = String(slot.urutan + 1);
+        el.dataset.hari = hari.id;
+        el.dataset.urutan = String(slot.urutan);
+        el.tabIndex = -1;
+        if (slot.jenis === "istirahat") el.textContent = t("jadwal.istirahat");
+        simpul.push(el);
+        slotPerKunci.set(`${hari.id}\u0001${slot.urutan}`, el);
+      }
+    }
+    statisGrid = { sidik: sidikStatis, simpul, slotPerKunci };
   }
 
-  // Kartu dari proyeksi bersama.
-  // EN: Cards come from the shared projection.
-  if (!keadaan.tabKunci || !penempatan.some((k) => kunciUnit(k) === keadaan.tabKunci)) {
-    keadaan.tabKunci = penempatan.length ? kunciUnit(penempatan[0]) : null;
-  }
+  // Kartu dari proyeksi bersama, dipakai ulang per kunci unit.
+  // Medan dibandingkan satu-satu terhadap catatan render terakhir;
+  // hanya medan yang berubah yang ditulis ke DOM.
+  // EN: Cards from the shared projection, reused per unit key. Fields are compared one by one against the last-render record; only changed fields are written to the DOM.
+  const diinginkan = [...statisGrid.simpul];
+  const samaDaftar = (a, b) =>
+    a === b || (a && b && a.length === b.length && a.every((nilai, i) => nilai === b[i]));
   for (const hari of hariTampil) {
     for (const kartu of hari.kartu) {
-      const el = document.createElement("article");
-      el.className = `kartu-jadwal tint-${tintMapel(kartu.mapel_id)}`;
-      if (kartu.kunci === keadaan.terpilihKunci) el.classList.add("terpilih");
-      if (kartu.kunci === keadaan.modeAmbilKunci) el.classList.add("diambil");
-      if (kartu.bentrok) el.classList.add("bentrok");
-      if (kartu.terkunci) el.classList.add("terkunci");
-      el.style.gridColumn = String(kolomAwalHari.get(hari.id) + kartu.jalur);
-      el.style.gridRow = `${kartu.urutanMulai + 1} / span ${kartu.panjang}`;
-      el.dataset.kunci = kartu.kunci;
-      el.dataset.hari = hari.id;
-      el.dataset.urutan = String(kartu.urutanMulai);
-      el.tabIndex = kartu.kunci === keadaan.tabKunci ? 0 : -1;
-      el.setAttribute("role", "button");
-      el.setAttribute(
-        "aria-label",
-        `${namaTampil(kartu.mapelNama)}, ${kartu.pesertaNama.map(namaTampil).join(" + ")}, ${namaTampil(hari.nama)} ${kartu.mulai}–${kartu.selesai}${kartu.terkunci ? `, ${t("kunci.pil")}` : ""}`,
-      );
-      const pil = [];
-      if (kartu.panjang > 1) pil.push(`<span class="pil">${lolosHtml(t("jadwal.blok", { panjang: kartu.panjang }))}</span>`);
-      if (kartu.gabungan) pil.push(`<span class="pil">${lolosHtml(t("jadwal.gabungan"))}</span>`);
-      if (kartu.bentrok) pil.push(`<span class="pil pil-bentrok">${lolosHtml(t("jadwal.bentrokPil"))}</span>`);
-      if (kartu.terkunci) pil.push(`<span class="pil pil-kunci">${lolosHtml(t("kunci.pil"))}</span>`);
-      el.innerHTML = `
+      let catatan = elemenPerKunci.get(kartu.kunci);
+      if (!catatan) {
+        const el = document.createElement("article");
+        el.dataset.kunci = kartu.kunci;
+        el.setAttribute("role", "button");
+        catatan = { el };
+        elemenPerKunci.set(kartu.kunci, catatan);
+      }
+      const el = catatan.el;
+      const kelas = `kartu-jadwal tint-${tintMapel(kartu.mapel_id)}` +
+        (kartu.kunci === keadaan.terpilihKunci ? " terpilih" : "") +
+        (kartu.kunci === keadaan.modeAmbilKunci ? " diambil" : "") +
+        (kartu.bentrok ? " bentrok" : "") +
+        (kartu.terkunci ? " terkunci" : "");
+      if (catatan.kelas !== kelas) {
+        el.className = kelas;
+        catatan.kelas = kelas;
+      }
+      const kolomKartu = kolomAwalHari.get(hari.id) + kartu.jalur;
+      if (catatan.kolom !== kolomKartu || catatan.urutanMulai !== kartu.urutanMulai ||
+          catatan.panjangPosisi !== kartu.panjang || catatan.hariId !== hari.id) {
+        el.style.gridColumn = String(kolomKartu);
+        el.style.gridRow = `${kartu.urutanMulai + 1} / span ${kartu.panjang}`;
+        el.dataset.hari = hari.id;
+        el.dataset.urutan = String(kartu.urutanMulai);
+        catatan.kolom = kolomKartu;
+        catatan.urutanMulai = kartu.urutanMulai;
+        catatan.panjangPosisi = kartu.panjang;
+        catatan.hariId = hari.id;
+      }
+      const tab = kartu.kunci === keadaan.tabKunci ? 0 : -1;
+      if (catatan.tab !== tab) {
+        el.tabIndex = tab;
+        catatan.tab = tab;
+      }
+      // Isi dasar (nama) dan pil (label bahasa/keadaan) dipisah:
+      // ganti bahasa hanya menulis ulang baris pil, bukan seluruh kartu.
+      // EN: Base content (names) and pills (language/state labels) are separate: a language switch rewrites only the pill row, not the whole card.
+      const bahasaIsi = keadaan.dataDummy ? keadaan.bahasa : "";
+      const isiBerubah =
+        catatan.bahasaIsi !== bahasaIsi || catatan.dummy !== keadaan.dataDummy ||
+        catatan.mapelNama !== kartu.mapelNama ||
+        !samaDaftar(catatan.pesertaNama, kartu.pesertaNama) ||
+        !samaDaftar(catatan.guruNama, kartu.guruNama) ||
+        catatan.ruangNama !== (kartu.ruangNama || "");
+      const pilBerubah =
+        catatan.pilBahasa !== keadaan.bahasa || catatan.panjang !== kartu.panjang ||
+        catatan.gabungan !== kartu.gabungan || catatan.bentrok !== kartu.bentrok ||
+        catatan.terkunci !== kartu.terkunci;
+      const buatPil = () => {
+        const pil = [];
+        if (kartu.panjang > 1) pil.push(`<span class="pil">${lolosHtml(t("jadwal.blok", { panjang: kartu.panjang }))}</span>`);
+        if (kartu.gabungan) pil.push(`<span class="pil">${lolosHtml(t("jadwal.gabungan"))}</span>`);
+        if (kartu.bentrok) pil.push(`<span class="pil pil-bentrok">${lolosHtml(t("jadwal.bentrokPil"))}</span>`);
+        if (kartu.terkunci) pil.push(`<span class="pil pil-kunci">${lolosHtml(t("kunci.pil"))}</span>`);
+        return pil;
+      };
+      if (isiBerubah) {
+        const pil = buatPil();
+        el.innerHTML = `
         <span class="mapel">${lolosHtml(namaTampil(kartu.mapelNama))}</span>
         <span class="meta">${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</span>
         <span class="meta">${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}${kartu.ruangNama ? ` · ${lolosHtml(namaTampil(kartu.ruangNama))}` : ""}</span>
         ${pil.length ? `<span class="lencana-baris">${pil.join("")}</span>` : ""}`;
-      grid.append(el);
+        catatan.bahasaIsi = bahasaIsi;
+        catatan.dummy = keadaan.dataDummy;
+        catatan.mapelNama = kartu.mapelNama;
+        catatan.pesertaNama = kartu.pesertaNama;
+        catatan.guruNama = kartu.guruNama;
+        catatan.ruangNama = kartu.ruangNama || "";
+      } else if (pilBerubah) {
+        const pil = buatPil();
+        let barisPil = el.querySelector(".lencana-baris");
+        if (!pil.length) {
+          barisPil?.remove();
+        } else {
+          if (!barisPil) {
+            barisPil = document.createElement("span");
+            barisPil.className = "lencana-baris";
+            el.append(barisPil);
+          }
+          barisPil.innerHTML = pil.join("");
+        }
+      }
+      if (pilBerubah || isiBerubah) {
+        catatan.pilBahasa = keadaan.bahasa;
+        catatan.panjang = kartu.panjang;
+        catatan.gabungan = kartu.gabungan;
+        catatan.bentrok = kartu.bentrok;
+        catatan.terkunci = kartu.terkunci;
+      }
+      if (isiBerubah || pilBerubah || catatan.ariaHariNama !== hari.nama ||
+          catatan.mulai !== kartu.mulai || catatan.selesai !== kartu.selesai) {
+        el.setAttribute(
+          "aria-label",
+          `${namaTampil(kartu.mapelNama)}, ${kartu.pesertaNama.map(namaTampil).join(" + ")}, ${namaTampil(hari.nama)} ${kartu.mulai}–${kartu.selesai}${kartu.terkunci ? `, ${t("kunci.pil")}` : ""}`,
+        );
+        catatan.ariaHariNama = hari.nama;
+        catatan.mulai = kartu.mulai;
+        catatan.selesai = kartu.selesai;
+      }
+      diinginkan.push(el);
     }
   }
+  // Pratinjau snap seret bukan milik render; pertahankan di akhir grid.
+  // EN: The drag snap preview is not owned by render; keep it at the grid end.
+  if (seret.snap && seret.snap.parentNode === grid) diinginkan.push(seret.snap);
+
+  selaraskanUrutan(grid, diinginkan);
 
   renderBentrok(proyeksi.bentrok);
   renderDetail();
-
-  // Fokus tidak hancur oleh render ulang.
-  // EN: Focus survives re-rendering.
-  if (opsi.fokusKunci) {
-    elemenKartu(opsi.fokusKunci)?.focus({ preventScroll: true });
-  } else if (opsi.fokusSlot) {
-    elemenSlot(opsi.fokusSlot.hari_id, opsi.fokusSlot.urutan)?.focus({ preventScroll: true });
-  } else if (fokusDiGrid && keadaan.terpilihKunci) {
-    elemenKartu(keadaan.terpilihKunci)?.focus({ preventScroll: true });
-  }
+  fokusSesudahRenderGrid(opsi, fokusDiGrid);
 }
 
 function renderBentrok(bentrok) {
   const el = $("#isi-bentrok");
-  if (!bentrok.length) {
-    el.textContent = t("jadwal.tidakAdaBentrok");
+  if (cacheBentrokPanel.bentrok === bentrok &&
+      cacheBentrokPanel.bahasa === keadaan.bahasa &&
+      cacheBentrokPanel.dummy === keadaan.dataDummy) return;
+  const sidik = `${keadaan.bahasa}\u0001${keadaan.dataDummy}\u0001${bentrok
+    .map((b) => `${b.kode}\u0002${Object.values(b.parameter).join("\u0002")}`)
+    .join("\u0001")}`;
+  if (cacheBentrokPanel.sidik === sidik && el.childElementCount > 0) {
+    cacheBentrokPanel = { ...cacheBentrokPanel, bentrok, bahasa: keadaan.bahasa, dummy: keadaan.dataDummy };
     return;
   }
-  el.innerHTML = `<ul class="daftar-bentrok">${bentrok
-    .map((b) => `<li>⚠ ${lolosHtml(t(b.kode, Object.fromEntries(Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)]))))}</li>`)
-    .join("")}</ul>`;
+  if (!bentrok.length) {
+    el.textContent = t("jadwal.tidakAdaBentrok");
+    cacheBentrokPanel = { bentrok, sidik, bahasa: keadaan.bahasa, dummy: keadaan.dataDummy, kolam: new Map() };
+    return;
+  }
+  // Simpul li dipakai ulang per teks baris: daftar bentrok besar tidak
+  // diurai ulang dari innerHTML pada setiap pindah.
+  // EN: li nodes are reused per row text: a large conflict list is not reparsed from innerHTML on every move.
+  let daftar = el.querySelector("ul.daftar-bentrok");
+  if (!daftar) {
+    el.innerHTML = '<ul class="daftar-bentrok"></ul>';
+    daftar = el.querySelector("ul.daftar-bentrok");
+    cacheBentrokPanel = { ...cacheBentrokPanel, kolam: new Map() };
+  }
+  const kolamLama = cacheBentrokPanel.kolam || new Map();
+  const kolamBaru = new Map();
+  const diinginkan = bentrok.map((b) => {
+    const teks = `⚠ ${t(b.kode, Object.fromEntries(
+      Object.entries(b.parameter).map(([k, v]) => [k, namaTampil(v)])))}`;
+    const tersedia = kolamLama.get(teks);
+    const li = tersedia && tersedia.length ? tersedia.pop() : null;
+    const simpul = li || document.createElement("li");
+    if (!li) simpul.textContent = teks;
+    const simpan = kolamBaru.get(teks);
+    if (simpan) simpan.push(simpul);
+    else kolamBaru.set(teks, [simpul]);
+    return simpul;
+  });
+  selaraskanUrutan(daftar, diinginkan);
+  cacheBentrokPanel = {
+    bentrok, sidik, bahasa: keadaan.bahasa, dummy: keadaan.dataDummy, kolam: kolamBaru,
+  };
 }
 
 function kartuProyeksi(kunci) {
-  if (!proyeksiTerakhir) return null;
-  for (const hari of proyeksiTerakhir.hari) {
-    const kartu = hari.kartu.find((k) => k.kunci === kunci);
-    if (kartu) return kartu;
-  }
-  return null;
+  return cacheProyeksi?.kartuPerKunci.get(kunci) || null;
 }
 
 function renderDetail() {
   const el = $("#detail-kartu");
   const kartu = keadaan.terpilihKunci ? kartuProyeksi(keadaan.terpilihKunci) : null;
+  const bentrokKartu = kartu
+    ? cacheProyeksi?.bentrokPerKunci.get(kartu.kunci) || []
+    : [];
+  const sidik = kartu
+    ? [keadaan.bahasa, keadaan.dataDummy, kartu.kunci, kartu.mapelNama,
+       kartu.hariNama, kartu.urutanMulai, kartu.mulai, kartu.selesai,
+       kartu.panjang, kartu.pesertaNama.join(" + "), kartu.guruNama.join(", "),
+       kartu.ruangNama || "", kartu.terkunci,
+       bentrokKartu.map((b) => `${b.kode}\u0002${Object.values(b.parameter).join("\u0002")}`).join("\u0001"),
+      ].join("\u0003")
+    : `kosong\u0001${keadaan.bahasa}`;
+  if (sidikDetailTerakhir === sidik && el.childElementCount > 0) return;
+  sidikDetailTerakhir = sidik;
   if (!kartu) {
     el.innerHTML = `<h2>${lolosHtml(t("jadwal.kartuTerpilih"))}</h2><p class="catatan">${lolosHtml(t("jadwal.belumDipilih"))}</p>`;
     return;
   }
-  const bentrokKartu = (proyeksiTerakhir?.bentrok || []).filter((b) => b.kunci.includes(kartu.kunci));
   el.innerHTML = `
     <h2>${lolosHtml(namaTampil(kartu.mapelNama))}</h2>
     <dl class="statistik">
@@ -680,10 +1067,38 @@ function renderDetail() {
   });
 }
 
+/// Pilih/lepas kartu tanpa render grid penuh: hanya kelas terpilih/
+/// diambil, roving tabindex, dan panel detail yang berubah. Simpul
+/// kartu yang sama bertahan, jadi fokus dan seret tekan-tahan utuh.
+/// EN: Select/deselect a card without a full grid render: only the selected/picked-up classes, roving tabindex, and detail panel change. The same card node survives, so focus and press-and-hold drag stay intact.
 function pilihKartu(kunci, opsi = {}) {
+  const kunciLama = keadaan.terpilihKunci;
+  const ambilLama = keadaan.modeAmbilKunci;
+  const tabLama = keadaan.tabKunci;
   keadaan.terpilihKunci = kunci;
   if (kunci) keadaan.tabKunci = kunci;
-  renderGrid(opsi);
+  for (const k of new Set([kunciLama, ambilLama, tabLama, kunci])) {
+    if (!k) continue;
+    const catatan = elemenPerKunci.get(k);
+    if (!catatan) continue;
+    catatan.el.classList.toggle("terpilih", k === keadaan.terpilihKunci);
+    catatan.el.classList.toggle("diambil", k === keadaan.modeAmbilKunci);
+    const tab = k === keadaan.tabKunci ? 0 : -1;
+    if (catatan.tab !== tab) {
+      catatan.el.tabIndex = tab;
+      catatan.tab = tab;
+    }
+    // Samakan catatan kelas agar renderGrid berikutnya tidak menulis ulang.
+    // EN: Keep the class record in sync so the next renderGrid does not rewrite it.
+    if (catatan.kelas) {
+      catatan.kelas = catatan.el.className;
+    }
+  }
+  // Sidik render keseluruhan ikut berubah agar jalur cepat tidak basi.
+  // EN: The overall render signature changes too so the fast path cannot go stale.
+  sidikRenderGridTerakhir = null;
+  renderDetail();
+  if (opsi.fokusKunci) jadwalkanFokusGrid(elemenKartu(opsi.fokusKunci));
 }
 
 // --- Percobaan pindah: satu pintu untuk semua jalur --------------------------
@@ -721,7 +1136,9 @@ function cobaPindah(kunci, hariId, urutan, opsi = {}) {
     { fokusKunci: kunci },
   );
   if (hasil.ok) {
-    const bentrok = deteksiBentrok(dataAktif(), penempatanAktif());
+    const bentrok = cacheProyeksi && cacheProyeksi.penempatan === penempatanAktif()
+      ? cacheProyeksi.proyeksi.bentrok
+      : deteksiBentrok(dataAktif(), penempatanAktif());
     if (bentrok.length) {
       toast("awas", "pindah.berhasilBentrok", { jumlah: bentrok.length }, { urungkan: true });
     } else {
@@ -781,7 +1198,7 @@ const tooltip = { timer: null, kunci: null, terakhirTutup: 0 };
 function isiTooltip(kunci) {
   const kartu = kartuProyeksi(kunci);
   if (!kartu) return null;
-  const bentrokKartu = (proyeksiTerakhir?.bentrok || []).filter((b) => b.kunci.includes(kunci));
+  const bentrokKartu = cacheProyeksi?.bentrokPerKunci.get(kunci) || [];
   return `
     <strong>${lolosHtml(namaTampil(kartu.mapelNama))}</strong>
     ${lolosHtml(namaTampil(kartu.hariNama))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))} (${t("detail.panjangJp", { panjang: kartu.panjang })})<br>
@@ -830,13 +1247,17 @@ const seret = {
   aktif: false, menunggu: false, pointerId: null, kunci: null,
   jenisPointer: null, awalX: 0, awalY: 0, timerTahan: null,
   ghost: null, chip: null, snap: null, target: null, pratinjau: null,
-  geserX: 0, geserY: 0, rafGulir: null, terakhirX: 0, terakhirY: 0,
+  geserX: 0, geserY: 0, rafGulir: null, rafGerak: null,
+  terakhirX: 0, terakhirY: 0, rectBungkus: null, ukuranJendela: "",
   klikDitekan: false,
 };
 
 function bersihkanSeret() {
   clearTimeout(seret.timerTahan);
   cancelAnimationFrame(seret.rafGulir);
+  cancelAnimationFrame(seret.rafGerak);
+  seret.rafGerak = null;
+  seret.rectBungkus = null;
   seret.ghost?.remove();
   seret.chip?.remove();
   seret.snap?.remove();
@@ -868,6 +1289,8 @@ function mulaiSeret(e, elKartu) {
   document.body.append(chip);
   seret.chip = chip;
   elKartu.classList.add("asal-seret");
+  seret.rectBungkus = $(".grid-bungkus").getBoundingClientRect();
+  seret.ukuranJendela = `${innerWidth}x${innerHeight}`;
   pindahGhost(e.clientX, e.clientY);
   perbaruiTargetSeret(e.clientX, e.clientY);
   gulirTepi();
@@ -910,7 +1333,7 @@ function perbaruiTargetSeret(x, y) {
   seret.snap?.remove();
   const kartu = kartuProyeksi(seret.kunci);
   const hari = proyeksiTerakhir.hari.find((h) => h.id === hariId);
-  const kolomHari = new Map(JSON.parse(grid.dataset.kolomHari || "[]"));
+  const kolomHari = kolomAwalHariTerakhir;
   if (kartu && hari && kolomHari.has(hariId)) {
     const snap = document.createElement("div");
     snap.className = `snap-pratinjau ${pratinjau.keadaan}`;
@@ -940,7 +1363,15 @@ function perbaruiTargetSeret(x, y) {
 function gulirTepi() {
   if (!seret.aktif) return;
   const bungkus = $(".grid-bungkus");
-  const rect = bungkus.getBoundingClientRect();
+  // Rect wadah di-cache selama seret agar tulis scroll tidak memaksa
+  // layout tiap frame; disegarkan hanya bila jendela berubah ukuran.
+  // EN: The container rect is cached during a drag so scroll writes do not force layout every frame; refreshed only when the window resizes.
+  const ukuran = `${innerWidth}x${innerHeight}`;
+  if (!seret.rectBungkus || seret.ukuranJendela !== ukuran) {
+    seret.rectBungkus = bungkus.getBoundingClientRect();
+    seret.ukuranJendela = ukuran;
+  }
+  const rect = seret.rectBungkus;
   const tepi = 48;
   const langkah = 14;
   if (seret.terakhirY < rect.top + tepi) bungkus.scrollTop -= langkah;
@@ -1031,8 +1462,17 @@ gridEl.addEventListener("pointermove", (e) => {
   seret.terakhirY = e.clientY;
   if (seret.aktif) {
     e.preventDefault();
-    pindahGhost(e.clientX, e.clientY);
-    perbaruiTargetSeret(e.clientX, e.clientY);
+    // Gerak digabung per frame: ghost/target hanya diperbarui sekali
+    // per lukisan, posisi terakhir tetap yang dipakai.
+    // EN: Moves are coalesced per frame: ghost/target update once per paint, using the latest position.
+    if (!seret.rafGerak) {
+      seret.rafGerak = requestAnimationFrame(() => {
+        seret.rafGerak = null;
+        if (!seret.aktif) return;
+        pindahGhost(seret.terakhirX, seret.terakhirY);
+        perbaruiTargetSeret(seret.terakhirX, seret.terakhirY);
+      });
+    }
     return;
   }
   if (!seret.menunggu) return;
@@ -1058,6 +1498,14 @@ gridEl.addEventListener("pointerup", (e) => {
   if (e.pointerId !== seret.pointerId) return;
   clearTimeout(seret.timerTahan);
   if (seret.aktif) {
+    // Sinkronkan target ke posisi lepas persis sebelum drop diputus.
+    // EN: Sync the target to the exact release position before deciding the drop.
+    cancelAnimationFrame(seret.rafGerak);
+    seret.rafGerak = null;
+    seret.terakhirX = e.clientX;
+    seret.terakhirY = e.clientY;
+    pindahGhost(e.clientX, e.clientY);
+    perbaruiTargetSeret(e.clientX, e.clientY);
     const peekSaja =
       seret.jenisPointer === "touch" &&
       Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY) <= 10;
@@ -1154,8 +1602,20 @@ function fokusKe(hariId, urutan) {
   });
   if (kartuDiSlot) {
     const kunci = kunciUnit(kartuDiSlot);
+    // Roving tabindex: hanya kartu tab lama dan baru yang disentuh.
+    // EN: Roving tabindex: only the old and new tab cards are touched.
+    const tabLama = keadaan.tabKunci;
     keadaan.tabKunci = kunci;
-    $$(".kartu-jadwal").forEach((el) => { el.tabIndex = el.dataset.kunci === kunci ? 0 : -1; });
+    for (const k of new Set([tabLama, kunci])) {
+      const catatan = k && elemenPerKunci.get(k);
+      if (!catatan) continue;
+      const tab = k === kunci ? 0 : -1;
+      if (catatan.tab !== tab) {
+        catatan.el.tabIndex = tab;
+        catatan.tab = tab;
+      }
+    }
+    sidikRenderGridTerakhir = null;
     elemenKartu(kunci)?.focus();
     return { hariId, urutan, kunci };
   }
@@ -1292,11 +1752,41 @@ $("#dialog-terapkan").addEventListener("click", () => {
   if (kunci) cobaPindah(kunci, hariId, urutan);
 });
 
+// Panel di luar grid hanya bergantung pada data/bahasa/keadaan editor
+// tertentu; perintah pindah tidak mengubahnya, jadi render ulang panel
+// besar (tabel alokasi, matriks guru×peserta, editor) dilewati bila
+// ketergantungannya sama persis. Isi panel tidak berubah karenanya.
+// EN: Panels outside the grid depend only on specific data/language/editor state; a move command does not change them, so re-rendering large panels (allocation table, teacher×participant matrix, editor) is skipped when dependencies are identical. Panel content is unchanged by this.
+const cachePanel = {};
+const panelAlokasiTerlihat = () => keadaan.viewAktif === "alokasi";
+function panelSama(nama, ketergantungan) {
+  const lama = cachePanel[nama];
+  if (lama && lama.length === ketergantungan.length &&
+      lama.every((nilai, i) => nilai === ketergantungan[i])) return true;
+  cachePanel[nama] = ketergantungan;
+  return false;
+}
+
 // --- Alokasi ---------------------------------------------------------------
 // EN: Allocations.
 function renderAlokasi() {
   if (!keadaan.mesin) return;
   const data = dataAktif();
+  // Filter peserta hidup di toolbar jadwal: opsinya selalu disegarkan,
+  // walau tabel alokasi di view tersembunyi ditunda.
+  // EN: The participant filter lives in the timetable toolbar: its options always refresh, even while the allocation table in the hidden view is deferred.
+  if (!panelSama("filterPeserta", [data, keadaan.bahasa, keadaan.dataDummy])) {
+    const filter = $("#filter-peserta");
+    const nilaiLama = filter.value;
+    filter.innerHTML =
+      `<option value="">${lolosHtml(t("jadwal.semuaPeserta"))}</option>` +
+      [...data.rombel, ...data.kelompok]
+        .map((x) => `<option value="${lolosHtml(x.id)}">${lolosHtml(namaTampil(x.nama))}</option>`)
+        .join("");
+    filter.value = nilaiLama;
+  }
+  if (!panelAlokasiTerlihat()) return;
+  if (panelSama("alokasi", [data, keadaan.bahasa, keadaan.dataDummy])) return;
   const mapel = petaId(data.mapel);
   const guru = petaId(data.guru);
   const ruang = petaId(data.ruang);
@@ -1321,14 +1811,6 @@ function renderAlokasi() {
         `<li><span>${lolosHtml(namaTampil(g.nama))}</span><strong>${lolosHtml(t("alokasi.jpPerMinggu", { jp: beban.get(g.id) || 0 }))}</strong></li>`,
     )
     .join("");
-  const filter = $("#filter-peserta");
-  const nilaiLama = filter.value;
-  filter.innerHTML =
-    `<option value="">${lolosHtml(t("jadwal.semuaPeserta"))}</option>` +
-    [...data.rombel, ...data.kelompok]
-      .map((p) => `<option value="${lolosHtml(p.id)}">${lolosHtml(namaTampil(p.nama))}</option>`)
-      .join("");
-  filter.value = nilaiLama;
 }
 
 // --- Fase 2: editor data induk + alokasi, kelayakan, matriks, impor massal ---
@@ -1352,7 +1834,9 @@ function namaSubjekKelayakan(subjek) {
 
 function renderKelayakan() {
   const el = $("#isi-kelayakan");
-  if (!keadaan.mesin) { el.innerHTML = ""; return; }
+  if (!keadaan.mesin) { el.innerHTML = ""; cachePanel.kelayakan = null; return; }
+  if (!panelAlokasiTerlihat()) return;
+  if (panelSama("kelayakan", [dataAktif(), keadaan.bahasa, keadaan.dataDummy])) return;
   const temuan = periksaKelayakan(dataAktif());
   if (!temuan.length) {
     const kapasitas = dataAktif().slot.filter((s) => s.jenis === "belajar").length;
@@ -1369,6 +1853,11 @@ function renderBelum() {
   const el = $("#isi-belum");
   if (!keadaan.mesin) return;
   const belum = daftarBelumTerpasang(dataAktif(), penempatanAktif());
+  // Daftar belum hanya berubah bila himpunan unit terpasang berubah,
+  // bukan bila kartu berpindah posisi.
+  // EN: The unplaced list changes only when the placed-unit set changes, not when a card moves position.
+  const sidikBelum = belum.map((u) => `${u.kunci}\u0002${u.panjang}`).join("\u0001");
+  if (panelSama("belum", [dataAktif(), keadaan.bahasa, keadaan.dataDummy, sidikBelum])) return;
   if (!belum.length) {
     el.innerHTML = `<p class="catatan">${lolosHtml(t("belum.aman"))}</p>`;
     return;
@@ -1423,6 +1912,14 @@ const KEPALA_EDITOR = {
 function renderEditor() {
   if (!keadaan.mesin) return;
   const jenis = keadaan.entitasEditor;
+  if (!panelAlokasiTerlihat()) return;
+  if (panelSama("editor", [
+    dataAktif(), keadaan.bahasa, keadaan.dataDummy,
+    jenis, keadaan.suntingId, keadaan.hapusTertunda,
+  ])) {
+    segarkanKolomImporMassal();
+    return;
+  }
   const segmen = $("#segmen-entitas");
   segmen.innerHTML = ENTITAS_EDITOR.map((e) =>
     `<button type="button" data-entitas="${e}" aria-pressed="${e === jenis}">${lolosHtml(t(`entitas.${e}`))}</button>`).join("");
@@ -1638,6 +2135,8 @@ $("#form-editor").addEventListener("submit", (e) => {
 
 function renderMatriks() {
   if (!keadaan.mesin) return;
+  if (!panelAlokasiTerlihat()) return;
+  if (panelSama("matriks", [dataAktif(), keadaan.bahasa, keadaan.dataDummy])) return;
   const matriks = matriksBeban(dataAktif());
   $("#matriks-catatan").textContent = t("matriks.catatan", { kapasitas: matriks.kapasitas });
   $("#tabel-matriks").innerHTML =

@@ -15,25 +15,53 @@ export function petaId(daftar) {
   return new Map((daftar || []).map((x) => [x.id, x]));
 }
 
+// Cache per objek data: data dokumen diperlakukan tak berubah (setiap
+// perintah membuat data/penempatan baru), jadi urutan hari/slot, konteks
+// peserta, dan unit diharapkan dapat dipakai ulang antar-render.
+// EN: Per-data-object caches: document data is treated as immutable (every command creates new data/placements), so day/slot order, participant context, and expected units can be reused across renders.
+const cacheData = new WeakMap();
+function cacheUntukData(data) {
+  if (!data || typeof data !== "object") return {};
+  let cache = cacheData.get(data);
+  if (!cache) {
+    cache = {};
+    cacheData.set(data, cache);
+  }
+  return cache;
+}
+
 export function hariTerurut(data) {
-  return [...(data.hari || [])].sort((a, b) => a.urutan - b.urutan || String(a.id).localeCompare(String(b.id)));
+  const cache = cacheUntukData(data);
+  if (!cache.hariTerurut) {
+    cache.hariTerurut = [...(data.hari || [])].sort(
+      (a, b) => a.urutan - b.urutan || String(a.id).localeCompare(String(b.id)),
+    );
+  }
+  return [...cache.hariTerurut];
 }
 
 export function slotHari(data, hariId) {
-  return (data.slot || [])
-    .filter((s) => s.hari_id === hariId)
-    .sort((a, b) => a.urutan - b.urutan || String(a.id).localeCompare(String(b.id)));
+  const cache = cacheUntukData(data);
+  if (!cache.slotPerHari) {
+    cache.slotPerHari = new Map();
+    for (const s of data.slot || []) {
+      const daftar = cache.slotPerHari.get(s.hari_id);
+      if (daftar) daftar.push(s);
+      else cache.slotPerHari.set(s.hari_id, [s]);
+    }
+    for (const daftar of cache.slotPerHari.values()) {
+      daftar.sort((a, b) => a.urutan - b.urutan || String(a.id).localeCompare(String(b.id)));
+    }
+  }
+  return [...(cache.slotPerHari.get(hariId) || [])];
 }
 
+const LOLOS_HTML = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 /// Loloskan teks pengguna sebelum masuk innerHTML.
 /// EN: Escape user text before it enters innerHTML.
 export function lolosHtml(teks) {
-  return String(teks ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  const s = String(teks ?? "");
+  return /[&<>"']/.test(s) ? s.replace(/[&<>"']/g, (c) => LOLOS_HTML[c]) : s;
 }
 
 // --- Peserta dan bentrok ---------------------------------------------------
@@ -63,6 +91,8 @@ export function pesertaBentrok(data, daftarA, daftarB) {
 /// daftar kelompok/rombel berulang kali pada grid besar.
 /// EN: Indexed participant context so conflict checks do not rescan group/class lists on large grids.
 function buatKonteksPeserta(data) {
+  const cache = cacheUntukData(data);
+  if (cache.konteksPeserta) return cache.konteksPeserta;
   const kelompok = petaId(data.kelompok);
   const rombel = new Set((data.rombel || []).map((r) => r.id));
   const asalCache = new Map();
@@ -78,22 +108,29 @@ function buatKonteksPeserta(data) {
     }
     return asalCache.get(id);
   };
+  const asalSetCache = new Map();
+  const asalSet = (id) => {
+    if (!asalSetCache.has(id)) asalSetCache.set(id, new Set(asal(id)));
+    return asalSetCache.get(id);
+  };
   const satuanBentrok = (a, b) => {
     if (a === b) return true;
     const ka = kelompok.get(a);
     const kb = kelompok.get(b);
     if (ka && kb && ka.jenis === kb.jenis) return false;
-    const asalA = new Set(asal(a));
-    return asal(b).some((r) => asalA.has(r));
+    const setA = asalSet(a);
+    return asal(b).some((r) => setA.has(r));
   };
-  return {
+  cache.konteksPeserta = {
     asal,
     bentrok: (daftarA, daftarB) =>
       daftarA.some((a) => daftarB.some((b) => satuanBentrok(a, b))),
   };
+  return cache.konteksPeserta;
 }
 
 function irisan(a, b) {
+  if (a.length <= 4 && b.length <= 4) return a.filter((x) => b.includes(x));
   const set = new Set(b);
   return a.filter((x) => set.has(x));
 }
@@ -102,8 +139,16 @@ function irisan(a, b) {
 /// indeks larik; sama persis dengan bells725-core dokumen::kunci_unit.
 /// EN: Stable unit key for one card: allocation + participants + session, not an array index; identical to bells725-core dokumen::kunci_unit.
 export function kunciUnit(kartu) {
-  const peserta = [...(kartu.peserta || [])].sort();
-  return `${kartu.alokasi_id}\u0001${peserta.join("\u0001")}\u0001${kartu.sesi_ke}`;
+  const peserta = kartu.peserta || [];
+  if (peserta.length <= 1) {
+    return `${kartu.alokasi_id}\u0001${peserta[0] ?? ""}\u0001${kartu.sesi_ke}`;
+  }
+  let terurut = true;
+  for (let i = 1; i < peserta.length; i++) {
+    if (peserta[i - 1] > peserta[i]) { terurut = false; break; }
+  }
+  const daftar = terurut ? peserta : [...peserta].sort();
+  return `${kartu.alokasi_id}\u0001${daftar.join("\u0001")}\u0001${kartu.sesi_ke}`;
 }
 
 /// Indeks bentrok: ember guru/peserta/ruang per slot. Deteksi penuh
@@ -120,11 +165,22 @@ export function buatIndeksBentrok(data, penempatan) {
     if (daftar) daftar.push(indeks);
     else peta.set(kunci, [indeks]);
   };
+  // Asal peserta berulang antar-sesi alokasi yang sama; kunci unit
+  // dihitung sekali di sini agar deteksi tidak menghitungnya berulang.
+  // EN: Participant origins repeat across sessions of one allocation; unit keys are computed once here so detection does not recompute them.
+  const asalPerPeserta = new Map();
+  const kunci = new Array(penempatan.length);
   penempatan.forEach((kartu, indeks) => {
-    const asal = new Set();
-    for (const p of kartu.peserta) {
-      asal.add(p);
-      for (const r of konteks.asal(p)) asal.add(r);
+    kunci[indeks] = kunciUnit(kartu);
+    const gabungan = kartu.peserta.join("\u0001");
+    let asal = asalPerPeserta.get(gabungan);
+    if (!asal) {
+      asal = new Set();
+      for (const p of kartu.peserta) {
+        asal.add(p);
+        for (const r of konteks.asal(p)) asal.add(r);
+      }
+      asalPerPeserta.set(gabungan, asal);
     }
     for (const slotId of kartu.slot_ids) {
       for (const g of kartu.guru_ids) tambah(perGuruSlot, `${g}\u0001${slotId}`, indeks);
@@ -132,18 +188,20 @@ export function buatIndeksBentrok(data, penempatan) {
       for (const a of asal) tambah(perPesertaSlot, `${a}\u0001${slotId}`, indeks);
     }
   });
-  return { konteks, perGuruSlot, perRuangSlot, perPesertaSlot, namaGuru: petaId(data.guru), namaRuang: petaId(data.ruang) };
+  return { konteks, perGuruSlot, perRuangSlot, perPesertaSlot, kunci, namaGuru: petaId(data.guru), namaRuang: petaId(data.ruang) };
 }
 
 function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
   const hasil = [];
   if (irisan(a.slot_ids, b.slot_ids).length === 0) return hasil;
   const { konteks, namaGuru, namaRuang } = indeks;
+  const kunciA = indeksA >= 0 && indeks.kunci ? indeks.kunci[indeksA] : kunciUnit(a);
+  const kunciB = indeksB >= 0 && indeks.kunci ? indeks.kunci[indeksB] : kunciUnit(b);
   const guruSama = irisan(a.guru_ids, b.guru_ids);
   if (guruSama.length) {
     hasil.push({
       indeks: [indeksA, indeksB],
-      kunci: [kunciUnit(a), kunciUnit(b)],
+      kunci: [kunciA, kunciB],
       jenis: "guru",
       kode: "bentrok.guru",
       parameter: { nama: guruSama.map((g) => namaGuru.get(g)?.nama || g).join(", ") },
@@ -154,7 +212,7 @@ function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
   if (konteks.bentrok(a.peserta, b.peserta)) {
     hasil.push({
       indeks: [indeksA, indeksB],
-      kunci: [kunciUnit(a), kunciUnit(b)],
+      kunci: [kunciA, kunciB],
       jenis: "peserta",
       kode: "bentrok.peserta",
       parameter: { a: a.peserta.join("+"), b: b.peserta.join("+") },
@@ -165,7 +223,7 @@ function bentrokPasangan(indeks, a, b, indeksA, indeksB) {
   if (a.ruang_id && a.ruang_id === b.ruang_id) {
     hasil.push({
       indeks: [indeksA, indeksB],
-      kunci: [kunciUnit(a), kunciUnit(b)],
+      kunci: [kunciA, kunciB],
       jenis: "ruang",
       kode: "bentrok.ruang",
       parameter: { nama: namaRuang.get(a.ruang_id)?.nama || a.ruang_id },
@@ -471,33 +529,67 @@ export function buatDokumen(data, penempatan = [], opsi = {}) {
   };
 }
 
+const LOLOS_KANONIS = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
 function lolosTeksKanonis(s) {
-  let hasil = '"';
-  for (const c of String(s)) {
-    if (c === '"') hasil += '\\"';
-    else if (c === "\\") hasil += "\\\\";
-    else if (c === "\n") hasil += "\\n";
-    else if (c === "\r") hasil += "\\r";
-    else if (c === "\t") hasil += "\\t";
-    else if (c.codePointAt(0) < 0x20) hasil += `\\u${c.codePointAt(0).toString(16).padStart(4, "0")}`;
-    else hasil += c;
+  const teks = String(s);
+  if (!/["\\\u0000-\u001f]/.test(teks)) return `"${teks}"`;
+  return `"${teks.replace(/["\\\u0000-\u001f]/g, (c) =>
+    LOLOS_KANONIS[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}"`;
+}
+
+// Bentuk objek berulang ribuan kali dalam dokumen (kartu, alokasi):
+// urutan kunci terurut + awalan kunci terlolos di-cache per bentuk.
+// EN: Object shapes repeat thousands of times in a document (cards, allocations): sorted key order plus escaped key prefixes are cached per shape.
+const cacheBentukKanonis = new Map();
+function bentukKanonis(kunci) {
+  const sidik = kunci.join("\u0000");
+  let bentuk = cacheBentukKanonis.get(sidik);
+  if (!bentuk || bentuk.kunciAsli.length !== kunci.length ||
+      bentuk.kunciAsli.some((k, i) => k !== kunci[i])) {
+    const terurut = [...kunci].sort();
+    bentuk = {
+      kunciAsli: kunci,
+      terurut,
+      awalan: terurut.map((k) => `${lolosTeksKanonis(k)}:`),
+    };
+    if (cacheBentukKanonis.size > 256) cacheBentukKanonis.clear();
+    cacheBentukKanonis.set(sidik, bentuk);
   }
-  return hasil + '"';
+  return bentuk;
+}
+
+function tulisKanonis(nilai, bagian) {
+  if (nilai === null || nilai === undefined) { bagian.push("null"); return; }
+  const jenis = typeof nilai;
+  if (jenis === "boolean") { bagian.push(nilai ? "true" : "false"); return; }
+  if (jenis === "number") { bagian.push(String(nilai)); return; }
+  if (jenis === "string") { bagian.push(lolosTeksKanonis(nilai)); return; }
+  if (Array.isArray(nilai)) {
+    bagian.push("[");
+    for (let i = 0; i < nilai.length; i++) {
+      if (i) bagian.push(",");
+      tulisKanonis(nilai[i], bagian);
+    }
+    bagian.push("]");
+    return;
+  }
+  const bentuk = bentukKanonis(Object.keys(nilai));
+  bagian.push("{");
+  for (let i = 0; i < bentuk.terurut.length; i++) {
+    if (i) bagian.push(",");
+    bagian.push(bentuk.awalan[i]);
+    tulisKanonis(nilai[bentuk.terurut[i]], bagian);
+  }
+  bagian.push("}");
 }
 
 /// Serialisasi kanonis: kompak, kunci objek terurut, pelolosan sama
 /// dengan bells725-core json::serialisasi_kanonis.
 /// EN: Canonical serialization: compact, sorted object keys, escaping identical to bells725-core json::serialisasi_kanonis.
 export function serialisasiKanonis(nilai) {
-  if (nilai === null || nilai === undefined) return "null";
-  if (typeof nilai === "boolean") return nilai ? "true" : "false";
-  if (typeof nilai === "number") {
-    return Number.isInteger(nilai) && Math.abs(nilai) < 1e15 ? String(nilai) : String(nilai);
-  }
-  if (typeof nilai === "string") return lolosTeksKanonis(nilai);
-  if (Array.isArray(nilai)) return `[${nilai.map(serialisasiKanonis).join(",")}]`;
-  const kunci = Object.keys(nilai).sort();
-  return `{${kunci.map((k) => `${lolosTeksKanonis(k)}:${serialisasiKanonis(nilai[k])}`).join(",")}}`;
+  const bagian = [];
+  tulisKanonis(nilai, bagian);
+  return bagian.join("");
 }
 
 const K_SHA256 = [
@@ -521,63 +613,90 @@ export function sha256Hex(teks) {
   const pesan = new Uint8Array(total);
   pesan.set(byte);
   pesan[byte.length] = 0x80;
-  const pandang = new DataView(pesan.buffer);
-  pandang.setUint32(total - 4, panjangBit >>> 0);
-  pandang.setUint32(total - 8, Math.floor(panjangBit / 0x100000000));
-  let h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const bitRendah = panjangBit >>> 0;
+  const bitTinggi = Math.floor(panjangBit / 0x100000000);
+  pesan[total - 1] = bitRendah & 0xff;
+  pesan[total - 2] = (bitRendah >>> 8) & 0xff;
+  pesan[total - 3] = (bitRendah >>> 16) & 0xff;
+  pesan[total - 4] = (bitRendah >>> 24) & 0xff;
+  pesan[total - 5] = bitTinggi & 0xff;
+  pesan[total - 6] = (bitTinggi >>> 8) & 0xff;
+  pesan[total - 7] = (bitTinggi >>> 16) & 0xff;
+  pesan[total - 8] = (bitTinggi >>> 24) & 0xff;
+  // Rotasi ditulis sebaris dan keadaan di variabel lokal: hash dokumen
+  // besar adalah jalur panas tiap perintah/simpan/muat.
+  // EN: Rotations inlined and state in locals: hashing a large document is a hot path on every command/save/load.
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
   const w = new Uint32Array(64);
-  const putar = (x, n) => (x >>> n) | (x << (32 - n));
   for (let blok = 0; blok < total; blok += 64) {
-    for (let i = 0; i < 16; i++) w[i] = pandang.getUint32(blok + i * 4);
+    for (let i = 0; i < 16; i++) {
+      const j = blok + i * 4;
+      w[i] = (pesan[j] << 24) | (pesan[j + 1] << 16) | (pesan[j + 2] << 8) | pesan[j + 3];
+    }
     for (let i = 16; i < 64; i++) {
-      const s0 = putar(w[i - 15], 7) ^ putar(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = putar(w[i - 2], 17) ^ putar(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      const x = w[i - 15];
+      const y = w[i - 2];
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
       w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
     }
-    let [a, b, c, d, e, f, g, hh] = h;
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, hh = h7;
     for (let i = 0; i < 64; i++) {
-      const s1 = putar(e, 6) ^ putar(e, 11) ^ putar(e, 25);
+      const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
       const ch = (e & f) ^ (~e & g);
       const t1 = (hh + s1 + ch + K_SHA256[i] + w[i]) >>> 0;
-      const s0 = putar(a, 2) ^ putar(a, 13) ^ putar(a, 22);
+      const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
       const maj = (a & b) ^ (a & c) ^ (b & c);
       const t2 = (s0 + maj) >>> 0;
       hh = g; g = f; f = e; e = (d + t1) >>> 0;
       d = c; c = b; b = a; a = (t1 + t2) >>> 0;
     }
-    h = h.map((nilai, i) => (nilai + [a, b, c, d, e, f, g, hh][i]) >>> 0);
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + hh) >>> 0;
   }
-  return h.map((nilai) => nilai.toString(16).padStart(8, "0")).join("");
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((nilai) => nilai.toString(16).padStart(8, "0")).join("");
 }
 
 /// Hash isi dokumen: SHA-256 atas serialisasi kanonis
 /// {data, parsial, penempatan terurut kunci unit}. Revisi dan status
 /// validator tidak ikut, sama dengan bells725-core.
 /// EN: Document content hash: SHA-256 over the canonical serialization of {data, partial, placements sorted by unit key}; revision and validator status are excluded, as in bells725-core.
-export function hashDokumen(dokumen) {
-  const isi = {
+// Isi ternormalisasi sekali untuk hash dan teks simpan: keduanya atas
+// data/penempatan ternormalisasi yang sama, penempatan terurut kunci
+// unit (kunci dihitung sekali per kartu, bukan per perbandingan urut).
+// EN: Normalized content once for hash and save text: both over the same normalized data/placements, placements sorted by unit key (key computed once per card, not per sort comparison).
+function isiTernormalisasi(dokumen) {
+  const penempatan = dokumen.penempatan
+    .map((kartu) => {
+      const ternormalisasi = normalisasiPenempatan(kartu);
+      return { kunci: kunciUnit(ternormalisasi), kartu: ternormalisasi };
+    })
+    .sort((a, b) => (a.kunci < b.kunci ? -1 : a.kunci > b.kunci ? 1 : 0))
+    .map((x) => x.kartu);
+  return {
     data: normalisasiData(dokumen.data),
     kunci: [...new Set(dokumen.kunci || [])].sort(),
     parsial: Boolean(dokumen.parsial),
-    penempatan: [...dokumen.penempatan]
-      .map(normalisasiPenempatan)
-      .sort((a, b) => (kunciUnit(a) < kunciUnit(b) ? -1 : kunciUnit(a) > kunciUnit(b) ? 1 : 0)),
+    penempatan,
   };
-  return sha256Hex(serialisasiKanonis(isi));
+}
+
+export function hashDokumen(dokumen) {
+  return sha256Hex(serialisasiKanonis(isiTernormalisasi(dokumen)));
 }
 
 /// Dokumen sebagai teks JSON kanonis yang dapat disimpan/diekspor.
 /// EN: The document as canonical JSON text that can be saved/exported.
 export function dokumenKeTeks(dokumen) {
-  const penempatan = [...dokumen.penempatan]
-    .map(normalisasiPenempatan)
-    .sort((a, b) => (kunciUnit(a) < kunciUnit(b) ? -1 : 1));
+  const isi = isiTernormalisasi(dokumen);
   return JSON.stringify(
     {
       versi_skema_dokumen: VERSI_SKEMA_DOKUMEN,
       revisi: dokumen.revisi,
-      parsial: Boolean(dokumen.parsial),
-      kunci: [...new Set(dokumen.kunci || [])].sort(),
+      parsial: isi.parsial,
+      kunci: isi.kunci,
       status_validator: dokumen.statusValidator
         ? {
             sah: Boolean(dokumen.statusValidator.sah),
@@ -585,9 +704,9 @@ export function dokumenKeTeks(dokumen) {
             jumlah_masalah: dokumen.statusValidator.jumlah_masalah ?? dokumen.statusValidator.jumlahMasalah ?? 0,
           }
         : null,
-      data: normalisasiData(dokumen.data),
-      penempatan,
-      hash: hashDokumen(dokumen),
+      data: isi.data,
+      penempatan: isi.penempatan,
+      hash: sha256Hex(serialisasiKanonis(isi)),
     },
     null,
     2,
@@ -643,6 +762,8 @@ export function dokumenDariTeks(teks) {
 /// mode gabungan satu unit per sesi, terpisah satu per peserta.
 /// EN: Expected units from allocations (mirror of the independent validator): combined mode is one unit per session, separate is one per participant.
 export function unitDiharapkan(data) {
+  const cache = cacheUntukData(data);
+  if (cache.unitDiharapkan) return [...cache.unitDiharapkan];
   const hasil = [];
   for (const a of data.alokasi || []) {
     const blok = !a.blok || a.blok < 1 ? 1 : a.blok;
@@ -667,7 +788,8 @@ export function unitDiharapkan(data) {
       });
     }
   }
-  return hasil;
+  cache.unitDiharapkan = hasil;
+  return [...hasil];
 }
 
 /// Status validator lokal: tanpa bentrok, tanpa unit duplikat/asing,
@@ -676,7 +798,11 @@ export function unitDiharapkan(data) {
 /// diputus Rust); antarmuka melabeli sumbernya.
 /// EN: Local validator status: no conflicts, no duplicate/foreign units, completeness against expected units. An honest subset of the Rust validator; the interface labels its source.
 export function statusValidatorLokal(data, penempatan, bentrok = deteksiBentrok(data, penempatan)) {
-  const diharapkan = new Set(unitDiharapkan(data).map((u) => u.kunci));
+  const cache = cacheUntukData(data);
+  if (!cache.kunciDiharapkan) {
+    cache.kunciDiharapkan = new Set(unitDiharapkan(data).map((u) => u.kunci));
+  }
+  const diharapkan = cache.kunciDiharapkan;
   const terlihat = new Set();
   let asing = 0;
   let duplikat = 0;
@@ -718,7 +844,14 @@ function posisiKartu(data, kartu) {
 }
 
 function gantiKartu(penempatan, kunci, kartuBaru) {
-  return penempatan.map((k) => (kunciUnit(k) === kunci ? kartuBaru : k));
+  let hasil = null;
+  for (let i = 0; i < penempatan.length; i++) {
+    if (kunciUnit(penempatan[i]) === kunci) {
+      if (!hasil) hasil = [...penempatan];
+      hasil[i] = kartuBaru;
+    }
+  }
+  return hasil || penempatan;
 }
 
 /// Terapkan satu perintah. Mengembalikan {ok:true, perintah} atau
@@ -951,8 +1084,11 @@ export function ulangiPerintah(mesin) {
 // EN: Shared display projection: one function feeds grid, detail panel, tooltip, and placement CSV export so the paths cannot diverge. Names return raw; dummy/language labelling is the display layer's job.
 
 export function proyeksiTampilan(data, penempatan, opsi = {}) {
-  const indeks = buatIndeksBentrok(data, penempatan);
-  const bentrok = deteksiBentrok(data, penempatan, indeks);
+  // Pemanggil yang sudah punya indeks/bentrok atas penempatan yang sama
+  // (renderGrid) menyerahkannya agar tidak dihitung dua kali.
+  // EN: Callers that already hold the index/conflicts for the same placements (renderGrid) pass them in so they are not computed twice.
+  const indeks = opsi.indeks || buatIndeksBentrok(data, penempatan);
+  const bentrok = opsi.bentrok || deteksiBentrok(data, penempatan, indeks);
   const rusak = kunciBentrok(bentrok);
   const mapel = petaId(data.mapel);
   const guru = petaId(data.guru);
@@ -983,8 +1119,9 @@ export function proyeksiTampilan(data, penempatan, opsi = {}) {
       }
       const slotMulai = slotPeta.get(k.slot_mulai_id);
       const slotAkhir = slotPeta.get(k.slot_ids[k.slot_ids.length - 1]);
+      const kunci = kunciUnit(k);
       return {
-        kunci: kunciUnit(k),
+        kunci,
         alokasi_id: k.alokasi_id,
         mapel_id: k.mapel_id,
         mapelNama: mapel.get(k.mapel_id)?.nama || k.mapel_id,
@@ -1001,8 +1138,8 @@ export function proyeksiTampilan(data, penempatan, opsi = {}) {
         sesi_ke: k.sesi_ke,
         jalur,
         gabungan: alokasi.get(k.alokasi_id)?.mode === "gabungan",
-        terkunci: Boolean(opsi.kunciSet?.has(kunciUnit(k))),
-        bentrok: rusak.has(kunciUnit(k)),
+        terkunci: Boolean(opsi.kunciSet?.has(kunci)),
+        bentrok: rusak.has(kunci),
         mulai: slotMulai?.mulai || "",
         selesai: slotAkhir?.selesai || "",
       };
