@@ -17,6 +17,7 @@ use bells725_core::dokumen::Dokumen;
 use bells725_core::generator::UkuranKasus;
 use bells725_core::hash::sha256_hex;
 use bells725_core::json::{self, Nilai};
+use bells725_core::kelayakan::{periksa_kelayakan, TingkatKelayakan};
 use bells725_core::model::Data;
 use bells725_core::pemeriksa::periksa_penempatan;
 use bells725_core::sinkron::ringkas_diff;
@@ -108,6 +109,31 @@ fn masalah_ke_json(data: &Data) -> (Nilai, bool) {
     (Nilai::Larik(daftar), galat)
 }
 
+/// Temuan kelayakan sebagai JSON berkode stabil (i18n di antarmuka).
+fn kelayakan_ke_json(data: &Data) -> Nilai {
+    Nilai::Larik(
+        periksa_kelayakan(data)
+            .iter()
+            .map(|t| {
+                objek(vec![
+                    (
+                        "tingkat",
+                        teks(match t.tingkat {
+                            TingkatKelayakan::Mustahil => "mustahil",
+                            TingkatKelayakan::Peringatan => "peringatan",
+                        }),
+                    ),
+                    ("kode", teks(t.kode)),
+                    ("subjek", teks(t.subjek.clone())),
+                    ("kebutuhan", angka(t.kebutuhan as u64)),
+                    ("kapasitas", angka(t.kapasitas as u64)),
+                    ("pesan", teks(t.pesan.clone())),
+                ])
+            })
+            .collect(),
+    )
+}
+
 /// Validasi teks JSON/CSV tanpa mengubah keadaan apa pun.
 pub fn validasi_teks(format: &str, isi: &str) -> Result<String, String> {
     let data = parse_format(format, isi)?;
@@ -140,12 +166,22 @@ pub fn selesaikan(
     token: TokenBatal,
     mut progres: impl FnMut(&ProgresSolver) -> bool,
 ) -> Result<String, String> {
-    let data = data_dari_teks_json(teks_json)?;
+    // Teks dapat berupa dokumen kanonis: penempatan terkunci (kunci
+    // sel) ikut dihormati solver. Data polos lama = tanpa kunci.
+    let dokumen = dokumen_dari_teks(teks_json)?;
+    let data = dokumen.data.clone();
+    let terkunci: Vec<_> = dokumen
+        .penempatan
+        .iter()
+        .filter(|p| dokumen.kunci.contains(&bells725_core::dokumen::kunci_unit(p)))
+        .cloned()
+        .collect();
     let konfigurasi = KonfigurasiSolver {
         batas_node: 5_000_000,
         batas_waktu: Some(Duration::from_secs(batas_waktu_detik.clamp(1, 300))),
         token_batal: Some(token),
         interval_progres: 200,
+        penempatan_terkunci: terkunci,
     };
     let mulai = Instant::now();
     let hasil = selesaikan_dengan_progres(&data, &konfigurasi, &mut progres);
@@ -169,6 +205,7 @@ pub fn selesaikan(
             ]),
         ),
         ("masalah_validasi", masalah_validasi),
+        ("kelayakan", kelayakan_ke_json(&data)),
     ])))
 }
 
@@ -215,6 +252,10 @@ pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Resul
     let sekarang = data_dari_teks_json(teks_json_sekarang)?;
     let diff = ringkas_diff(&sekarang, &baru);
     let (masalah, galat) = masalah_ke_json(&baru);
+    let kunci_baru = match &dokumen_baru {
+        Some(d) => daftar_teks(&d.kunci),
+        None => Nilai::Larik(Vec::new()),
+    };
     let (penempatan_baru, parsial_baru, hash_baru) = match &dokumen_baru {
         Some(d) => (
             Nilai::Larik(
@@ -235,6 +276,8 @@ pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Resul
     Ok(json::serialisasi(&objek(vec![
         ("data_baru", json::data_ke_json(&baru)),
         ("penempatan_baru", penempatan_baru),
+        ("kunci_baru", kunci_baru),
+        ("kelayakan", kelayakan_ke_json(&baru)),
         ("parsial_baru", parsial_baru),
         ("diff", daftar_teks(&diff)),
         ("ada_galat", Nilai::Bool(galat)),
@@ -247,15 +290,17 @@ pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Resul
 /// Ekspor eksplisit dokumen yang sedang dibuka.
 /// - `dokumen`: dokumen kanonis utuh (data + penempatan + revisi + hash);
 /// - `json`: data induk saja (skema inti lama);
-/// - `csv`: data induk ber-seksi.
+/// - `csv`: data induk ber-seksi;
+/// - `csv-matriks`: matriks jadwal dari proyeksi yang sama dengan grid.
 pub fn ekspor_teks(format: &str, teks_json: &str) -> Result<String, String> {
     let dokumen = dokumen_dari_teks(teks_json)?;
     match format {
         "dokumen" => Ok(dokumen.ke_teks()),
         "json" => Ok(json::serialisasi(&json::data_ke_json(&dokumen.data))),
         "csv" => Ok(csv::data_ke_csv(&dokumen.data)),
+        "csv-matriks" => Ok(csv::matriks_ke_csv(&dokumen.data, &dokumen.penempatan)),
         lain => Err(format!(
-            "format tidak dikenal: {lain} (pakai dokumen, json, atau csv)"
+            "format tidak dikenal: {lain} (pakai dokumen, json, csv, atau csv-matriks)"
         )),
     }
 }
@@ -280,6 +325,7 @@ pub fn validasi_dokumen(teks_json: &str) -> Result<String, String> {
             angka(laporan.total_bobot_lunak as u64),
         ),
         ("hash", teks(dokumen.hash_isi())),
+        ("kelayakan", kelayakan_ke_json(&dokumen.data)),
     ])))
 }
 
@@ -365,6 +411,7 @@ pub fn muat_draf(folder: &Path, nama: &str) -> Result<String, String> {
         ),
         ("revisi", angka(dokumen.revisi)),
         ("parsial", Nilai::Bool(dokumen.parsial)),
+        ("kunci", daftar_teks(&dokumen.kunci)),
         ("hash", teks(dokumen.hash_isi())),
         ("ringkasan", ringkasan(&dokumen.data)),
         ("sumber", teks(format!("draf lokal \"{}\"", nama.trim()))),
@@ -710,6 +757,54 @@ mod tests {
             Some(jumlah)
         );
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn solver_menghormati_kunci_dan_ekspor_matriks() {
+        // Susun, kunci satu kartu, susun ulang dari dokumen: posisi
+        // terkunci wajib dipertahankan persis.
+        let hasil = json::parse(
+            &selesaikan(&data_dummy_json(), 10, TokenBatal::baru(), |_| true).unwrap(),
+        )
+        .unwrap();
+        let mut dokumen = Dokumen::baru(contoh::dummy());
+        dokumen.penempatan = hasil
+            .get("hasil")
+            .and_then(|h| h.get("penempatan"))
+            .and_then(|p| p.larik())
+            .unwrap()
+            .iter()
+            .map(|p| json::penempatan_dari_json(p).unwrap())
+            .collect();
+        let terkunci = dokumen.penempatan[0].clone();
+        dokumen.kunci = vec![bells725_core::dokumen::kunci_unit(&terkunci)];
+        let hasil2 = json::parse(
+            &selesaikan(&dokumen.ke_teks(), 10, TokenBatal::baru(), |_| true).unwrap(),
+        )
+        .unwrap();
+        let penempatan2: Vec<_> = hasil2
+            .get("hasil")
+            .and_then(|h| h.get("penempatan"))
+            .and_then(|p| p.larik())
+            .unwrap()
+            .iter()
+            .map(|p| json::penempatan_dari_json(p).unwrap())
+            .collect();
+        assert!(penempatan2.contains(&terkunci));
+        assert!(hasil2.get("kelayakan").is_some());
+        // Ekspor matriks: kepala hari + baris urutan.
+        let matriks = ekspor_teks("csv-matriks", &dokumen.ke_teks()).unwrap();
+        assert!(matriks.starts_with("urutan,mulai,selesai,jenis,Senin,"));
+        assert!(matriks.lines().count() > 5);
+        // Impor dokumen membawa kunci untuk konfirmasi manusia.
+        let kering = json::parse(
+            &impor_dry_run("json", &dokumen.ke_teks(), &data_dummy_json()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            kering.get("kunci_baru").and_then(|k| k.larik()).map(|k| k.len()),
+            Some(1)
+        );
     }
 
     #[test]

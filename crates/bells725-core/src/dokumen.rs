@@ -14,7 +14,7 @@
 //! formulir) yang menghasilkan perintah yang sama.
 //!
 //! Hash isi adalah SHA-256 atas serialisasi kanonis
-//! `{data, parsial, penempatan}` dengan penempatan terurut kunci unit.
+//! `{data, kunci, parsial, penempatan}` dengan penempatan terurut kunci unit.
 //! Revisi dan status validator tidak ikut di-hash: revisi adalah
 //! penghitung versi dokumen, status adalah putusan turunan. Bentuk
 //! kanonis adalah kontrak lintas bahasa dengan antarmuka
@@ -25,9 +25,11 @@ use crate::json::{self, Nilai};
 use crate::model::{Data, Penempatan};
 use std::collections::BTreeSet;
 
-/// Versi skema dokumen kanonis (pembungkus data + penempatan).
-/// Berbeda dari `versi_skema` data induk di dalam `data`.
-pub const VERSI_SKEMA_DOKUMEN: u32 = 1;
+/// Versi skema dokumen kanonis (pembungkus data + penempatan + kunci).
+/// Berbeda dari `versi_skema` data induk di dalam `data`. Versi 1
+/// (tanpa kunci sel) tetap dibaca dan dimigrasikan; penulisan selalu
+/// versi ini.
+pub const VERSI_SKEMA_DOKUMEN: u32 = 2;
 
 /// Putusan validator independen terakhir atas penempatan dokumen.
 /// `None` pada dokumen berarti belum pernah divalidasi; antarmuka
@@ -51,6 +53,10 @@ pub struct Dokumen {
     /// jadwal jadi. Label ini ikut tersimpan agar tidak hilang.
     pub parsial: bool,
     pub status_validator: Option<StatusValidator>,
+    /// Kunci unit penempatan yang dikunci pengguna (kunci sel Fase 2):
+    /// solver dan pindah manual wajib menghormatinya. Terurut unik;
+    /// kunci yang unitnya tidak ada di penempatan adalah galat baca.
+    pub kunci: Vec<String>,
 }
 
 /// Kunci unit stabil satu penempatan: alokasi + peserta + sesi.
@@ -76,6 +82,7 @@ impl Dokumen {
             penempatan: Vec::new(),
             parsial: false,
             status_validator: None,
+            kunci: Vec::new(),
         }
     }
 
@@ -91,6 +98,10 @@ impl Dokumen {
         Nilai::Objek(vec![
             ("data".into(), json::data_ke_json(&self.data)),
             ("parsial".into(), Nilai::Bool(self.parsial)),
+            (
+                "kunci".into(),
+                Nilai::Larik(self.kunci.iter().cloned().map(Nilai::Teks).collect()),
+            ),
             (
                 "penempatan".into(),
                 Nilai::Larik(
@@ -127,6 +138,10 @@ impl Dokumen {
             ),
             ("revisi".into(), Nilai::Angka(self.revisi as f64)),
             ("parsial".into(), Nilai::Bool(self.parsial)),
+            (
+                "kunci".into(),
+                Nilai::Larik(self.kunci.iter().cloned().map(Nilai::Teks).collect()),
+            ),
             ("status_validator".into(), status),
             ("data".into(), json::data_ke_json(&self.data)),
             (
@@ -160,7 +175,7 @@ impl Dokumen {
         };
         if let Some(versi) = nilai.get("versi_skema_dokumen") {
             match versi.u32() {
-                Some(v) if v == VERSI_SKEMA_DOKUMEN => {}
+                Some(1) | Some(VERSI_SKEMA_DOKUMEN) => {}
                 _ => {
                     return Err(format!(
                         "versi_skema_dokumen tidak didukung (dokumen ini versi {VERSI_SKEMA_DOKUMEN})"
@@ -210,12 +225,36 @@ impl Dokumen {
                 penempatan.push(p);
             }
         }
+        // Kunci sel (v2): daftar kunci unit terurut unik, semuanya
+        // harus menunjuk penempatan yang ada. V1 tanpa medan ini
+        // dimigrasikan menjadi tanpa kunci.
+        let mut kunci: Vec<String> = Vec::new();
+        if let Some(daftar) = nilai.get("kunci") {
+            let larik = daftar.larik().ok_or("dokumen: 'kunci' harus larik")?;
+            let unit_ada: BTreeSet<String> = penempatan.iter().map(kunci_unit).collect();
+            for item in larik {
+                let k = item
+                    .teks()
+                    .ok_or("dokumen: 'kunci' harus berisi teks kunci unit")?
+                    .to_string();
+                if !unit_ada.contains(&k) {
+                    return Err(format!(
+                        "dokumen: kunci menunjuk unit yang tidak terpasang ({})",
+                        k.replace('\u{1}', " + ")
+                    ));
+                }
+                kunci.push(k);
+            }
+            kunci.sort();
+            kunci.dedup();
+        }
         let dokumen = Dokumen {
             revisi,
             data,
             penempatan,
             parsial,
             status_validator,
+            kunci,
         };
         if let Some(hash_tersimpan) = nilai.get("hash").and_then(|v| v.teks()) {
             if hash_tersimpan != dokumen.hash_isi() {
@@ -328,13 +367,39 @@ mod tests {
         let dokumen = dokumen_dummy_tersusun();
         assert_eq!(
             dokumen.hash_isi(),
-            "33162d5cfc06660ce587037f661bf9966f00bacebf4eff1c2bba3a4d950858c0"
+            "f137d57c5f66b952ca2f6dbc47743365a86cc495b9ad41d3c3ee242c44ba8244"
         );
         let kosong = Dokumen::baru(contoh::dummy());
         assert_eq!(
             kosong.hash_isi(),
-            "b378942b43ae88e9a0220e3413914ed825914471da52b3312d9c70268d77cf59"
+            "6218db89eb5d916e4e2b8db063a511e5587ca84068ebae2548ef253df0925136"
         );
+    }
+
+    #[test]
+    fn kunci_sel_tersimpan_dan_v1_dimigrasikan() {
+        let mut dokumen = dokumen_dummy_tersusun();
+        dokumen.kunci = vec![kunci_unit(&dokumen.penempatan[0])];
+        let dimuat = Dokumen::dari_teks(&dokumen.ke_teks()).unwrap();
+        assert_eq!(dimuat.kunci, dokumen.kunci);
+        assert_eq!(dimuat.hash_isi(), dokumen.hash_isi());
+        // Kunci menunjuk unit asing ditolak.
+        let mut rusak = dokumen.clone();
+        rusak.kunci = vec!["asing\u{1}R1\u{1}0".into()];
+        assert!(Dokumen::dari_json(&rusak.ke_json()).is_err());
+        // Bentuk v1 (tanpa medan kunci, versi 1) tetap terbaca.
+        let mut nilai = dokumen.ke_json();
+        if let Nilai::Objek(pasangan) = &mut nilai {
+            pasangan.retain(|(k, _)| k != "kunci" && k != "hash");
+            for (k, v) in pasangan.iter_mut() {
+                if k == "versi_skema_dokumen" {
+                    *v = Nilai::Angka(1.0);
+                }
+            }
+        }
+        let migrasi = Dokumen::dari_json(&nilai).unwrap();
+        assert!(migrasi.kunci.is_empty());
+        assert_eq!(migrasi.penempatan.len(), dokumen.penempatan.len());
     }
 
     #[test]

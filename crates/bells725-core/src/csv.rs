@@ -762,6 +762,102 @@ pub fn penempatan_ke_csv(penempatan: &[Penempatan]) -> String {
     tulis_tabel(&baris)
 }
 
+/// Matriks jadwal CSV dari proyeksi yang sama dengan grid/cetak:
+/// baris urutan slot, kolom hari, sel berisi kartu yang mulai pada
+/// slot itu ("Mapel (Peserta; Guru; Ruang)", kartu sejajar dipisah
+/// " | "). Cermin persis `csvMatriks` di app/ui/logic.mjs; uji
+/// kesetaraan membandingkan sel per sel.
+pub fn matriks_ke_csv(data: &crate::model::Data, penempatan: &[Penempatan]) -> String {
+    use crate::model::JenisSlot;
+    let hari = data.hari_terurut();
+    let nama = |daftar: &[(&String, &String)], id: &str| -> String {
+        daftar
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, n)| (*n).clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let mapel: Vec<(&String, &String)> =
+        data.mapel.iter().map(|m| (&m.id, &m.nama)).collect();
+    let guru: Vec<(&String, &String)> = data.guru.iter().map(|g| (&g.id, &g.nama)).collect();
+    let ruang: Vec<(&String, &String)> =
+        data.ruang.iter().map(|r| (&r.id, &r.nama)).collect();
+    let peserta_nama = |id: &str| -> String {
+        data.rombel
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.nama.clone())
+            .or_else(|| {
+                data.kelompok
+                    .iter()
+                    .find(|k| k.id == id)
+                    .map(|k| k.nama.clone())
+            })
+            .unwrap_or_else(|| id.to_string())
+    };
+    let urutan_maks = data.slot.iter().map(|s| s.urutan).max().unwrap_or(0);
+    let mut kepala = vec![
+        "urutan".to_string(),
+        "mulai".to_string(),
+        "selesai".to_string(),
+        "jenis".to_string(),
+    ];
+    kepala.extend(hari.iter().map(|h| h.nama.clone()));
+    let mut baris = vec![kepala];
+    for urutan in 1..=urutan_maks {
+        // Jam/jenis acuan dari hari pertama yang punya urutan ini.
+        let acuan = hari
+            .iter()
+            .find_map(|h| data.slot_hari(&h.id).into_iter().find(|s| s.urutan == urutan));
+        let mut sel = vec![
+            urutan.to_string(),
+            acuan.map(|s| s.mulai.clone()).unwrap_or_default(),
+            acuan.map(|s| s.selesai.clone()).unwrap_or_default(),
+            acuan
+                .map(|s| s.jenis.as_str().to_string())
+                .unwrap_or_default(),
+        ];
+        for h in &hari {
+            let slot_mulai = data
+                .slot_hari(&h.id)
+                .into_iter()
+                .find(|s| s.urutan == urutan && s.jenis == JenisSlot::Belajar);
+            let isi = match slot_mulai {
+                None => String::new(),
+                Some(slot) => {
+                    let mut kartu: Vec<String> = penempatan
+                        .iter()
+                        .filter(|p| p.hari_id == h.id && p.slot_mulai_id == slot.id)
+                        .map(|p| {
+                            let mut bagian = vec![
+                                p.peserta
+                                    .iter()
+                                    .map(|x| peserta_nama(x))
+                                    .collect::<Vec<_>>()
+                                    .join(" + "),
+                                p.guru_ids
+                                    .iter()
+                                    .map(|g| nama(&guru, g))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                            ];
+                            if let Some(r) = &p.ruang_id {
+                                bagian.push(nama(&ruang, r));
+                            }
+                            format!("{} ({})", nama(&mapel, &p.mapel_id), bagian.join("; "))
+                        })
+                        .collect();
+                    kartu.sort();
+                    kartu.join(" | ")
+                }
+            };
+            sel.push(isi);
+        }
+        baris.push(sel);
+    }
+    tulis_tabel(&baris)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

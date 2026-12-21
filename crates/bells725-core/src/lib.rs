@@ -11,6 +11,7 @@ pub mod csv;
 pub mod generator;
 pub mod hash;
 pub mod json;
+pub mod kelayakan;
 pub mod model;
 pub mod pemeriksa;
 pub mod sinkron;

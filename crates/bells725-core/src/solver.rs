@@ -48,6 +48,10 @@ pub struct KonfigurasiSolver {
     pub token_batal: Option<TokenBatal>,
     /// Callback progres dipanggil tiap sekian node (0 = hanya awal/akhir).
     pub interval_progres: u64,
+    /// Penempatan terkunci (kunci sel Fase 2): unit yang disebut hanya
+    /// boleh mendarat persis di posisi/ruang ini. Kunci yang tidak
+    /// cocok dengan unit alokasi adalah galat jujur, bukan diabaikan.
+    pub penempatan_terkunci: Vec<Penempatan>,
 }
 
 impl Default for KonfigurasiSolver {
@@ -57,6 +61,7 @@ impl Default for KonfigurasiSolver {
             batas_waktu: None,
             token_batal: None,
             interval_progres: 1_000,
+            penempatan_terkunci: Vec::new(),
         }
     }
 }
@@ -1149,6 +1154,60 @@ pub fn selesaikan_dengan_progres(
     let mut units = kembangkan_unit(data);
     let mut kandidat: Vec<Vec<Kandidat>> = units.iter().map(|u| kandidat_unit(data, u)).collect();
 
+    // Kunci sel: saring kandidat unit terkunci menjadi tepat posisi
+    // terkuncinya. Kunci asing/tidak cocok menghentikan solver dengan
+    // alasan tertulis agar pengguna membuka kunci atau memperbaikinya.
+    if !konfigurasi.penempatan_terkunci.is_empty() {
+        let mut galat_kunci: Vec<String> = Vec::new();
+        for terkunci in &konfigurasi.penempatan_terkunci {
+            let posisi = units.iter().position(|u| {
+                data.alokasi[u.alokasi_idx].id == terkunci.alokasi_id
+                    && u.peserta == terkunci.peserta
+                    && u.sesi_ke == terkunci.sesi_ke
+                    && u.panjang == terkunci.panjang
+            });
+            match posisi {
+                None => galat_kunci.push(format!(
+                    "kunci sel alokasi {} sesi {} tidak cocok dengan unit alokasi saat ini; buka kunci atau perbaiki alokasinya",
+                    terkunci.alokasi_id, terkunci.sesi_ke
+                )),
+                Some(idx) => {
+                    let cocok: Vec<Kandidat> = kandidat[idx]
+                        .iter()
+                        .filter(|k| {
+                            k.hari_id == terkunci.hari_id
+                                && k.slot_mulai_id == terkunci.slot_mulai_id
+                                && k.slot_ids == terkunci.slot_ids
+                                && k.ruang_id == terkunci.ruang_id
+                        })
+                        .cloned()
+                        .collect();
+                    if cocok.is_empty() {
+                        galat_kunci.push(format!(
+                            "kunci sel alokasi {} sesi {} menunjuk slot/ruang yang bukan kandidat sah; buka kunci atau pindahkan kartunya",
+                            terkunci.alokasi_id, terkunci.sesi_ke
+                        ));
+                    } else {
+                        kandidat[idx] = cocok;
+                    }
+                }
+            }
+        }
+        if !galat_kunci.is_empty() {
+            return Hasil {
+                status: StatusHasil::Gagal,
+                penempatan: Vec::new(),
+                penempatan_parsial: true,
+                pelanggaran_lunak: Vec::new(),
+                total_bobot_lunak: 0,
+                node: 0,
+                backtrack: 0,
+                alasan_gagal: galat_kunci,
+                masalah_validasi: masalah,
+            };
+        }
+    }
+
     // Unit paling terkendala lebih dulu; unit yang terikat aturan
     // mulai_bersamaan/berurutan didahulukan agar pasangannya cepat terkunci.
     let terikat = |unit: &Unit| -> bool {
@@ -1766,6 +1825,38 @@ mod tests {
         assert!(h.penempatan_parsial);
         assert_eq!(total_unit, 6);
         assert!(panggilan >= 3);
+    }
+
+    #[test]
+    fn kunci_sel_dihormati_solver() {
+        let mut d = data_dasar();
+        d.alokasi
+            .push(alokasi("A1", "G1", &["R1"], 2, 0, ModeAlokasi::Terpisah));
+        let awal = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(awal.status, StatusHasil::Berhasil);
+        // Kunci sesi 0 pada posisinya; solver ulang wajib mempertahankannya.
+        let terkunci = awal.penempatan[0].clone();
+        let h = selesaikan(
+            &d,
+            &KonfigurasiSolver {
+                penempatan_terkunci: vec![terkunci.clone()],
+                ..KonfigurasiSolver::default()
+            },
+        );
+        assert_eq!(h.status, StatusHasil::Berhasil);
+        assert!(h.penempatan.contains(&terkunci));
+        // Kunci asing ditolak jujur, tidak diabaikan.
+        let mut asing = terkunci.clone();
+        asing.sesi_ke = 99;
+        let h = selesaikan(
+            &d,
+            &KonfigurasiSolver {
+                penempatan_terkunci: vec![asing],
+                ..KonfigurasiSolver::default()
+            },
+        );
+        assert_eq!(h.status, StatusHasil::Gagal);
+        assert!(h.alasan_gagal[0].contains("kunci sel"));
     }
 
     #[test]
