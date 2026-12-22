@@ -851,7 +851,7 @@ function renderGrid(opsi = {}) {
   const sidikStatis = [
     keadaan.bahasa, keadaan.dataDummy,
     hariTampil.map((h) => [
-      h.id, namaTampil(h.nama), h.tanggal || "", h.jumlahJalur, kolomAwalHari.get(h.id),
+      h.id, namaTampil(h.nama), h.jumlahJalur, kolomAwalHari.get(h.id),
       h.slot.map((s) => `${s.urutan}:${s.jenis}`).join(","),
     ].join("\u0002")).join("\u0001"),
     slotContoh.map((s) => `${s.urutan}:${s.jenis}:${s.mulai}:${s.selesai}`).join("\u0001"),
@@ -868,9 +868,9 @@ function renderGrid(opsi = {}) {
       el.className = "sel-kepala";
       el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
       el.style.gridRow = "1";
-      el.textContent = hari.tanggal
-        ? `${namaTampil(hari.nama)} · ${hari.tanggal}`
-        : namaTampil(hari.nama);
+      // Kepala hari cukup nama hari; tanggal tidak ditampilkan.
+      // EN: Day headers show the day name only; no date.
+      el.textContent = namaTampil(hari.nama);
       simpul.push(el);
     }
     slotContoh.forEach((slot, i) => {
@@ -2735,7 +2735,7 @@ function htmlHalamanCetak() {
     <p class="cetak-meta">${lolosHtml(opsi.meta)}</p>
     ${opsi.parsial ? `<p class="cetak-parsial">${lolosHtml(t("cetak.parsial"))}</p>` : ""}
     <table><thead><tr><th>${lolosHtml(t("jadwal.jam"))}</th>${hal.hari.map((h) =>
-      `<th>${lolosHtml(namaTampil(h.nama))}${h.tanggal ? ` · ${lolosHtml(h.tanggal)}` : ""}</th>`).join("")}</tr></thead>
+      `<th>${lolosHtml(namaTampil(h.nama))}</th>`).join("")}</tr></thead>
     <tbody>${hal.baris.map((b) => `<tr class="${b.jenis === "istirahat" ? "istirahat" : ""}">
       <td><strong>${b.jenis === "istirahat" ? "—" : b.urutan}</strong> ${lolosHtml(b.mulai)}–${lolosHtml(b.selesai)}</td>
       ${b.sel.map((sel) => `<td>${lolosHtml(sel)}</td>`).join("")}</tr>`).join("")}</tbody></table>

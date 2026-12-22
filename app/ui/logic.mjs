@@ -2075,7 +2075,7 @@ export function pdfJadwal(data, penempatan, opsi = {}) {
       });
       y += tinggi;
     };
-    gambarBaris([teks.jam || "Time", ...hal.hari.map((h) => h.nama + (h.tanggal ? ` ${h.tanggal}` : ""))],
+    gambarBaris([teks.jam || "Time", ...hal.hari.map((h) => h.nama)],
       20, true, hitamPutih ? "0.92 g" : "0.85 0.90 0.96 rg");
     for (const b of hal.baris) {
       const isiSel = [`${b.jenis === "istirahat" ? "-" : b.urutan} ${b.mulai}-${b.selesai}`, ...b.sel];

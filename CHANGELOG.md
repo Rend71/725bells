@@ -4,6 +4,8 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Tanggal dihapus dari kepala kolom hari grid, cetak, dan PDF
+  (cukup Senin, Selasa, dst); tanggal pengecualian tetap di data.
 - Tombol ciutkan/bentangkan menu sidebar di layar lebar (Ctrl+\\),
   pilihan diingat selama sesi, agar jadwal memakai lebar penuh.
 - Scroll sentuh area jadwal tidak terkunci lagi: ketuk-pindah pola

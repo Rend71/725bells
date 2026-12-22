@@ -4,6 +4,8 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- Dates removed from day-column headers in the grid, print, and
+  PDF (just Monday, Tuesday, etc.); exception dates stay in data.
 - Collapse/expand button for the sidebar menu on wide screens
   (Ctrl+\\), remembered for the session, so the timetable uses
   the full width.
