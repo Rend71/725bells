@@ -2,6 +2,27 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
+
+- Scroll sentuh area jadwal tidak terkunci lagi: ketuk-pindah pola
+  utama ponsel, seret sentuh hanya dari pegangan kartu ≥44px
+  (`touch-action:none` di pegangan saja), tekan-tahan sentuh dicabut,
+  mouse/pena desktop tetap. Header ringkas dengan safe-area status
+  bar, subtab Editor/Susun/Data di ponsel, detail kartu ringkas
+  menempel di atas nav, tabel min-width + kolom pertama sticky,
+  benchmark ponsel sebagai kartu.
+- Impor aSc tanpa XML: Excel Contracts (sheet Teachers/Subjects/
+  Classes/Classrooms/Lessons/Contracts), tempel/berkas TSV-CSV
+  panjang dan grid, PDF cetak berlapis teks berbentuk tabel, dan
+  XML aSc 2012 untuk lisensi/versi online. Dry-run diff +
+  konfirmasi manusia; kartu hasil impor terkunci secara bawaan.
+  Berkas `.roz` dideteksi dan ditolak dengan pesan jujur + petunjuk
+  jalur Excel/PDF, tidak ditebak.
+- Perbaikan bug simulasi: impor massal menolak rujukan hantu,
+  dokumen `null`/`[]` ditolak berkode (bukan jadwal kosong diam),
+  alokasi tanpa peserta/rujukan hantu mustahil di kelayakan,
+  kunci i18n `entitas.aturan` ditambah, galat muat server manusiawi.
+
 ## Belum dirilis — versi build debug Android
 
 - Setiap build CI Android mendapat versionName terbedakan

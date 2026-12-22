@@ -2,6 +2,29 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — phone + aSc import (22 December 2026)
+
+- Touch scrolling over the timetable is no longer locked:
+  tap-to-move is the main phone pattern, touch dragging starts only
+  from the ≥44px card handle (`touch-action:none` on the handle
+  only), touch press-and-hold is removed, desktop mouse/pen is
+  unchanged. Compact header with status-bar safe area, Editor/Build/
+  Data subtabs on phones, compact card detail stuck above the nav,
+  tables with min-width + sticky first column, phone benchmark as
+  cards.
+- aSc import without XML: Excel Contracts (Teachers/Subjects/
+  Classes/Classrooms/Lessons/Contracts sheets), pasted/file TSV-CSV
+  long format and grids, text-layer print PDFs in table form, and
+  aSc 2012 XML for a licence/online version. Dry-run diff + human
+  confirmation; imported cards are locked by default. `.roz` files
+  are detected and honestly refused with Excel/PDF guidance, never
+  guessed.
+- Simulation bug fixes: bulk import rejects ghost references,
+  `null`/`[]` documents are rejected with a code (not a silent empty
+  timetable), allocations without participants or with ghost
+  references are impossible in feasibility checks, the
+  `entitas.aturan` i18n key exists, server-load errors are human.
+
 ## Unreleased — Android debug build versioning
 
 - Every Android CI build gets a distinguishable versionName
