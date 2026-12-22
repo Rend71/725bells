@@ -225,6 +225,27 @@
         </div>
         <div id="hasil-impor" class="catatan" data-i18n="data.belumDiperiksa">Belum ada berkas diperiksa.</div>
       </div>
+      <div class="kartu-panel" id="panel-asc">
+        <h2 data-i18n="asc.judul">Impor dari aSc Timetables (dry-run)</h2>
+        <p class="catatan" data-i18n="asc.catatan">Excel Contracts, tempel TSV/CSV, PDF teks, atau XML aSc 2012. Diff dulu, terapkan atas konfirmasi.</p>
+        <div class="baris-form">
+          <label><span data-i18n="asc.berkas">Berkas aSc (.xlsx/.pdf/.xml/.csv/.tsv)</span>
+            <input id="asc-berkas" type="file" accept=".xlsx,.pdf,.xml,.csv,.tsv,.txt,.roz">
+          </label>
+        </div>
+        <label class="label-tempel"><span data-i18n="asc.tempel">Atau tempel tabel grid/TSV dari Excel</span>
+          <textarea id="asc-tempel" rows="5" spellcheck="false" data-i18n-placeholder="asc.tempelPlaceholder" placeholder="hari&#9;jam&#9;rombel&#9;mapel&#9;guru&#9;ruang"></textarea>
+        </label>
+        <label class="centang"><input id="asc-ganti-semua" type="checkbox" checked>
+          <span data-i18n="asc.gantiSemua">Ganti seluruh data + jadwal dengan hasil impor</span></label>
+        <label class="centang"><input id="asc-kunci" type="checkbox" checked>
+          <span data-i18n="asc.kunci">Kunci kartu hasil impor (solver tidak menggesernya)</span></label>
+        <div class="baris-form">
+          <button id="asc-periksa" class="tombol" type="button" data-i18n="asc.periksa">Periksa &amp; bandingkan</button>
+          <button id="asc-terapkan" class="tombol tombol-utama" type="button" disabled data-i18n="asc.terapkan">Terapkan impor aSc</button>
+        </div>
+        <div id="asc-hasil" aria-live="polite"></div>
+      </div>
       <div class="kartu-panel">
         <h2 data-i18n="data.ekspor">Ekspor eksplisit</h2>
         <div class="baris-form">

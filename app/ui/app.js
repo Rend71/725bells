@@ -61,6 +61,7 @@ import {
   terjemahkanPesanRust,
 } from "./i18n.mjs";
 import { VERSI_BUILD } from "./build-version.mjs";
+import { rencanaImporAsc, uraiBerkasAsc, uraiTeksAsc } from "./asc.mjs";
 
 document.querySelectorAll("#versi-build, #versi-build-profil").forEach((el) => { el.textContent = VERSI_BUILD; });
 const tauri = window.__TAURI__?.core;
@@ -95,6 +96,7 @@ const keadaan = {
   suntingId: null,
   hapusTertunda: null,
   imporMassalTertunda: null,
+  ascTertunda: null,
   autosaveAktif: false,
   autosaveTimer: null,
   statusAutosave: null,
@@ -2463,6 +2465,79 @@ $$("[data-benchmark]").forEach((tombol) =>
     }
   }),
 );
+
+// --- Impor aSc: dry-run diff, terapkan hanya atas konfirmasi manusia --------
+// EN: aSc import: dry-run diff, applied only on human confirmation.
+function renderAscHasil() {
+  const el = $("#asc-hasil");
+  const tertunda = keadaan.ascTertunda;
+  if (!tertunda) { el.innerHTML = ""; return; }
+  if (tertunda.galat) {
+    el.innerHTML = `<p class="spanduk spanduk-awas">${lolosHtml(galatTampil(tertunda.galat))}</p>`;
+    return;
+  }
+  const { rencana } = tertunda;
+  const d = rencana.diff;
+  const baru = Object.entries(d.entitasBaru)
+    .flatMap(([jenis, daftar]) => daftar.map((nama) => `${t(`entitas.${jenis}`)}: ${nama}`));
+  el.innerHTML = `
+    <p>${lolosHtml(t("asc.hasil", {
+      sumber: d.sumber, alokasi: d.alokasi, kartu: d.kartuImpor,
+      tambah: d.penempatanTambah, hapus: d.penempatanHapus,
+      sama: d.penempatanSama, bentrok: d.bentrok,
+    }))}</p>
+    <p class="catatan">${lolosHtml(baru.length
+      ? t("asc.entitasBaru", { daftar: baru.join("; ") })
+      : t("asc.tidakAdaEntitasBaru"))}</p>
+    ${rencana.peringatan.map((k) =>
+      `<p class="spanduk spanduk-awas">⚠ ${lolosHtml(t(k))}</p>`).join("")}
+    ${rencana.galat.map((k) =>
+      `<p class="spanduk spanduk-bahaya">✗ ${lolosHtml(t(k))}</p>`).join("")}`;
+}
+$("#asc-periksa").addEventListener("click", async () => {
+  try {
+    const berkas = $("#asc-berkas").files[0];
+    const tempel = $("#asc-tempel").value.trim();
+    let hasilAsc;
+    if (berkas) {
+      hasilAsc = await uraiBerkasAsc(new Uint8Array(await berkas.arrayBuffer()), berkas.name);
+    } else if (tempel) {
+      hasilAsc = uraiTeksAsc(tempel);
+    } else {
+      spanduk("awas", "data.pilihBerkas");
+      return;
+    }
+    const rencana = rencanaImporAsc(dataAktif(), penempatanAktif(), hasilAsc, {
+      gantiSemua: $("#asc-ganti-semua").checked,
+      kunci: $("#asc-kunci").checked,
+    });
+    keadaan.ascTertunda = { rencana };
+    $("#asc-terapkan").disabled = rencana.adaGalat;
+  } catch (e) {
+    keadaan.ascTertunda = { galat: String(e?.message || e) };
+    $("#asc-terapkan").disabled = true;
+  }
+  renderAscHasil();
+});
+$("#asc-terapkan").addEventListener("click", () => {
+  const tertunda = keadaan.ascTertunda;
+  if (!tertunda?.rencana || tertunda.rencana.adaGalat) return;
+  const { rencana } = tertunda;
+  keadaan.ascTertunda = null;
+  $("#asc-terapkan").disabled = true;
+  keadaan.dataDummy = false;
+  const hasil = jalankanPerintah({
+    jenis: "ganti-data", data: rencana.dataBaru,
+    penempatan: rencana.penempatanBaru, parsial: false,
+    kunci: rencana.kunciBaru,
+  });
+  renderAscHasil();
+  segarkanOpsiCetak();
+  if (hasil.ok) {
+    toast("sukses", "asc.diterapkan", {}, { urungkan: true });
+    tampilView(rencana.penempatanBaru.length ? "jadwal" : "alokasi");
+  }
+});
 
 // --- Data: impor/ekspor/draf -------------------------------------------------
 // EN: Data: import/export/drafts.
