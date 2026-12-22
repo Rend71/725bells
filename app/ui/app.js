@@ -921,7 +921,8 @@ function renderGrid(opsi = {}) {
         catatan.mapelNama !== kartu.mapelNama ||
         !samaDaftar(catatan.pesertaNama, kartu.pesertaNama) ||
         !samaDaftar(catatan.guruNama, kartu.guruNama) ||
-        catatan.ruangNama !== (kartu.ruangNama || "");
+        catatan.ruangNama !== (kartu.ruangNama || "") ||
+        catatan.terkunciIsi !== kartu.terkunci;
       const pilBerubah =
         catatan.pilBahasa !== keadaan.bahasa || catatan.panjang !== kartu.panjang ||
         catatan.gabungan !== kartu.gabungan || catatan.bentrok !== kartu.bentrok ||
@@ -937,6 +938,7 @@ function renderGrid(opsi = {}) {
       if (isiBerubah) {
         const pil = buatPil();
         el.innerHTML = `
+        ${kartu.terkunci ? "" : '<span class="pegangan-seret" data-pegangan="1" aria-hidden="true">⠿</span>'}
         <span class="mapel">${lolosHtml(namaTampil(kartu.mapelNama))}</span>
         <span class="meta">${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</span>
         <span class="meta">${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}${kartu.ruangNama ? ` · ${lolosHtml(namaTampil(kartu.ruangNama))}` : ""}</span>
@@ -947,6 +949,7 @@ function renderGrid(opsi = {}) {
         catatan.pesertaNama = kartu.pesertaNama;
         catatan.guruNama = kartu.guruNama;
         catatan.ruangNama = kartu.ruangNama || "";
+        catatan.terkunciIsi = kartu.terkunci;
       } else if (pilBerubah) {
         const pil = buatPil();
         let barisPil = el.querySelector(".lencana-baris");
@@ -1058,6 +1061,7 @@ function renderDetail() {
     : `kosong\u0001${keadaan.bahasa}`;
   if (sidikDetailTerakhir === sidik && el.childElementCount > 0) return;
   sidikDetailTerakhir = sidik;
+  el.classList.toggle("detail-kosong", !kartu);
   if (!kartu) {
     el.innerHTML = `<h2>${lolosHtml(t("jadwal.kartuTerpilih"))}</h2><p class="catatan">${lolosHtml(t("jadwal.belumDipilih"))}</p>`;
     return;
@@ -1066,7 +1070,7 @@ function renderDetail() {
     <h2>${lolosHtml(namaTampil(kartu.mapelNama))}</h2>
     <dl class="statistik">
       <div><dt>${lolosHtml(t("detail.hari"))}</dt><dd>${lolosHtml(namaTampil(kartu.hariNama))}</dd></div>
-      <div><dt>${lolosHtml(t("detail.mulai"))}</dt><dd>${lolosHtml(t("detail.jamKe", { urutan: kartu.urutanMulai, mulai: kartu.mulai }))} · ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))}</dd></div>
+      <div><dt>${lolosHtml(t("detail.mulai"))}</dt><dd class="waktu-detail"><span class="pil">${lolosHtml(t("detail.jamKeSaja", { urutan: kartu.urutanMulai }))}</span> ${lolosHtml(t("detail.jamRentang", { mulai: kartu.mulai, selesai: kartu.selesai }))}</dd></div>
       <div><dt>${lolosHtml(t("detail.panjang"))}</dt><dd>${kartu.panjang} ${keadaan.bahasa === "en" ? "periods" : "JP"}</dd></div>
       <div><dt>${lolosHtml(t("detail.peserta"))}</dt><dd>${lolosHtml(kartu.pesertaNama.map(namaTampil).join(" + "))}</dd></div>
       <div><dt>${lolosHtml(t("detail.guru"))}</dt><dd>${lolosHtml(kartu.guruNama.map(namaTampil).join(", "))}</dd></div>
@@ -1262,10 +1266,16 @@ function jadwalkanTooltip(kunci, jangkar) {
 }
 
 // --- Pointer Events: seret mouse/sentuh/pena satu jalur ----------------------
-// Mouse/pena: ambang gerak 4 px. Sentuh: tekan-tahan 380 ms mengambil
-// kartu (gulir bebas sebelum itu); lepas tanpa bergerak = peek + detail.
+// Ponsel: ketuk-pindah pola utama; seret sentuh hanya dari pegangan
+// kartu (>=44px, touch-action:none di pegangan saja) sehingga geser di
+// badan kartu selalu menggulir halaman. Tekan-tahan sentuh dicabut.
+// Mouse/pena desktop tetap ambang gerak 4 px di seluruh kartu.
 // Esc/pointercancel membatalkan bersih.
-// EN: Pointer Events: mouse/touch/pen dragging in one path. Mouse/pen threshold 4 px; touch press-and-hold 380 ms picks up a card (free scrolling before that); release without moving is peek + detail. Esc/pointercancel cancel cleanly.
+// EN: Pointer Events: one drag path for mouse/touch/pen. On phones
+// tap-to-move is primary; touch dragging starts only from the card
+// handle (>=44px, touch-action:none on the handle only) so swiping the
+// card body always scrolls the page. Touch press-and-hold is removed.
+// Desktop mouse/pen keeps the 4px threshold anywhere on the card.
 const seret = {
   aktif: false, menunggu: false, pointerId: null, kunci: null,
   jenisPointer: null, awalX: 0, awalY: 0, timerTahan: null,
@@ -1276,7 +1286,6 @@ const seret = {
 };
 
 function bersihkanSeret() {
-  clearTimeout(seret.timerTahan);
   cancelAnimationFrame(seret.rafGulir);
   cancelAnimationFrame(seret.rafGerak);
   seret.rafGerak = null;
@@ -1397,8 +1406,15 @@ function gulirTepi() {
   const rect = seret.rectBungkus;
   const tepi = 48;
   const langkah = 14;
-  if (seret.terakhirY < rect.top + tepi) bungkus.scrollTop -= langkah;
-  else if (seret.terakhirY > rect.bottom - tepi) bungkus.scrollTop += langkah;
+  if (innerWidth <= 760) {
+    // Ponsel: halaman pemilik gulir vertikal.
+    // EN: Phone: the page owns vertical scrolling.
+    if (seret.terakhirY < tepi) window.scrollBy(0, -langkah);
+    else if (seret.terakhirY > innerHeight - tepi) window.scrollBy(0, langkah);
+  } else {
+    if (seret.terakhirY < rect.top + tepi) bungkus.scrollTop -= langkah;
+    else if (seret.terakhirY > rect.bottom - tepi) bungkus.scrollTop += langkah;
+  }
   if (seret.terakhirX < rect.left + tepi) bungkus.scrollLeft -= langkah;
   else if (seret.terakhirX > rect.right - tepi) bungkus.scrollLeft += langkah;
   seret.rafGulir = requestAnimationFrame(gulirTepi);
@@ -1466,18 +1482,12 @@ gridEl.addEventListener("pointerdown", (e) => {
   seret.awalY = e.clientY;
   seret.terakhirX = e.clientX;
   seret.terakhirY = e.clientY;
+  // Sentuh di luar pegangan bukan seret: biarkan halaman menggulir,
+  // ketuk biasa memilih kartu lewat click.
+  // EN: Touch outside the handle is not a drag: let the page scroll;
+  // a plain tap selects the card via click.
+  if (e.pointerType === "touch" && !e.target.closest?.("[data-pegangan]")) return;
   seret.menunggu = true;
-  if (e.pointerType === "touch") {
-    // Tekan-tahan: peek + ambil kartu. Gulir sebelum 380 ms membatalkan.
-    // EN: Press-and-hold: peek plus pick up the card; scrolling before 380 ms cancels.
-    seret.timerTahan = setTimeout(() => {
-      if (!seret.menunggu) return;
-      pilihKartu(seret.kunci);
-      tampilkanTooltip(seret.kunci, elemenKartu(seret.kunci));
-      mulaiSeret(e, elemenKartu(seret.kunci));
-      navigator.vibrate?.(15);
-    }, 380);
-  }
 });
 gridEl.addEventListener("pointermove", (e) => {
   if (e.pointerId !== seret.pointerId) return;
@@ -1500,16 +1510,12 @@ gridEl.addEventListener("pointermove", (e) => {
   }
   if (!seret.menunggu) return;
   const jarak = Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY);
-  if (seret.jenisPointer === "touch") {
-    if (jarak > 10) {
-      // Jari bergerak sebelum tekan-tahan: ini gulir, bukan seret.
-      // EN: Finger moved before press-and-hold: this is scrolling, not dragging.
-      clearTimeout(seret.timerTahan);
-      seret.menunggu = false;
-    }
-  } else if (jarak > 4) {
+  if (jarak > 4) {
     const elKartu = elemenKartu(seret.kunci);
-    if (elKartu) mulaiSeret(e, elKartu);
+    if (elKartu) {
+      mulaiSeret(e, elKartu);
+      if (seret.jenisPointer === "touch") navigator.vibrate?.(15);
+    }
   }
 });
 // Cegah gulir sesudah kartu sentuh terambil.
@@ -1519,7 +1525,6 @@ gridEl.addEventListener("touchmove", (e) => {
 }, { passive: false });
 gridEl.addEventListener("pointerup", (e) => {
   if (e.pointerId !== seret.pointerId) return;
-  clearTimeout(seret.timerTahan);
   if (seret.aktif) {
     // Sinkronkan target ke posisi lepas persis sebelum drop diputus.
     // EN: Sync the target to the exact release position before deciding the drop.
@@ -1529,18 +1534,6 @@ gridEl.addEventListener("pointerup", (e) => {
     seret.terakhirY = e.clientY;
     pindahGhost(e.clientX, e.clientY);
     perbaruiTargetSeret(e.clientX, e.clientY);
-    const peekSaja =
-      seret.jenisPointer === "touch" &&
-      Math.hypot(e.clientX - seret.awalX, e.clientY - seret.awalY) <= 10;
-    if (peekSaja) {
-      // Peek: detail sudah tampil, seret dibatalkan bersih.
-      // EN: Peek: detail is shown and dragging is cancelled cleanly.
-      bersihkanSeret();
-      seret.klikDitekan = true;
-      sembunyikanTooltip();
-      renderGrid({ fokusKunci: seret.kunci });
-      return;
-    }
     akhiriSeret(e, false);
   }
   seret.menunggu = false;
@@ -1548,7 +1541,6 @@ gridEl.addEventListener("pointerup", (e) => {
 });
 gridEl.addEventListener("pointercancel", (e) => {
   if (e.pointerId !== seret.pointerId) return;
-  clearTimeout(seret.timerTahan);
   if (seret.aktif) akhiriSeret(e, true);
   seret.menunggu = false;
   seret.pointerId = null;
@@ -2442,6 +2434,20 @@ if (window.__TAURI__?.event) {
   });
 }
 function renderBenchmark() {
+  const kartuEl = $("#benchmark-kartu");
+  if (kartuEl) {
+    kartuEl.innerHTML = keadaan.benchmark.length
+      ? keadaan.benchmark.map((baris) => `<article class="benchmark-satu">
+          <strong>${lolosHtml(t(`ukuran.${baris.ukuran}`))} · ${lolosHtml(statusTampil(baris.status))}</strong>
+          <dl>
+            <div><dt>${lolosHtml(t("benchmark.unit"))}</dt><dd>${baris.unit}</dd></div>
+            <div><dt>${lolosHtml(t("benchmark.node"))}</dt><dd>${baris.node}</dd></div>
+            <div><dt>${lolosHtml(t("benchmark.bobot"))}</dt><dd>${baris.bobot_lunak}</dd></div>
+            <div><dt>${lolosHtml(t("benchmark.waktu"))}</dt><dd>${baris.waktu_ms} ms</dd></div>
+            <div><dt>${lolosHtml(t("benchmark.validator"))}</dt><dd>${lolosHtml(t(baris.validator_sah ? "susun.sah" : "susun.masalah"))}${baris.validator_lengkap ? lolosHtml(t("susun.lengkap")) : ""}</dd></div>
+          </dl></article>`).join("")
+      : `<p class="catatan">${lolosHtml(t("benchmark.belum"))}</p>`;
+  }
   const tbody = $("#tabel-benchmark tbody");
   tbody.innerHTML = keadaan.benchmark.length
     ? keadaan.benchmark.map((baris) => `<tr><td>${lolosHtml(t(`ukuran.${baris.ukuran}`))}</td><td>${baris.unit}</td><td>${lolosHtml(statusTampil(baris.status))}</td><td>${baris.node}</td><td>${baris.bobot_lunak}</td><td>${baris.waktu_ms} ms</td><td>${lolosHtml(t(baris.validator_sah ? "susun.sah" : "susun.masalah"))}${baris.validator_lengkap ? lolosHtml(t("susun.lengkap")) : ""}</td></tr>`).join("")
@@ -3124,4 +3130,30 @@ async function muatAwal() {
     spanduk("bahaya", "sumber.gagalMuat", { galat: galatTampil(e) });
   }
 }
+// Subtab ponsel Editor/Susun/Data: hanya segmentasi <=760px (CSS),
+// DOM dan state form tidak dihancurkan; desktop semua panel tampil.
+// EN: Phone subtabs for Editor/Build/Data: segmentation only at
+// <=760px (CSS); DOM and form state survive; desktop shows all panels.
+$$(".subtab").forEach((nav) => {
+  const view = nav.closest(".view");
+  nav.querySelectorAll("[data-subtab]").forEach((tombol) => {
+    tombol.addEventListener("click", () => {
+      view.dataset.subtabAktif = tombol.dataset.subtab;
+      nav.querySelectorAll("[data-subtab]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === tombol)));
+    });
+  });
+});
+$$(".tabel-bungkus").forEach((el) => {
+  el.tabIndex = 0;
+  el.setAttribute("aria-label", t("tabel.geser"));
+});
+// Petunjuk: terbuka di desktop, terlipat di ponsel.
+// EN: Hint: open on desktop, folded on phones.
+const petunjukLipat = $("#petunjuk-lipat");
+const mediaPonsel = matchMedia("(max-width: 760px)");
+const sinkronPetunjuk = () => { if (petunjukLipat) petunjukLipat.open = !mediaPonsel.matches; };
+mediaPonsel.addEventListener?.("change", sinkronPetunjuk);
+sinkronPetunjuk();
+
 muatAwal();

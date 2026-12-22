@@ -2,7 +2,7 @@
 <html lang="id" data-theme="terang">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F8F9FF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07111F">
 <title>725Bells — Seven to Five Bells</title>
@@ -36,20 +36,22 @@
 
   <main class="utama">
     <header class="bilah-atas">
-      <div>
+      <div class="bilah-baris bilah-baris-utama">
         <h1 id="judul-view" data-i18n="nav.jadwal">Jadwal</h1>
-        <p class="subjudul" id="sumber-data" data-i18n="umum.memuat">Memuat…</p>
-      </div>
-      <div class="bilah-aksi">
         <div class="pemilih-bahasa" role="group" aria-label="Bahasa antarmuka" data-i18n-aria="bahasa.label">
           <button type="button" data-bahasa="id" aria-pressed="true" title="Bahasa Indonesia">ID</button>
           <button type="button" data-bahasa="en" aria-pressed="false" title="English">EN</button>
         </div>
-        <span class="lencana" id="lencana-status">—</span>
         <button id="tombol-tema-ponsel" class="tombol tombol-hantu tema-ponsel" type="button">Mode gelap</button>
-        <button id="tombol-urungkan" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.urungkan">Urungkan</button>
-        <button id="tombol-ulangi" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.ulangi">Ulangi</button>
-        <button id="tombol-susun-cepat" class="tombol tombol-utama" type="button" data-i18n="umum.susunJadwal">Susun jadwal</button>
+      </div>
+      <div class="bilah-baris bilah-baris-aksi">
+        <span class="lencana" id="lencana-status">—</span>
+        <p class="subjudul" id="sumber-data" data-i18n="umum.memuat">Memuat…</p>
+        <div class="bilah-aksi">
+          <button id="tombol-urungkan" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.urungkan">Urungkan</button>
+          <button id="tombol-ulangi" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.ulangi">Ulangi</button>
+          <button id="tombol-susun-cepat" class="tombol tombol-utama" type="button" data-i18n="umum.susunJadwal">Susun jadwal</button>
+        </div>
       </div>
     </header>
 
@@ -62,8 +64,11 @@
           <select id="filter-peserta"><option value="" data-i18n="jadwal.semuaPeserta">Semua peserta</option></select>
         </label>
         <div class="pemilih-hari" id="pemilih-hari" role="tablist" aria-label="Pilih hari" data-i18n-aria="jadwal.pilihHari"></div>
-        <p class="petunjuk"><span data-i18n="jadwal.petunjuk">Ketuk kartu lalu ketuk slot tujuan, seret kartu, atau pakai keyboard. Blok bergerak sebagai satu kesatuan.</span>
-        <span data-i18n="jadwal.petunjukKeyboard">Keyboard: panah berpindah, Enter mengambil/meletakkan kartu, Esc batal, Ctrl+Z urungkan.</span></p>
+        <details class="petunjuk-lipat" id="petunjuk-lipat">
+          <summary data-i18n="jadwal.caraMemindah">Cara memindah kartu</summary>
+          <p class="petunjuk"><span data-i18n="jadwal.petunjuk">Ketuk kartu lalu ketuk slot tujuan, seret pegangan kartu, atau pakai keyboard. Blok bergerak sebagai satu kesatuan.</span>
+          <span data-i18n="jadwal.petunjukKeyboard">Keyboard: panah berpindah, Enter mengambil/meletakkan kartu, Esc batal, Ctrl+Z urungkan.</span></p>
+        </details>
       </div>
       <div id="konfirmasi-pindah" class="konfirmasi-pindah tersembunyi" role="alertdialog" aria-labelledby="konfirmasi-judul" aria-describedby="konfirmasi-isi">
         <div>
@@ -96,13 +101,15 @@
     </section>
 
     <!-- ALOKASI --> <!-- EN: EDITOR -->
-    <section class="view" id="view-alokasi">
-      <div class="kartu-panel" id="panel-kelayakan">
+    <section class="view" id="view-alokasi" data-subtab-aktif="data">
+      <nav class="subtab" aria-label="Editor"><button type="button" data-subtab="data" aria-pressed="true" data-i18n="editor.subData">Data & form</button><button type="button" data-subtab="impor" aria-pressed="false" data-i18n="editor.subImpor">Impor massal</button><button type="button" data-subtab="matriks" aria-pressed="false" data-i18n="editor.subMatriks">Matriks & beban</button></nav>
+
+      <div class="kartu-panel" id="panel-kelayakan" data-grup="data">
         <h2 data-i18n="kelayakan.judul">Pemeriksaan kelayakan</h2>
         <p class="catatan" data-i18n="kelayakan.catatan">Syarat perlu sebelum solver.</p>
         <div id="isi-kelayakan" aria-live="polite"></div>
       </div>
-      <div class="kartu-panel" id="panel-editor">
+      <div class="kartu-panel" id="panel-editor" data-grup="data">
         <h2 data-i18n="nav.alokasi">Editor</h2>
         <p class="catatan" data-i18n="editor.catatan">Tambah, ubah, atau hapus data induk dan alokasi.</p>
         <div class="segmen" id="segmen-entitas" role="group" aria-label="Jenis data" data-i18n-aria="editor.entitasLabel"></div>
@@ -111,7 +118,7 @@
         </div>
         <form id="form-editor" aria-label="Formulir editor" data-i18n-aria="editor.formulir"></form>
       </div>
-      <div class="kartu-panel" id="panel-impor-massal">
+      <div class="kartu-panel" id="panel-impor-massal" data-grup="impor">
         <h2 data-i18n="imporMassal.judul">Impor massal per jenis data (dry-run)</h2>
         <p class="catatan" data-i18n="imporMassal.catatan">Tempel CSV/JSON atau pilih berkas.</p>
         <div class="baris-form">
@@ -135,14 +142,14 @@
         </div>
         <div id="impor-massal-hasil" aria-live="polite"></div>
       </div>
-      <div class="kartu-panel" id="panel-matriks">
+      <div class="kartu-panel" id="panel-matriks" data-grup="matriks">
         <h2 data-i18n="matriks.judul">Matriks beban guru × peserta</h2>
         <p class="catatan" id="matriks-catatan"></p>
         <div class="tabel-bungkus"><table class="tabel tabel-matriks" id="tabel-matriks"></table></div>
         <h3 data-i18n="matriks.bebanPeserta">Beban peserta melawan kapasitas</h3>
         <div class="tabel-bungkus"><table class="tabel" id="tabel-beban-peserta"></table></div>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="matriks">
         <h2 data-i18n="alokasi.daftar">Daftar alokasi</h2>
         <p class="catatan" data-i18n="alokasi.catatan">Mode gabungan berarti semua peserta belajar bersama dalam sesi yang sama. Blok 0 berarti tanpa blok.</p>
         <div class="tabel-bungkus">
@@ -152,15 +159,17 @@
           </table>
         </div>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="matriks">
         <h2 data-i18n="alokasi.bebanGuru">Beban guru</h2>
         <ul class="daftar-beban" id="daftar-beban"></ul>
       </div>
     </section>
 
     <!-- SUSUN --> <!-- EN: BUILD -->
-    <section class="view" id="view-susun">
-      <div class="kartu-panel">
+    <section class="view" id="view-susun" data-subtab-aktif="jalankan">
+      <nav class="subtab" aria-label="Susun"><button type="button" data-subtab="jalankan" aria-pressed="true" data-i18n="susun.subJalankan">Jalankan</button><button type="button" data-subtab="benchmark" aria-pressed="false" data-i18n="benchmark.judul">Benchmark dummy</button></nav>
+
+      <div class="kartu-panel" data-grup="jalankan">
         <h2 data-i18n="susun.solver">Solver di perangkat</h2>
         <p class="catatan" data-i18n="susun.catatan">Solver deterministik dari bells725-core berjalan lokal lewat perintah Tauri. Hasil parsial selalu berlabel diagnosis, bukan jadwal jadi.</p>
         <div class="baris-form">
@@ -190,7 +199,7 @@
         <dl class="statistik" id="statistik-solver"></dl>
         <div id="pelanggaran"></div>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="benchmark">
         <h2 data-i18n="benchmark.judul">Benchmark dummy</h2>
         <p class="catatan" data-i18n="benchmark.catatan">Kasus generik deterministik seed 725, diperiksa validator independen.</p>
         <div class="baris-form">
@@ -199,7 +208,8 @@
           <button class="tombol" data-benchmark="besar" type="button" data-i18n="benchmark.besar">Besar</button>
           <button class="tombol" data-benchmark="mustahil" type="button" data-i18n="benchmark.mustahil">Mustahil</button>
         </div>
-        <div class="tabel-bungkus">
+        <div class="benchmark-kartu" id="benchmark-kartu"></div>
+        <div class="tabel-bungkus tabel-benchmark-bungkus">
           <table class="tabel" id="tabel-benchmark">
             <thead><tr><th data-i18n="benchmark.ukuran">Ukuran</th><th data-i18n="benchmark.unit">Unit</th><th data-i18n="benchmark.status">Status</th><th data-i18n="benchmark.node">Node</th><th data-i18n="benchmark.bobot">Bobot lunak</th><th data-i18n="benchmark.waktu">Waktu</th><th data-i18n="benchmark.validator">Validator</th></tr></thead>
             <tbody><tr><td colspan="7" class="catatan" data-i18n="benchmark.belum">Belum dijalankan pada sesi ini.</td></tr></tbody>
@@ -209,8 +219,10 @@
     </section>
 
     <!-- DATA --> <!-- EN: DATA -->
-    <section class="view" id="view-data">
-      <div class="kartu-panel">
+    <section class="view" id="view-data" data-subtab-aktif="impor">
+      <nav class="subtab" aria-label="Data"><button type="button" data-subtab="impor" aria-pressed="true" data-i18n="data.subImpor">Impor</button><button type="button" data-subtab="ekspor" aria-pressed="false" data-i18n="data.subEkspor">Ekspor & cetak</button><button type="button" data-subtab="cermin" aria-pressed="false" data-i18n="data.subCermin">Cermin & draf</button></nav>
+
+      <div class="kartu-panel" data-grup="impor">
         <h2 data-i18n="data.impor">Impor eksplisit (dry-run)</h2>
         <p class="catatan" data-i18n="data.imporCatatan">Berkas JSON/CSV skema inti dibaca dan dibandingkan dulu. Tidak ada yang diterapkan sebelum Anda menekan Terapkan; konflik berhenti untuk keputusan manusia.</p>
         <div class="baris-form">
@@ -225,7 +237,7 @@
         </div>
         <div id="hasil-impor" class="catatan" data-i18n="data.belumDiperiksa">Belum ada berkas diperiksa.</div>
       </div>
-      <div class="kartu-panel" id="panel-asc">
+      <div class="kartu-panel" id="panel-asc" data-grup="impor">
         <h2 data-i18n="asc.judul">Impor dari aSc Timetables (dry-run)</h2>
         <p class="catatan" data-i18n="asc.catatan">Excel Contracts, tempel TSV/CSV, PDF teks, atau XML aSc 2012. Diff dulu, terapkan atas konfirmasi.</p>
         <div class="baris-form">
@@ -246,7 +258,7 @@
         </div>
         <div id="asc-hasil" aria-live="polite"></div>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="ekspor">
         <h2 data-i18n="data.ekspor">Ekspor eksplisit</h2>
         <div class="baris-form">
           <button id="ekspor-dokumen" class="tombol tombol-utama" type="button" data-i18n="data.unduhDokumen">Unduh dokumen (JSON)</button>
@@ -305,7 +317,7 @@
         <p class="catatan" data-i18n="cetak.catatan">Cetak memakai proyeksi yang sama dengan grid.</p>
         <p class="catatan" data-i18n="data.eksporCatatan">Ekspor adalah tindakan sadar pengguna. Sinkronisasi lembar kerja otomatis tidak ada pada prototipe ini.</p>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="cermin">
         <h2 data-i18n="sheets.judul">Cermin Google Sheets / Excel</h2>
         <p class="catatan" data-i18n="sheets.catatan">Sheets adalah cermin, bukan sumber kebenaran.</p>
         <div class="baris-form">
@@ -322,7 +334,7 @@
         </div>
         <p class="catatan" id="hasil-cermin" aria-live="polite"></p>
       </div>
-      <div class="kartu-panel">
+      <div class="kartu-panel" data-grup="cermin">
         <h2 data-i18n="draf.judul">Draf lokal offline</h2>
         <p class="catatan" data-i18n="draf.catatan">Draf tersimpan di folder data aplikasi pada perangkat ini. Token dan kata sandi tidak pernah disimpan sebagai teks biasa.</p>
         <div class="baris-form">
@@ -364,7 +376,7 @@
             <dl class="statistik">
               <div><dt data-i18n="profil.alamatLabel">Alamat</dt><dd id="konf-alamat">—</dd></div>
               <div><dt data-i18n="profil.sidik">Sidik konfigurasi</dt><dd id="konf-sidik">—</dd></div>
-              <div><dt data-i18n="profil.namaLayanan">Nama layanan</dt><dd data-i18n="profil.belumTerverifikasiKoneksi">Belum terverifikasi (prototipe tidak membuka koneksi)</dd></div>
+              <div><dt data-i18n="profil.namaLayanan">Nama layanan</dt><dd data-i18n="profil.belumTerverifikasiKoneksi">Belum terverifikasi — jalankan Uji koneksi</dd></div>
               <div><dt data-i18n="profil.versiApi">Versi API</dt><dd data-i18n="profil.belumTerverifikasi">Belum terverifikasi</dd></div>
             </dl>
             <label class="centang"><input type="checkbox" id="centang-konfirmasi"> <span data-i18n="profil.sayaMengenali">Saya mengenali alamat dan sidik ini sebagai server saya.</span></label>
