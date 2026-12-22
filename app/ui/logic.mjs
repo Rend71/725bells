@@ -548,6 +548,8 @@ export function normalisasiPenempatan(kartu) {
 
 export function buatDokumen(data, penempatan = [], opsi = {}) {
   return {
+    // Nama dokumen/file yang ditulis pengguna; null untuk dokumen lama.
+    nama: typeof opsi.nama === "string" && opsi.nama.trim() ? opsi.nama.trim() : null,
     revisi: opsi.revisi ?? 0,
     data: normalisasiData(data),
     penempatan: penempatan.map(normalisasiPenempatan),
@@ -705,12 +707,18 @@ function isiTernormalisasi(dokumen) {
     })
     .sort((a, b) => (a.kunci < b.kunci ? -1 : a.kunci > b.kunci ? 1 : 0))
     .map((x) => x.kartu);
-  return {
+  const isi = {
     data: normalisasiData(dokumen.data),
     kunci: [...new Set(dokumen.kunci || [])].sort(),
     parsial: Boolean(dokumen.parsial),
     penempatan,
   };
+  // Nama ikut hash hanya bila ada, agar hash dokumen lama tetap sah
+  // (cermin Rust Dokumen::nilai_isi).
+  if (typeof dokumen.nama === "string" && dokumen.nama.trim()) {
+    isi.nama = dokumen.nama.trim();
+  }
+  return isi;
 }
 
 export function hashDokumen(dokumen) {
@@ -723,6 +731,7 @@ export function dokumenKeTeks(dokumen) {
   const isi = isiTernormalisasi(dokumen);
   return JSON.stringify(
     {
+      ...(isi.nama ? { nama: isi.nama } : {}),
       versi_skema_dokumen: VERSI_SKEMA_DOKUMEN,
       revisi: dokumen.revisi,
       parsial: isi.parsial,
@@ -787,6 +796,7 @@ export function dokumenDariTeks(teks) {
     if (!terlihat.has(k)) throw new Error("dokumen.kunciAsing");
   }
   const dokumen = buatDokumen(nilai.data, penempatan, {
+    nama: typeof nilai.nama === "string" ? nilai.nama : null,
     revisi: nilai.revisi ?? 0,
     parsial: nilai.parsial,
     kunci: kunciSel,
@@ -961,6 +971,7 @@ export function saringPenempatanSah(data, penempatan) {
 
 function potretDokumen(dokumen) {
   return {
+    nama: dokumen.nama ?? null,
     data: dokumen.data,
     penempatan: dokumen.penempatan,
     parsial: dokumen.parsial,
@@ -1062,6 +1073,9 @@ export function terapkanPerintah(mesin, perintah) {
       perintah,
       sebelum: potretDokumen(dokumen),
       sesudah: {
+        nama: typeof perintah.nama === "string" && perintah.nama.trim()
+          ? perintah.nama.trim()
+          : perintah.nama === null ? null : (dokumen.nama ?? null),
         data: dataBaru,
         penempatan: penempatanBaru,
         parsial: perintah.jenis === "sunting-data"
@@ -1070,6 +1084,18 @@ export function terapkanPerintah(mesin, perintah) {
         kunci: [...new Set(kunciSumber)].filter((k) => unitAda.has(k)).sort(),
       },
       dibuang,
+    };
+    mesin.dokumen = { ...dokumen, ...catatan.sesudah };
+  } else if (perintah.jenis === "ganti-nama") {
+    catatan = {
+      perintah,
+      sebelum: potretDokumen(dokumen),
+      sesudah: {
+        ...potretDokumen(dokumen),
+        nama: typeof perintah.nama === "string" && perintah.nama.trim()
+          ? perintah.nama.trim()
+          : null,
+      },
     };
     mesin.dokumen = { ...dokumen, ...catatan.sesudah };
   } else {

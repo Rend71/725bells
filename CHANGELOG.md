@@ -4,6 +4,11 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Nama dokumen/file yang sedang diedit tampil dan dapat ditulis
+  di kepala halaman (web + aplikasi), ikut tersimpan di
+  dokumen/draf/server, tampil bersama revisi/hash dan tanda
+  belum tersimpan. Nama bawaan dari draf/impor/ID dokumen server;
+  ekspor dokumen memakai nama itu sebagai nama berkas.
 - Skema blok per alokasi di editor, berikon: Harus (must),
   Usahakan (if possible; solver hanya memecah blok bila tidak ada
   jadwal lain dan melaporkannya sebagai pelanggaran lunak), Bagi

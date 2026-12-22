@@ -151,6 +151,7 @@ let sidikRenderGridTerakhir = null;
 let cacheBentrokPanel = { bentrok: null, sidik: null };
 let sidikDetailTerakhir = null;
 let autosaveDokumenTerakhir = null;
+let dokumenTersimpanRef = null;
 
 let t = buatPenerjemah("id");
 const pesanRust = (pesan) => terjemahkanPesanRust(pesan, keadaan.bahasa);
@@ -213,11 +214,43 @@ function renderSumber() {
     }
   }
   $("#sumber-data").textContent = teks;
+  renderNamaDokumen();
+}
+
+let namaDokumenTerakhirDirender = null;
+function renderNamaDokumen() {
+  const input = $("#nama-dokumen");
+  if (!input || !keadaan.mesin) return;
+  const dok = dokumen();
+  // Jangan timpa ketikan yang belum dikomit; tetapi bila isi input
+  // masih nama lama yang dirender, nama baru (muat draf/server) tampil.
+  const sedangMengetik = document.activeElement === input &&
+    namaDokumenTerakhirDirender !== null && input.value !== namaDokumenTerakhirDirender;
+  if (!sedangMengetik && input.value !== (dok.nama || "")) {
+    input.value = dok.nama || "";
+  }
+  namaDokumenTerakhirDirender = dok.nama || "";
+  const tanda = $("#tanda-tersimpan");
+  if (tanda) {
+    const kotor = dokumenTersimpanRef !== null && dok !== dokumenTersimpanRef;
+    tanda.textContent = kotor ? t("dokumen.belumTersimpan") : t("dokumen.tersimpan");
+    tanda.classList.toggle("kotor", kotor);
+  }
 }
 
 /// Lencana status dari status validator dokumen (lokal atau Rust),
 /// bukan dari klaim solver semata.
 /// EN: Status badge from the document validator status (local or Rust), not from solver claims alone.
+$("#nama-dokumen")?.addEventListener("change", (e) => {
+  if (!keadaan.mesin) return;
+  const nama = e.target.value.trim();
+  if ((dokumen().nama || "") === nama) { renderNamaDokumen(); return; }
+  jalankanPerintah({ jenis: "ganti-nama", nama: nama || null });
+});
+$("#nama-dokumen")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+});
+
 function renderLencana() {
   const el = $("#lencana-status");
   if (!keadaan.mesin) { el.textContent = "—"; return; }
@@ -499,6 +532,8 @@ async function simpanAutosave() {
       localStorage.setItem("725bells-draf-nama", JSON.stringify(daftar));
     }
     autosaveDokumenTerakhir = dokDisimpan;
+    if (dokumen() === dokDisimpan) dokumenTersimpanRef = dokDisimpan;
+    renderNamaDokumen();
     keadaan.statusAutosave = {
       kunci: "draf.autosaveStatus",
       parameter: {
@@ -2653,6 +2688,7 @@ $("#tombol-dry-run").addEventListener("click", async () => {
     } else if (format === "json") {
       const dokumenBaru = dokumenDariTeks(isi);
       hasil = {
+        nama_baru: dokumenBaru.nama || berkas.name.replace(/\.[^.]+$/, ""),
         data_baru: dokumenBaru.data,
         penempatan_baru: dokumenBaru.penempatan,
         parsial_baru: dokumenBaru.parsial,
@@ -2662,6 +2698,7 @@ $("#tombol-dry-run").addEventListener("click", async () => {
     } else {
       throw new Error("data.csvPerluTauri");
     }
+    if (!hasil.nama_baru) hasil.nama_baru = berkas.name.replace(/\.[^.]+$/, "");
     keadaan.hasilImpor = hasil;
     keadaan.imporTertunda = hasil.ada_galat ? null : hasil;
     $("#tombol-terapkan").disabled = !keadaan.imporTertunda;
@@ -2685,6 +2722,7 @@ $("#tombol-terapkan").addEventListener("click", () => {
   // EN: Import is a replace-data command: undoable.
   jalankanPerintah({
     jenis: "ganti-data",
+    nama: tertunda.nama_baru || null,
     data: tertunda.data_baru,
     penempatan: tertunda.penempatan_baru || [],
     parsial: Boolean(tertunda.parsial_baru),
@@ -2693,6 +2731,10 @@ $("#tombol-terapkan").addEventListener("click", () => {
   spanduk("info", "data.diterapkan");
   tampilView(penempatanAktif().length ? "jadwal" : "susun");
 });
+function namaBerkasDokumen() {
+  const nama = (dokumen().nama || "").trim().replace(/[\\/:*?"<>|]+/g, "-");
+  return nama ? `${nama}.json` : namaBerkas("725bells-dokumen.json", "725bells-document.json");
+}
 function unduhTeks(namaBerkas, isi, jenisMime) {
   const url = URL.createObjectURL(new Blob([isi], { type: jenisMime }));
   const a = document.createElement("a");
@@ -2710,10 +2752,10 @@ async function ekspor(format) {
       nama = namaBerkas("725bells-penempatan.csv", "725bells-placements.csv");
     } else if (invoke) {
       isi = await invoke("ekspor_teks", { format, dataJson: dokumenKeTeks(dokumen()) });
-      nama = format === "dokumen" ? namaBerkas("725bells-dokumen.json", "725bells-document.json") : `725bells-data.${format}`;
+      nama = format === "dokumen" ? namaBerkasDokumen() : `725bells-data.${format}`;
     } else if (format === "dokumen") {
       isi = dokumenKeTeks(dokumen());
-      nama = namaBerkas("725bells-dokumen.json", "725bells-document.json");
+      nama = namaBerkasDokumen();
     } else if (format === "json") {
       isi = JSON.stringify(dataAktif(), null, 2) + "\n";
       nama = "725bells-data.json";
@@ -2721,6 +2763,7 @@ async function ekspor(format) {
       throw new Error("data.eksporCsvPerluTauri");
     }
     unduhTeks(nama, isi, nama.endsWith(".csv") ? "text/csv" : "application/json");
+    if (format === "dokumen") { dokumenTersimpanRef = dokumen(); renderNamaDokumen(); }
   } catch (e) {
     spanduk("bahaya", "data.eksporGagal", { galat: galatTampil(e) });
   }
@@ -2899,8 +2942,9 @@ function renderStatusDraf() {
     : "—";
 }
 $("#tombol-simpan-draf").addEventListener("click", async () => {
-  const nama = $("#nama-draf").value.trim();
+  const nama = $("#nama-draf").value.trim() || dokumen().nama || "";
   if (!nama) { spanduk("awas", "draf.isiNama"); return; }
+  if ((dokumen().nama || "") !== nama) jalankanPerintah({ jenis: "ganti-nama", nama });
   try {
     const teksDokumen = dokumenKeTeks(dokumen());
     if (invoke) {
@@ -2915,6 +2959,8 @@ $("#tombol-simpan-draf").addEventListener("click", async () => {
       kunci: "draf.tersimpanPenempatan",
       parameter: { nama, jumlah: penempatanAktif().length, revisi: dokumen().revisi },
     };
+    dokumenTersimpanRef = dokumen();
+    renderNamaDokumen();
     renderStatusDraf();
     await segarkanDaftarDraf();
   } catch (e) {
@@ -2937,11 +2983,13 @@ $("#tombol-muat-draf").addEventListener("click", async () => {
     // EN: Loading a draft is a replace-data command: placements load with it and loading is undoable.
     jalankanPerintah({
       jenis: "ganti-data",
+      nama: dokumenBaru.nama || nama,
       data: dokumenBaru.data,
       penempatan: dokumenBaru.penempatan,
       parsial: dokumenBaru.parsial,
       kunci: dokumenBaru.kunci,
     });
+    dokumenTersimpanRef = dokumen();
     keadaan.statusDraf = {
       kunci: "draf.dimuatPenempatan",
       parameter: { nama, jumlah: dokumenBaru.penempatan.length, revisi: dokumenBaru.revisi },
@@ -2964,11 +3012,13 @@ $("#tombol-muat-autosave").addEventListener("click", async () => {
     keadaan.sumber = { kunci: "draf.sumber", parameter: { nama: "autosave" } };
     jalankanPerintah({
       jenis: "ganti-data",
+      nama: dokumenBaru.nama || null,
       data: dokumenBaru.data,
       penempatan: dokumenBaru.penempatan,
       parsial: dokumenBaru.parsial,
       kunci: dokumenBaru.kunci,
     });
+    dokumenTersimpanRef = dokumen();
     $("#tombol-muat-autosave").classList.add("tersembunyi");
     toast("sukses", "draf.autosaveDimuat", {}, { urungkan: true });
     tampilView("jadwal");
@@ -3082,9 +3132,10 @@ $("#tombol-simpan-server").addEventListener("click", async () => {
     const konten = JSON.parse(dokumenKeTeks(dok));
     let hasil;
     try {
+      const judulServer = dok.nama || id;
       hasil = revisiServerTerakhir == null
-        ? await klien.buatDokumen(id, t("cetak.judul"), konten)
-        : await klien.simpanDokumen(id, t("cetak.judul"), konten, revisiServerTerakhir);
+        ? await klien.buatDokumen(id, judulServer, konten)
+        : await klien.simpanDokumen(id, judulServer, konten, revisiServerTerakhir);
     } catch (e) {
       if (e.status === 409 && revisiServerTerakhir == null) {
         const jauh = await klien.muatDokumen(id);
@@ -3101,6 +3152,8 @@ $("#tombol-simpan-server").addEventListener("click", async () => {
       } else throw e;
     }
     revisiServerTerakhir = hasil.revision;
+    dokumenTersimpanRef = dokumen();
+    renderNamaDokumen();
     statusServer("profil.tersimpanServer", { revisi: hasil.revision });
   } catch (e) {
     if (e.status === 409) statusServer("profil.konflikServer");
@@ -3123,9 +3176,11 @@ $("#tombol-muat-server").addEventListener("click", async () => {
     }
     keadaan.dataDummy = false;
     jalankanPerintah({
-      jenis: "ganti-data", data: dokBaru.data, penempatan: dokBaru.penempatan,
+      jenis: "ganti-data", nama: dokBaru.nama || jauh.title || id,
+      data: dokBaru.data, penempatan: dokBaru.penempatan,
       parsial: dokBaru.parsial, kunci: dokBaru.kunci,
     });
+    dokumenTersimpanRef = dokumen();
     revisiServerTerakhir = jauh.revision;
     segarkanOpsiCetak();
     statusServer("profil.termuaServer", { revisi: jauh.revision });
@@ -3177,7 +3232,8 @@ async function muatAwal() {
   try {
     if (invoke) {
       const hasil = JSON.parse(await invoke("muat_dummy"));
-      keadaan.mesin = buatMesinPerintah(buatDokumen(hasil.data, []));
+      keadaan.mesin = buatMesinPerintah(buatDokumen(hasil.data, [], { nama: "Data dummy" }));
+      dokumenTersimpanRef = dokumen();
       keadaan.dataDummy = true;
       keadaan.sumber = {
         kunci: "sumber.ringkasanDummy",
@@ -3190,8 +3246,9 @@ async function muatAwal() {
       await cekAutosave();
     } else {
       keadaan.mesin = buatMesinPerintah(
-        buatDokumen(structuredClone(window.DUMMY_725), structuredClone(window.HASIL_DEMO_725.penempatan)),
+        buatDokumen(structuredClone(window.DUMMY_725), structuredClone(window.HASIL_DEMO_725.penempatan), { nama: "Data dummy" }),
       );
+      dokumenTersimpanRef = dokumen();
       keadaan.dataDummy = true;
       keadaan.sumber = { kunci: "sumber.modePeramban", parameter: {} };
       renderSumber(); renderAlokasi(); renderPanelFase2(); renderGrid(); segarkanTombolRiwayat(); segarkanOpsiCetak();

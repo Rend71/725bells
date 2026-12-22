@@ -58,6 +58,13 @@
       </div>
       <div class="bilah-baris bilah-baris-aksi">
         <span class="lencana" id="lencana-status">—</span>
+        <label class="nama-dokumen-bungkus">
+          <span class="sr-saja" data-i18n="dokumen.namaLabel">Nama dokumen/file yang sedang diedit</span>
+          <input id="nama-dokumen" type="text" maxlength="120" autocomplete="off"
+            placeholder="Tulis nama dokumen/file…" data-i18n-placeholder="dokumen.namaPlaceholder"
+            aria-label="Nama dokumen/file yang sedang diedit" data-i18n-aria="dokumen.namaLabel">
+          <span id="tanda-tersimpan" class="tanda-tersimpan" aria-live="polite"></span>
+        </label>
         <p class="subjudul" id="sumber-data" data-i18n="umum.memuat">Memuat…</p>
         <div class="bilah-aksi">
           <button id="tombol-urungkan" class="tombol tombol-hantu" type="button" disabled data-i18n="umum.urungkan">Urungkan</button>

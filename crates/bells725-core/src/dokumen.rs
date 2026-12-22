@@ -47,6 +47,11 @@ pub struct StatusValidator {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dokumen {
+    /// User-written document/file name shown in the interface and
+    /// carried through drafts, exports, and server saves. `None` for
+    /// legacy documents; omitted from the content hash when absent so
+    /// old hashes stay valid, included when present.
+    pub nama: Option<String>,
     /// Monotonic version counter: it rises on every applied command
     /// (including undo/redo, which produce a new version with an old
     /// hash).
@@ -82,6 +87,7 @@ pub fn kunci_unit(p: &Penempatan) -> String {
 impl Dokumen {
     pub fn baru(data: Data) -> Self {
         Dokumen {
+            nama: None,
             revisi: 0,
             data,
             penempatan: Vec::new(),
@@ -100,7 +106,11 @@ impl Dokumen {
     }
 
     fn nilai_isi(&self) -> Nilai {
-        Nilai::Objek(vec![
+        let mut medan = Vec::new();
+        if let Some(nama) = self.nama.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            medan.push(("nama".into(), Nilai::Teks(nama.to_string())));
+        }
+        medan.extend([
             ("data".into(), json::data_ke_json(&self.data)),
             ("parsial".into(), Nilai::Bool(self.parsial)),
             (
@@ -116,7 +126,8 @@ impl Dokumen {
                         .collect(),
                 ),
             ),
-        ])
+        ]);
+        Nilai::Objek(medan)
     }
 
     /// Document content hash (SHA-256 hex over the canonical content serialization).
@@ -136,7 +147,11 @@ impl Dokumen {
             ]),
             None => Nilai::Null,
         };
-        Nilai::Objek(vec![
+        let mut medan = Vec::new();
+        if let Some(nama) = self.nama.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            medan.push(("nama".into(), Nilai::Teks(nama.to_string())));
+        }
+        medan.extend([
             (
                 "versi_skema_dokumen".into(),
                 Nilai::Angka(VERSI_SKEMA_DOKUMEN as f64),
@@ -159,7 +174,8 @@ impl Dokumen {
                 ),
             ),
             ("hash".into(), Nilai::Teks(self.hash_isi())),
-        ])
+        ]);
+        Nilai::Objek(medan)
     }
 
     /// Read a document from a JSON value.
@@ -254,7 +270,18 @@ impl Dokumen {
             kunci.sort();
             kunci.dedup();
         }
+        let nama = match nilai.get("nama") {
+            None | Some(Nilai::Null) => None,
+            Some(v) => Some(
+                v.teks()
+                    .ok_or("document/dokumen: 'nama' must be text / harus teks")?
+                    .trim()
+                    .to_string(),
+            )
+            .filter(|n| !n.is_empty()),
+        };
         let dokumen = Dokumen {
+            nama,
             revisi,
             data,
             penempatan,
@@ -296,6 +323,17 @@ mod tests {
         dokumen.penempatan = hasil.penempatan;
         dokumen.revisi = 3;
         dokumen
+    }
+
+    #[test]
+    fn nama_dokumen_roundtrip_dan_hash_lama_utuh() {
+        let mut dokumen = dokumen_dummy_tersusun();
+        let hash_tanpa_nama = dokumen.hash_isi();
+        dokumen.nama = Some("Jadwal Genap".into());
+        assert_ne!(dokumen.hash_isi(), hash_tanpa_nama);
+        let dimuat = Dokumen::dari_teks(&dokumen.ke_teks()).unwrap();
+        assert_eq!(dimuat.nama.as_deref(), Some("Jadwal Genap"));
+        assert_eq!(dimuat.hash_isi(), dokumen.hash_isi());
     }
 
     #[test]

@@ -4,6 +4,11 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- The name of the document/file being edited is shown and
+  editable in the page header (web + app), stored in the
+  document/draft/server, shown with revision/hash and an unsaved
+  marker. Default name comes from the draft/import/server
+  document ID; document export uses it as the file name.
 - Per-allocation block scheme in the editor, with icons: Must,
   If possible (the solver only splits the block when no other
   timetable exists and reports it as a soft violation), Split

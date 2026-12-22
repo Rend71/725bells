@@ -692,3 +692,11 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
 body.menu-ciut .sakelar-bahasa-header { display:inline-flex; }
 @media (max-width:760px) { .sakelar-bahasa-header { display:inline-flex; } .sakelar-bahasa { padding:4px 6px; gap:5px; } }
 @media (prefers-reduced-motion:reduce) { .sakelar-kenop { transition:none; } }
+
+/* Nama dokumen/file yang sedang diedit di kepala. */
+.nama-dokumen-bungkus { display:inline-flex; align-items:center; gap:6px; min-width:0; flex:1 1 180px; max-width:340px; }
+#nama-dokumen { flex:1; min-width:0; min-height:44px; padding:8px 10px; border:1px solid var(--border);
+  border-radius:10px; background:var(--surface); color:var(--text); font:inherit; font-weight:700; }
+.tanda-tersimpan { font-size:.78rem; color:var(--secondary); white-space:nowrap; }
+.tanda-tersimpan.kotor { color:var(--warning); font-weight:700; }
+@media (max-width:760px) { .nama-dokumen-bungkus { max-width:none; } .tanda-tersimpan { display:none; } .tanda-tersimpan.kotor { display:inline; } }

@@ -287,6 +287,13 @@ pub fn impor_dry_run(format: &str, isi: &str, teks_json_sekarang: &str) -> Resul
         ),
     };
     Ok(json::serialisasi(&objek(vec![
+        (
+            "nama_baru",
+            match dokumen_baru.as_ref().and_then(|d| d.nama.clone()) {
+                Some(nama) => Nilai::Teks(nama),
+                None => Nilai::Null,
+            },
+        ),
         ("data_baru", json::data_ke_json(&baru)),
         ("penempatan_baru", penempatan_baru),
         ("kunci_baru", kunci_baru),

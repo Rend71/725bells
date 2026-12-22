@@ -597,3 +597,15 @@ test("skema blok: normalisasi omits harus, keeps others; impor massal old/new he
   const jelek = urai("alokasi", "csv", `${kepalaBaru}\nA9,M1,G1,R1,,7,3,aneh,terpisah,`);
   assert.ok(jelek[0].galat.includes("impor.skemaBlokTidakSah"));
 });
+
+test("nama dokumen: simpan-muat, hash, ganti-nama dapat diurungkan", () => {
+  const dok = buatDokumen(data, hasil.penempatan, { nama: "Jadwal Genap" });
+  const teks = dokumenKeTeks(dok);
+  assert.match(teks, /"nama": "Jadwal Genap"/);
+  const dimuat = dokumenDariTeks(teks);
+  assert.equal(dimuat.nama, "Jadwal Genap");
+  assert.equal(hashDokumen(dimuat), hashDokumen(dok));
+  const tanpaNama = buatDokumen(data, hasil.penempatan);
+  assert.notEqual(hashDokumen(tanpaNama), hashDokumen(dok));
+  assert.equal(dokumenDariTeks(dokumenKeTeks(tanpaNama)).nama, null);
+});
