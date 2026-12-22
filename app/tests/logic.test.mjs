@@ -631,3 +631,12 @@ test("matriks kelompok: kolom peserta, blok lanjutan, Excel merge, PDF 2 hari/ha
   assert.match(pdf, /APEL PAGI/);
   assert.match(pdf, /ALOKASI WAKTU/);
 });
+
+test("matriks kelompok dinamis + isi sel kode guru", async () => {
+  const { matriksKelompok } = await import("../ui/logic.mjs");
+  const kode = matriksKelompok(data, hasil.penempatan, { isiSel: "kode" });
+  const selKode = kode.baris.flatMap((b) => b.sel).find((s) => s.teks);
+  assert.ok(selKode.teks.length > 0 && !selKode.teks.includes("("));
+  const keduanya = matriksKelompok(data, hasil.penempatan, { isiSel: "keduanya" });
+  assert.match(keduanya.baris.flatMap((b) => b.sel).find((s) => s.teks).teks, /\(.+\)/);
+});

@@ -4,6 +4,12 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Tabel jadwal dinamis mengikuti data: JP per hari tidak dikunci
+  (mis. 10 JP), tiap hari boleh beda, dan X/XI/XII boleh beda JP
+  dalam hari sama; kelompok yang selesai lebih awal selnya kosong
+  teal. Opsi isi sel Excel/PDF/cetak: Nama mapel, Kode
+  guru/pengawas, atau Keduanya; kode guru diisi di editor guru
+  (kosong = inisial nama, tidak pernah kosong).
 - Konversi kartu ke tabel jadwal matriks kelompok seperti contoh
   Excel jadi: kop JADWAL PELAJARAN, band KELAS X/XI/XII, kolom
   ALOKASI WAKTU (HARI/JAM/WAKTU) lalu kelompok, baris apel

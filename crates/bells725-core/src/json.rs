@@ -549,10 +549,15 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                 data.guru
                     .iter()
                     .map(|g| {
-                        objek(vec![
+                        // kode omitted when absent: old hashes stay valid.
+                        let mut medan = vec![
                             ("id", teks_nilai(&g.id)),
                             ("nama", teks_nilai(&g.nama)),
-                        ])
+                        ];
+                        if let Some(kode) = g.kode.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+                            medan.push(("kode", teks_nilai(kode)));
+                        }
+                        objek(medan)
                     })
                     .collect(),
             ),
@@ -850,6 +855,7 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
         data.guru.push(Guru {
             id: wajib_teks(g, "id", "teacher/guru")?,
             nama: wajib_teks(g, "nama", "teacher/guru")?,
+            kode: opsional_teks(g, "kode")?.filter(|k| !k.trim().is_empty()),
         });
     }
     for m in daftar_objek(nilai, "mapel")? {

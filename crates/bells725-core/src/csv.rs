@@ -265,20 +265,24 @@ pub fn data_ke_csv(data: &Data) -> String {
     }));
     seksi("slot", baris);
 
+    {
+        let mut baris = vec![kepala(&["id", "nama", "kode"])];
+        baris.extend(data.guru.iter().map(|g| {
+            vec![
+                g.id.clone(),
+                g.nama.clone(),
+                g.kode.clone().unwrap_or_default(),
+            ]
+        }));
+        seksi("guru", baris);
+    }
     for (nama, daftar) in [
-        (
-            "guru",
-            data.guru
-                .iter()
-                .map(|g| (g.id.clone(), g.nama.clone()))
-                .collect::<Vec<_>>(),
-        ),
         (
             "mapel",
             data.mapel
                 .iter()
                 .map(|m| (m.id.clone(), m.nama.clone()))
-                .collect(),
+                .collect::<Vec<_>>(),
         ),
     ] {
         let mut baris = vec![kepala(&["id", "nama"])];
@@ -645,10 +649,20 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             })?,
         });
     }
-    for b in tabel_seksi(&seksi, "guru", &["id", "nama"])? {
+    let (baris_guru, pilihan_guru) = tabel_seksi_pilihan(
+        &seksi,
+        "guru",
+        &[&["id", "nama", "kode"], &["id", "nama"]],
+    )?;
+    for b in baris_guru {
         data.guru.push(Guru {
             id: b[0].clone(),
             nama: b[1].clone(),
+            kode: if pilihan_guru == 0 {
+                opt_teks_sel(&b[2])
+            } else {
+                None
+            },
         });
     }
     for b in tabel_seksi(&seksi, "mapel", &["id", "nama"])? {

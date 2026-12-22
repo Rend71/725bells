@@ -1973,7 +1973,8 @@ function ringkasanEntitas(jenis, e) {
   const kelompok = petaId(data.kelompok);
   const namaPeserta = (id) => namaTampil(rombel.get(id)?.nama || kelompok.get(id)?.nama || id);
   switch (jenis) {
-    case "guru": case "mapel": return [namaTampil(e.nama)];
+    case "guru": return [namaTampil(e.nama), e.kode || "—"];
+    case "mapel": return [namaTampil(e.nama)];
     case "rombel": return [namaTampil(e.nama), e.jumlah_peserta ?? "—"];
     case "ruang": return [namaTampil(e.nama), e.kapasitas ?? "—"];
     case "kelompok": return [namaTampil(e.nama), namaTampil(e.jenis),
@@ -1991,7 +1992,7 @@ function ringkasanEntitas(jenis, e) {
 }
 
 const KEPALA_EDITOR = {
-  guru: ["editor.nama"], mapel: ["editor.nama"],
+  guru: ["editor.nama", "editor.kodeGuru"], mapel: ["editor.nama"],
   rombel: ["editor.nama", "editor.jumlahPeserta"],
   ruang: ["editor.nama", "editor.kapasitas"],
   kelompok: ["editor.nama", "editor.jenisKelompok", "editor.rombelAsal", "editor.jumlahPeserta"],
@@ -2071,7 +2072,12 @@ function renderFormEditor() {
   const medanNama = `<label><span>${lolosHtml(t("editor.nama"))}</span>
     <input name="nama" required maxlength="120" value="${lolosHtml(sunting?.nama || "")}"></label>`;
   let isi = "";
-  if (jenis === "guru" || jenis === "mapel") {
+  if (jenis === "guru") {
+    isi = `<div class="form-kisi">${medanId}${medanNama}
+      <label><span>${lolosHtml(t("editor.kodeGuru"))}</span>
+      <input name="kode" maxlength="24" value="${lolosHtml(sunting?.kode || "")}">
+      <small class="catatan">${lolosHtml(t("editor.kodeGuruCatatan"))}</small></label></div>`;
+  } else if (jenis === "mapel") {
     isi = `<div class="form-kisi">${medanId}${medanNama}</div>`;
   } else if (jenis === "rombel") {
     isi = `<div class="form-kisi">${medanId}${medanNama}
@@ -2167,7 +2173,12 @@ function entitasDariForm() {
     [...form.querySelectorAll(`input[name="${nama}"]:checked`)].map((i) => i.value);
   const id = nilai("id");
   if (!id) return null;
-  if (jenis === "guru" || jenis === "mapel") {
+  if (jenis === "guru") {
+    return nilai("nama")
+      ? { id, nama: nilai("nama"), ...(nilai("kode") ? { kode: nilai("kode") } : {}) }
+      : null;
+  }
+  if (jenis === "mapel") {
     return nilai("nama") ? { id, nama: nilai("nama") } : null;
   }
   if (jenis === "rombel") {
@@ -2792,6 +2803,7 @@ function opsiCetak() {
     teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),
     teksKelas: t("matriks.kelas"), teksApelPagi: t("matriks.apelPagi"),
     teksApelSiang: t("matriks.apelSiang"), teksIstirahat: t("matriks.istirahat"),
+    isiSel: $("#cetak-isi-sel")?.value || "mapel",
     meta: `${t("cetak.revisiHash", { revisi: dok.revisi, hash: hashDokumenCache(dok).slice(0, 12) })} · ${new Date().toLocaleDateString(keadaan.bahasa === "en" ? "en-GB" : "id-ID")}`,
     parsial: dok.parsial,
     label: labelEkspor,
@@ -2869,6 +2881,7 @@ const byteXlsx = () => xlsxJadwal(dataAktif(), penempatanAktif(), {
   teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),
   teksKelas: t("matriks.kelas"), teksApelPagi: t("matriks.apelPagi"),
   teksApelSiang: t("matriks.apelSiang"), teksIstirahat: t("matriks.istirahat"),
+  isiSel: $("#cetak-isi-sel")?.value || "mapel",
   namaLembar: {
     matriksKelompok: t("data.lembarMatriksKelompok"),
     matriks: t("data.lembarMatriks"),

@@ -64,6 +64,7 @@ pub fn dummy() -> Data {
         d.guru.push(Guru {
             id: id.into(),
             nama: nama.into(),
+            kode: None,
         });
     }
     for (id, nama) in [

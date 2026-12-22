@@ -3426,10 +3426,12 @@ mod tests {
         d.guru.push(Guru {
             id: "G1".into(),
             nama: "Guru 1".into(),
+            kode: None,
         });
         d.guru.push(Guru {
             id: "G2".into(),
             nama: "Guru 2".into(),
+            kode: None,
         });
         d.mapel.push(Mapel {
             id: "M1".into(),
@@ -4063,6 +4065,7 @@ mod tests {
         d.guru.push(Guru {
             id: "G3".into(),
             nama: "Guru 3".into(),
+            kode: None,
         });
         d.mapel.push(Mapel {
             id: "M2".into(),

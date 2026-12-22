@@ -201,6 +201,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
         d.guru.push(Guru {
             id: format!("G{:02}", i + 1),
             nama: format!("Guru {:02}", i + 1),
+            kode: None,
         });
     }
     for i in 0..param.mapel {

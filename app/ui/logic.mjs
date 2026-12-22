@@ -494,7 +494,11 @@ export function normalisasiData(data) {
     slot: (d.slot || []).map((s) => ({
       id: s.id, hari_id: s.hari_id, urutan: s.urutan, mulai: s.mulai, selesai: s.selesai, jenis: s.jenis,
     })),
-    guru: (d.guru || []).map((g) => ({ id: g.id, nama: g.nama })),
+    guru: (d.guru || []).map((g) => {
+      const hasil = { id: g.id, nama: g.nama };
+      if (typeof g.kode === "string" && g.kode.trim()) hasil.kode = g.kode.trim();
+      return hasil;
+    }),
     mapel: (d.mapel || []).map((m) => ({ id: m.id, nama: m.nama })),
     rombel: (d.rombel || []).map((r) => ({ id: r.id, nama: r.nama, jumlah_peserta: r.jumlah_peserta ?? null })),
     kelompok: (d.kelompok || []).map((k) => ({
@@ -1222,6 +1226,13 @@ export function proyeksiTampilan(data, penempatan, opsi = {}) {
         mapelNama: mapel.get(k.mapel_id)?.nama || k.mapel_id,
         guru_ids: [...k.guru_ids],
         guruNama: k.guru_ids.map((g) => guru.get(g)?.nama || g),
+        guruKode: k.guru_ids.map((g) => {
+          const entitas = guru.get(g);
+          if (entitas?.kode?.trim()) return entitas.kode.trim();
+          const nama = entitas?.nama || g;
+          const inisial = nama.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase();
+          return inisial || g;
+        }),
         peserta: [...k.peserta],
         pesertaNama: k.peserta.map(namaPeserta),
         ruang_id: k.ruang_id,
@@ -1611,7 +1622,7 @@ export function uraiCsv(teks) {
 }
 
 export const KOLOM_IMPOR_MASSAL = {
-  guru: ["id", "nama"],
+  guru: ["id", "nama", "kode"],
   mapel: ["id", "nama"],
   rombel: ["id", "nama", "jumlah_peserta"],
   kelompok: ["id", "nama", "jenis", "rombel_ids", "jumlah_peserta"],
@@ -1635,7 +1646,11 @@ function entitasDariBaris(jenis, nilai) {
   if (jenis === "guru" || jenis === "mapel") {
     const nama = String(nilai.nama ?? "").trim();
     if (!nama) galat.push("impor.namaKosong");
-    return { entitas: galat.length ? null : { id, nama }, galat };
+    const kode = jenis === "guru" ? String(nilai.kode ?? "").trim() : "";
+    return {
+      entitas: galat.length ? null : { id, nama, ...(kode ? { kode } : {}) },
+      galat,
+    };
   }
   if (jenis === "rombel") {
     const nama = String(nilai.nama ?? "").trim();
@@ -1716,7 +1731,8 @@ export function uraiImporMassal(jenis, format, teks) {
     if (!baris.length) throw new Error("impor.kosong");
     const kepala = baris[0].map((k) => k.trim());
     // Old alokasi header without skema_blok (= harus) stays readable.
-    const kolomLama = jenis === "alokasi" ? kolom.filter((k) => k !== "skema_blok") : null;
+    const kolomLama = jenis === "alokasi" ? kolom.filter((k) => k !== "skema_blok")
+      : jenis === "guru" ? kolom.filter((k) => k !== "kode") : null;
     const kolomPakai =
       JSON.stringify(kepala) === JSON.stringify(kolom) ? kolom
       : kolomLama && JSON.stringify(kepala) === JSON.stringify(kolomLama) ? kolomLama
@@ -1900,10 +1916,15 @@ export function matriksKelompok(data, penempatan, opsi = {}) {
         if (!kartu.length) return { teks: "", mapel_id: null, panjang: 1, lanjutan: false };
         const k = kartu[0];
         const lanjutan = slot.urutan > k.urutanMulai;
-        const bagian = [k.guruNama.map(label).join(", ")];
-        if (k.ruangNama) bagian.push(label(k.ruangNama));
+        const isiSel = opsi.isiSel || "mapel";
+        const kode = k.guruKode.join(", ");
+        const teksSel = isiSel === "kode"
+          ? kode
+          : isiSel === "keduanya"
+            ? `${label(k.mapelNama)} (${kode})`
+            : `${label(k.mapelNama)} (${[k.guruNama.map(label).join(", "), ...(k.ruangNama ? [label(k.ruangNama)] : [])].join("; ")})`;
         return {
-          teks: lanjutan ? "" : `${label(k.mapelNama)} (${bagian.join("; ")})`,
+          teks: lanjutan ? "" : teksSel,
           mapel_id: k.mapel_id,
           panjang: lanjutan ? 1 : k.panjang,
           lanjutan,

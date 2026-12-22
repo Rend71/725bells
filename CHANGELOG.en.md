@@ -4,6 +4,13 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- The timetable table follows the data dynamically: periods per
+  day are not fixed (e.g. 10), days may differ, and X/XI/XII may
+  have different period counts on the same day; groups finishing
+  earlier show empty teal cells. Excel/PDF/print cell-content
+  option: Subject name, Teacher/supervisor code, or Both; the
+  teacher code is entered in the teacher editor (empty = name
+  initials, never blank).
 - Card-to-table conversion into a group matrix like the finished
   Excel example: JADWAL PELAJARAN header, KELAS X/XI/XII bands,
   ALOKASI WAKTU (day/period/time) columns then groups,

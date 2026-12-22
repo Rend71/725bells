@@ -61,6 +61,9 @@ pub struct Slot {
 pub struct Guru {
     pub id: Id,
     pub nama: String,
+    /// Optional short code (teacher/supervisor code) shown in
+    /// printed group-matrix cells instead of the subject name.
+    pub kode: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
