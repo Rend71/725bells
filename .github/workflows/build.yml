@@ -55,6 +55,8 @@ jobs:
           if-no-files-found: warn
   android-debug:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -88,3 +90,20 @@ jobs:
           name: 725bells-android-debug-apk
           path: app/src-tauri/gen/android/app/build/outputs/apk/**
           if-no-files-found: warn
+      - name: Publish debug APK prerelease
+        if: github.ref == 'refs/heads/main'
+        run: |
+          apk=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          echo "APK: $apk"
+          cp "$apk" 725bells-debug.apk
+          ls -lh 725bells-debug.apk
+      - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main'
+        with:
+          tag_name: android-debug-latest
+          name: 725Bells Android debug (latest)
+          prerelease: true
+          body: |
+            Debug APK build from main. Belum ditandatangani rilis; untuk uji instal saja.
+            Debug APK built from main. Not release-signed; for install testing only.
+          files: 725bells-debug.apk
