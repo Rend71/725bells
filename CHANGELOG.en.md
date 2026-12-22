@@ -4,6 +4,15 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- School menu equivalent to aSc School: identity (name, semester,
+  school year, timetable header) and period setup (active days,
+  periods per day may differ, minutes per period, start time,
+  morning/closing assembly, breaks after which period, fixed
+  activity such as Friday Kewiraan). Stored in the document; grid,
+  solver, print/Excel/PDF follow. The collapse button moved beside
+  the 725Bells logo; collapsed, the sidebar is a slim rail and the
+  button stays visible.
+
 - The timetable table follows the data dynamically: periods per
   day are not fixed (e.g. 10), days may differ, and X/XI/XII may
   have different period counts on the same day; groups finishing

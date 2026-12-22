@@ -640,3 +640,45 @@ test("matriks kelompok dinamis + isi sel kode guru", async () => {
   const keduanya = matriksKelompok(data, hasil.penempatan, { isiSel: "keduanya" });
   assert.match(keduanya.baris.flatMap((b) => b.sel).find((s) => s.teks).teks, /\(.+\)/);
 });
+
+test("menu Sekolah: setting tersimpan, slot/grid/ekspor mengikuti", async () => {
+  const { normalisasiSekolah, terapkanSekolahKeData, sekolahDariData,
+    kopSekolah, matriksKelompok } = await import("../ui/logic.mjs");
+  const sekolah = normalisasiSekolah({
+    nama: "Sekolah Contoh", semester: "Semester Genap", tahun_ajaran: "2026/2027",
+    jam_mulai: "07:30", durasi_jp: 40, apel_pagi_menit: 30,
+    hari: [
+      { id: "H1", nama: "Senin", aktif: true, jp: 10 },
+      { id: "H2", nama: "Selasa", aktif: true, jp: 8 },
+      { id: "H3", nama: "Rabu", aktif: false, jp: 10 },
+      { id: "H4", nama: "Kamis", aktif: true, jp: 10 },
+      { id: "H5", nama: "Jumat", aktif: true, jp: 7 },
+    ],
+    istirahat: [{ sesudah_jam: 3, durasi: 15 }, { sesudah_jam: 6, durasi: 15 }],
+    kewiraan: { aktif: true, hari_id: "H5", jam_mulai: 1, jumlah_jp: 3, label: "Kewiraan" },
+  });
+  const { data: dataBaru } = terapkanSekolahKeData(data, sekolah);
+  assert.deepEqual(dataBaru.hari.map((h) => h.id), ["H1", "H2", "H4", "H5"]);
+  const jumat = dataBaru.slot.filter((s) => s.hari_id === "H5");
+  assert.equal(jumat.filter((s) => s.jenis === "kegiatan").length, 3);
+  assert.equal(jumat.filter((s) => s.jenis === "belajar").length, 4);
+  assert.equal(jumat[0].mulai, "07:30");
+  assert.equal(dataBaru.slot.find((s) => s.hari_id === "H1" && s.urutan === 5).mulai, "09:45");
+  assert.equal(kopSekolah(sekolah), "Sekolah Contoh — Semester Genap 2026/2027");
+  // Dokumen round-trip membawa sekolah; hash berubah karenanya.
+  const dok = buatDokumen(dataBaru, [], { sekolah });
+  const dimuat = dokumenDariTeks(dokumenKeTeks(dok));
+  assert.equal(dimuat.sekolah.nama, "Sekolah Contoh");
+  assert.equal(hashDokumen(dimuat), hashDokumen(dok));
+  assert.notEqual(hashDokumen(buatDokumen(dataBaru, [])), hashDokumen(dok));
+  // Perintah ganti-sekolah memetakan kartu menurut peringkat JP.
+  const mesin = buatMesinPerintah(buatDokumen(data, hasil.penempatan));
+  const perintah = terapkanPerintah(mesin, { jenis: "ganti-sekolah", sekolah });
+  assert.equal(perintah.ok, true);
+  assert.equal(mesin.dokumen.sekolah.nama, "Sekolah Contoh");
+  assert.ok(mesin.dokumen.penempatan.every((k) =>
+    mesin.dokumen.data.slot.some((s) => s.id === k.slot_mulai_id && s.jenis === "belajar")));
+  const matriks = matriksKelompok(mesin.dokumen.data, mesin.dokumen.penempatan);
+  assert.ok(matriks.baris.some((b) => b.jenis === "kegiatan"));
+  assert.equal(sekolahDariData(dataBaru).durasi_jp, 40);
+});

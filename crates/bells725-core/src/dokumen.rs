@@ -52,6 +52,10 @@ pub struct Dokumen {
     /// legacy documents; omitted from the content hash when absent so
     /// old hashes stay valid, included when present.
     pub nama: Option<String>,
+    /// School-menu settings (identity + period setup) as opaque JSON,
+    /// normalized by the interface; carried through save/load/server
+    /// and hashed when present, omitted for legacy documents.
+    pub sekolah: Option<Nilai>,
     /// Monotonic version counter: it rises on every applied command
     /// (including undo/redo, which produce a new version with an old
     /// hash).
@@ -88,6 +92,7 @@ impl Dokumen {
     pub fn baru(data: Data) -> Self {
         Dokumen {
             nama: None,
+            sekolah: None,
             revisi: 0,
             data,
             penempatan: Vec::new(),
@@ -109,6 +114,9 @@ impl Dokumen {
         let mut medan = Vec::new();
         if let Some(nama) = self.nama.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             medan.push(("nama".into(), Nilai::Teks(nama.to_string())));
+        }
+        if let Some(sekolah) = &self.sekolah {
+            medan.push(("sekolah".into(), sekolah.clone()));
         }
         medan.extend([
             ("data".into(), json::data_ke_json(&self.data)),
@@ -150,6 +158,9 @@ impl Dokumen {
         let mut medan = Vec::new();
         if let Some(nama) = self.nama.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             medan.push(("nama".into(), Nilai::Teks(nama.to_string())));
+        }
+        if let Some(sekolah) = &self.sekolah {
+            medan.push(("sekolah".into(), sekolah.clone()));
         }
         medan.extend([
             (
@@ -280,8 +291,14 @@ impl Dokumen {
             )
             .filter(|n| !n.is_empty()),
         };
+        let sekolah = match nilai.get("sekolah") {
+            None | Some(Nilai::Null) => None,
+            Some(v @ Nilai::Objek(_)) => Some(v.clone()),
+            Some(_) => return Err("document/dokumen: 'sekolah' must be an object / harus objek".into()),
+        };
         let dokumen = Dokumen {
             nama,
+            sekolah,
             revisi,
             data,
             penempatan,

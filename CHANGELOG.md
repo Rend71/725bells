@@ -4,6 +4,14 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Menu Sekolah setara aSc School: identitas (nama, semester, tahun
+  ajaran, kop tabel jadwal) dan jam pelajaran (hari aktif, JP per
+  hari boleh beda, durasi JP, jam mulai, apel pagi/siang,
+  istirahat sesudah jam ke berapa, kegiatan tetap mis. Kewiraan
+  Jumat). Tersimpan di dokumen; grid, solver, cetak/Excel/PDF
+  mengikuti. Tombol collapse menu pindah ke sebelah logo 725Bells;
+  saat ciut sidebar jadi rel ramping dan tombol tetap terlihat.
+
 - Tabel jadwal dinamis mengikuti data: JP per hari tidak dikunci
   (mis. 10 JP), tiap hari boleh beda, dan X/XI/XII boleh beda JP
   dalam hari sama; kelompok yang selesai lebih awal selnya kosong

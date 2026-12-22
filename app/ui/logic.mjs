@@ -535,6 +535,120 @@ export function normalisasiData(data) {
   };
 }
 
+
+// --- Menu Sekolah (setara aSc School) ---------------------------------------
+// EN: School menu (aSc School equivalent): identity + period setup stored
+// in the document; applying it rebuilds days/slots so grid, solver, and
+// exports all follow the same settings.
+const teksBersih = (v, maks=120) => typeof v === "string" ? v.trim().slice(0, maks) : "";
+const angkaBatas = (v, bawaan, min, maks) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(maks, Math.max(min, n)) : bawaan;
+};
+export const HARI_SEKOLAH_BAWAAN = [
+  ["H1","Senin"],["H2","Selasa"],["H3","Rabu"],["H4","Kamis"],["H5","Jumat"],["H6","Sabtu"],["H7","Minggu"],
+];
+export function normalisasiSekolah(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  const hariMasuk = Array.isArray(s.hari) ? s.hari : [];
+  const hari = HARI_SEKOLAH_BAWAAN.map(([id, nama], i) => {
+    const h = hariMasuk.find((x) => x && x.id === id) || hariMasuk[i] || {};
+    return { id, nama: teksBersih(h.nama, 40) || nama,
+      aktif: h.aktif === undefined ? i < 5 : Boolean(h.aktif),
+      jp: angkaBatas(h.jp, 10, 0, 16) };
+  });
+  if (!hari.some((h) => h.aktif && h.jp > 0)) hari[0].aktif = true;
+  const istirahat = (Array.isArray(s.istirahat) ? s.istirahat : [])
+    .map((x) => ({ sesudah_jam: angkaBatas(x?.sesudah_jam, 3, 1, 15),
+      durasi: angkaBatas(x?.durasi, 15, 0, 120) }))
+    .filter((x) => x.durasi > 0)
+    .sort((a, b) => a.sesudah_jam - b.sesudah_jam)
+    .filter((x, i, a) => i === 0 || x.sesudah_jam !== a[i-1].sesudah_jam);
+  const k = (s.kewiraan && typeof s.kewiraan === "object") ? s.kewiraan : {};
+  const jamMulai = /^\d{2}:\d{2}$/.test(s.jam_mulai || "") ? s.jam_mulai : "07:30";
+  return {
+    nama: teksBersih(s.nama), semester: teksBersih(s.semester, 60),
+    tahun_ajaran: teksBersih(s.tahun_ajaran, 30), kop: teksBersih(s.kop),
+    hari, durasi_jp: angkaBatas(s.durasi_jp, 40, 5, 120), jam_mulai: jamMulai,
+    apel_pagi_menit: angkaBatas(s.apel_pagi_menit, 30, 0, 180),
+    apel_siang_menit: angkaBatas(s.apel_siang_menit, 0, 0, 180),
+    istirahat,
+    kewiraan: { aktif: Boolean(k.aktif),
+      hari_id: HARI_SEKOLAH_BAWAAN.some(([id]) => id === k.hari_id) ? k.hari_id : "H5",
+      jam_mulai: angkaBatas(k.jam_mulai, 1, 1, 16),
+      jumlah_jp: angkaBatas(k.jumlah_jp, 3, 1, 8),
+      label: teksBersih(k.label, 40) || "Kewiraan" },
+  };
+}
+const menitDariJam = (jam) => { const [j, m] = String(jam || "07:30").split(":").map(Number); return (j || 0) * 60 + (m || 0); };
+const jamDariMenit = (total) => `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+// Turunkan setting Sekolah dari hari/slot dokumen lama agar menu terisi
+// nilai yang sedang berlaku, bukan kosong.
+// EN: Derive School settings from a legacy document's days/slots.
+export function sekolahDariData(data) {
+  const hariUrut = [...(data?.hari || [])].sort((a, b) => a.urutan - b.urutan);
+  const slotHari = (id) => (data?.slot || []).filter((x) => x.hari_id === id).sort((a, b) => a.urutan - b.urutan);
+  const pertama = hariUrut.map((h) => slotHari(h.id).find((x) => x.jenis === "belajar")).find(Boolean);
+  const istirahat = [];
+  for (const h of hariUrut) {
+    let jp = 0;
+    for (const slot of slotHari(h.id)) {
+      if (slot.jenis === "belajar") jp++;
+      else if (slot.jenis === "istirahat" && jp > 0 &&
+          !istirahat.some((x) => x.sesudah_jam === jp)) {
+        istirahat.push({ sesudah_jam: jp,
+          durasi: Math.max(0, menitDariJam(slot.selesai) - menitDariJam(slot.mulai)) || 15 });
+      }
+    }
+    if (istirahat.length) break;
+  }
+  return normalisasiSekolah({
+    hari: HARI_SEKOLAH_BAWAAN.map(([id, nama], i) => {
+      const h = hariUrut.find((x) => x.id === id) || hariUrut[i];
+      return { id: h?.id || id, nama: h?.nama || nama, aktif: Boolean(h),
+        jp: h ? slotHari(h.id).filter((x) => x.jenis === "belajar").length : 10 };
+    }),
+    durasi_jp: pertama ? Math.max(5, menitDariJam(pertama.selesai) - menitDariJam(pertama.mulai)) : 40,
+    jam_mulai: pertama?.mulai || "07:30", istirahat,
+  });
+}
+// Bangun ulang hari+slot dari setting Sekolah; data induk lain utuh.
+// EN: Rebuild days+slots from School settings; other master data intact.
+export function terapkanSekolahKeData(data, sekolahMasuk) {
+  const sekolah = normalisasiSekolah(sekolahMasuk);
+  const hari = []; const slot = [];
+  sekolah.hari.filter((h) => h.aktif && h.jp > 0).forEach((h, indeksHari) => {
+    hari.push({ id: h.id, nama: h.nama, urutan: indeksHari + 1, tanggal: null });
+    let menit = menitDariJam(sekolah.jam_mulai); let urutan = 0;
+    for (let jp = 1; jp <= h.jp; jp++) {
+      const kewiraan = sekolah.kewiraan.aktif && sekolah.kewiraan.hari_id === h.id &&
+        jp >= sekolah.kewiraan.jam_mulai &&
+        jp < sekolah.kewiraan.jam_mulai + sekolah.kewiraan.jumlah_jp;
+      urutan++;
+      slot.push({ id: `${h.id}-S${urutan}`, hari_id: h.id, urutan,
+        mulai: jamDariMenit(menit), selesai: jamDariMenit(menit + sekolah.durasi_jp),
+        jenis: kewiraan ? "kegiatan" : "belajar" });
+      menit += sekolah.durasi_jp;
+      const rehat = sekolah.istirahat.find((x) => x.sesudah_jam === jp);
+      if (rehat && jp < h.jp) {
+        urutan++;
+        slot.push({ id: `${h.id}-S${urutan}`, hari_id: h.id, urutan,
+          mulai: jamDariMenit(menit), selesai: jamDariMenit(menit + rehat.durasi),
+          jenis: "istirahat" });
+        menit += rehat.durasi;
+      }
+    }
+  });
+  return { sekolah, data: normalisasiData({ ...data, hari, slot }) };
+}
+export function kopSekolah(sekolah, bawaan = "") {
+  const s = normalisasiSekolah(sekolah);
+  if (!s) return bawaan;
+  if (s.kop) return s.kop;
+  const baris = [s.nama, [s.semester, s.tahun_ajaran].filter(Boolean).join(" ")].filter(Boolean);
+  return baris.length ? baris.join(" — ") : bawaan;
+}
+
 export function normalisasiPenempatan(kartu) {
   return {
     alokasi_id: kartu.alokasi_id,
@@ -554,6 +668,7 @@ export function buatDokumen(data, penempatan = [], opsi = {}) {
   return {
     // Nama dokumen/file yang ditulis pengguna; null untuk dokumen lama.
     nama: typeof opsi.nama === "string" && opsi.nama.trim() ? opsi.nama.trim() : null,
+    sekolah: normalisasiSekolah(opsi.sekolah),
     revisi: opsi.revisi ?? 0,
     data: normalisasiData(data),
     penempatan: penempatan.map(normalisasiPenempatan),
@@ -722,6 +837,8 @@ function isiTernormalisasi(dokumen) {
   if (typeof dokumen.nama === "string" && dokumen.nama.trim()) {
     isi.nama = dokumen.nama.trim();
   }
+  const sekolah = normalisasiSekolah(dokumen.sekolah);
+  if (sekolah) isi.sekolah = sekolah;
   return isi;
 }
 
@@ -736,6 +853,7 @@ export function dokumenKeTeks(dokumen) {
   return JSON.stringify(
     {
       ...(isi.nama ? { nama: isi.nama } : {}),
+      ...(isi.sekolah ? { sekolah: isi.sekolah } : {}),
       versi_skema_dokumen: VERSI_SKEMA_DOKUMEN,
       revisi: dokumen.revisi,
       parsial: isi.parsial,
@@ -801,6 +919,7 @@ export function dokumenDariTeks(teks) {
   }
   const dokumen = buatDokumen(nilai.data, penempatan, {
     nama: typeof nilai.nama === "string" ? nilai.nama : null,
+    sekolah: nilai.sekolah,
     revisi: nilai.revisi ?? 0,
     parsial: nilai.parsial,
     kunci: kunciSel,
@@ -976,6 +1095,7 @@ export function saringPenempatanSah(data, penempatan) {
 function potretDokumen(dokumen) {
   return {
     nama: dokumen.nama ?? null,
+    sekolah: dokumen.sekolah ?? null,
     data: dokumen.data,
     penempatan: dokumen.penempatan,
     parsial: dokumen.parsial,
@@ -1080,6 +1200,8 @@ export function terapkanPerintah(mesin, perintah) {
         nama: typeof perintah.nama === "string" && perintah.nama.trim()
           ? perintah.nama.trim()
           : perintah.nama === null ? null : (dokumen.nama ?? null),
+        sekolah: perintah.sekolah !== undefined
+          ? normalisasiSekolah(perintah.sekolah) : (dokumen.sekolah ?? null),
         data: dataBaru,
         penempatan: penempatanBaru,
         parsial: perintah.jenis === "sunting-data"
@@ -1087,6 +1209,46 @@ export function terapkanPerintah(mesin, perintah) {
           : Boolean(perintah.parsial),
         kunci: [...new Set(kunciSumber)].filter((k) => unitAda.has(k)).sort(),
       },
+      dibuang,
+    };
+    mesin.dokumen = { ...dokumen, ...catatan.sesudah };
+  } else if (perintah.jenis === "ganti-sekolah") {
+    // Menu Sekolah: bangun ulang hari/slot; kartu dipetakan menurut
+    // urutan JP belajar per hari, yang tidak muat gugur dan dihitung.
+    // EN: School menu: rebuild days/slots; cards remap by learning-period
+    // rank per day, overflow drops and is counted.
+    const { sekolah, data: dataBaru } = terapkanSekolahKeData(dokumen.data, perintah.sekolah);
+    const belajarPerHari = (data) => {
+      const peta = new Map();
+      for (const slot of [...data.slot].sort((a, b) => a.urutan - b.urutan)) {
+        if (slot.jenis !== "belajar") continue;
+        if (!peta.has(slot.hari_id)) peta.set(slot.hari_id, []);
+        peta.get(slot.hari_id).push(slot);
+      }
+      return peta;
+    };
+    const lama = belajarPerHari(dokumen.data);
+    const baru = belajarPerHari(dataBaru);
+    const peringkatLama = new Map();
+    for (const daftar of lama.values()) daftar.forEach((slot, i) => peringkatLama.set(slot.id, i));
+    let dibuang = 0;
+    const penempatanBaru = [];
+    for (const kartu of dokumen.penempatan) {
+      const peringkat = peringkatLama.get(kartu.slot_mulai_id);
+      const tujuan = peringkat === undefined ? null : (baru.get(kartu.hari_id) || [])[peringkat];
+      const rentang = tujuan ? (baru.get(kartu.hari_id) || []).slice(peringkat, peringkat + kartu.panjang) : [];
+      const utuh = rentang.length === kartu.panjang &&
+        rentang.every((slot, i) => i === 0 || slot.urutan === rentang[i-1].urutan + 1);
+      if (!utuh) { dibuang++; continue; }
+      penempatanBaru.push({ ...kartu, slot_mulai_id: tujuan.id, slot_ids: rentang.map((s) => s.id) });
+    }
+    const unitAda = new Set(penempatanBaru.map(kunciUnit));
+    catatan = {
+      perintah, sebelum: potretDokumen(dokumen),
+      sesudah: { nama: dokumen.nama ?? null, sekolah, data: dataBaru,
+        penempatan: penempatanBaru,
+        parsial: Boolean(dokumen.parsial || dibuang > 0),
+        kunci: (dokumen.kunci || []).filter((k) => unitAda.has(k)) },
       dibuang,
     };
     mesin.dokumen = { ...dokumen, ...catatan.sesudah };

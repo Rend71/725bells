@@ -25,6 +25,9 @@ pub struct Hari {
 pub enum JenisSlot {
     Belajar,
     Istirahat,
+    /// Fixed school activity (e.g. Friday Kewiraan): occupies periods,
+    /// solver never places lessons there.
+    Kegiatan,
 }
 
 impl JenisSlot {
@@ -32,12 +35,14 @@ impl JenisSlot {
         match self {
             JenisSlot::Belajar => "belajar",
             JenisSlot::Istirahat => "istirahat",
+            JenisSlot::Kegiatan => "kegiatan",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "belajar" => Some(JenisSlot::Belajar),
             "istirahat" => Some(JenisSlot::Istirahat),
+            "kegiatan" => Some(JenisSlot::Kegiatan),
             _ => None,
         }
     }
