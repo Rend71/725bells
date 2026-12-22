@@ -158,7 +158,16 @@ const labelEkspor = (teks) => labelDummyTeks(teks, keadaan.bahasa, keadaan.dataD
 const namaBerkas = (id, en) => (keadaan.bahasa === "en" ? en : id);
 const galatTampil = (galat) => {
   const teks = String(galat?.message || galat || "");
-  return teks.includes(".") && !teks.includes(" ") ? t(teks) : pesanRust(teks);
+  if (teks.includes(".") && !teks.includes(" ")) {
+    const hasil = t(teks);
+    return hasil === teks ? t("dokumen.bentukTidakSah") : hasil;
+  }
+  // Galat pemrograman mentah tidak ditampilkan ke pengguna.
+  // EN: Raw programming errors are never shown to the user.
+  if (/^(Cannot|TypeError|ReferenceError|SyntaxError|Unexpected)/.test(teks)) {
+    return t("dokumen.bentukTidakSah");
+  }
+  return pesanRust(teks);
 };
 const umumkan = (teks) => { $("#pengumuman").textContent = teks; };
 
@@ -2187,7 +2196,7 @@ function renderImporMassalHasil() {
     ${tertunda.rencana.diff.map((d) => `<tr>
       <td>${lolosHtml(t("imporMassal.baris", { nomor: d.nomor }))}</td>
       <td class="aksi-${d.aksi}">${lolosHtml(t(`aksi.${d.aksi}`))}</td>
-      <td>${lolosHtml(d.id || "")}${d.galat ? ` — ${lolosHtml(d.galat.map((g) => t(g)).join("; "))}` : ""}</td>
+      <td>${lolosHtml(d.id || "")}${d.galat ? ` — ${lolosHtml(d.galat.map((g) => t(g)).join("; "))}` : ""}${d.rujukan?.length ? `: ${lolosHtml(d.rujukan.join(", "))}` : ""}</td>
     </tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -2949,7 +2958,15 @@ $("#tombol-muat-server").addEventListener("click", async () => {
     const klien = klienDariFormulir();
     const id = $("#id-dokumen-server").value.trim() || "jadwal-utama";
     const jauh = await klien.muatDokumen(id);
-    const dokBaru = dokumenDariTeks(JSON.stringify(jauh.content));
+    if (!jauh || typeof jauh.content !== "object" || jauh.content === null || Array.isArray(jauh.content)) {
+      throw new Error("profil.isiServerTidakSah");
+    }
+    let dokBaru;
+    try {
+      dokBaru = dokumenDariTeks(JSON.stringify(jauh.content));
+    } catch {
+      throw new Error("profil.isiServerTidakSah");
+    }
     keadaan.dataDummy = false;
     jalankanPerintah({
       jenis: "ganti-data", data: dokBaru.data, penempatan: dokBaru.penempatan,

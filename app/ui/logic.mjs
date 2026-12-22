@@ -719,8 +719,24 @@ export function dokumenKeTeks(dokumen) {
 /// EN: Read a document from JSON text; legacy plain data migrates to a revision-0 document without placements, and an existing hash must match.
 export function dokumenDariTeks(teks) {
   const nilai = JSON.parse(teks);
-  if (!nilai || typeof nilai !== "object" || !("data" in nilai)) {
+  // Bentuk rusak (null, larik, skalar, objek asing) ditolak berkode,
+  // tidak pernah menjadi jadwal kosong diam-diam. Data polos lama
+  // hanya dimigrasikan bila kuncinya memang kunci data induk.
+  // EN: Malformed shapes (null, array, scalar, foreign object) are rejected with a code, never silently become an empty timetable; legacy plain data migrates only when its keys really are master-data keys.
+  if (!nilai || typeof nilai !== "object" || Array.isArray(nilai)) {
+    throw new Error("dokumen.bentukTidakSah");
+  }
+  if (!("data" in nilai)) {
+    const kunciData = ["versi_skema", "hari", "slot", "guru", "mapel", "rombel",
+      "kelompok", "ruang", "alokasi", "aturan", "pengecualian"];
+    const kunci = Object.keys(nilai);
+    if (!kunci.length || kunci.some((k) => !kunciData.includes(k))) {
+      throw new Error("dokumen.bentukTidakSah");
+    }
     return buatDokumen(nilai, []);
+  }
+  if (!nilai.data || typeof nilai.data !== "object" || Array.isArray(nilai.data)) {
+    throw new Error("dokumen.bentukTidakSah");
   }
   if (
     nilai.versi_skema_dokumen !== undefined &&
@@ -1322,7 +1338,26 @@ export function periksaKelayakan(data) {
   const kapasitas = kapasitasSlot(data);
   const rentang = rentangBelajarTerpanjang(data);
   const ruangPeta = petaId(data.ruang);
+  const idGuru = new Set((data.guru || []).map((g) => g.id));
+  const idMapel = new Set((data.mapel || []).map((m) => m.id));
+  const idPeserta = new Set([...(data.rombel || []), ...(data.kelompok || [])].map((x) => x.id));
+  const idRuang = new Set((data.ruang || []).map((r) => r.id));
   for (const a of data.alokasi || []) {
+    // Alokasi tanpa peserta atau merujuk entitas hantu tidak akan
+    // pernah terpasang: mustahil, bukan diam (bug simulasi 1+4).
+    // EN: An allocation without participants or referencing ghost entities can never be placed: impossible, not silent.
+    if (!a.peserta?.length) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.tanpaPeserta", subjek: a.id, kebutuhan: 1, kapasitas: 0 });
+    }
+    const hantu = [
+      ...(idMapel.has(a.mapel_id) ? [] : [a.mapel_id]),
+      ...(a.guru_ids || []).filter((g) => !idGuru.has(g)),
+      ...(a.peserta || []).filter((x) => !idPeserta.has(x)),
+      ...(a.ruang_ids || []).filter((r) => !idRuang.has(r)),
+    ];
+    if (hantu.length) {
+      hasil.push({ tingkat: "mustahil", kode: "kelayakan.rujukanHantu", subjek: `${a.id}: ${hantu.join(", ")}`, kebutuhan: hantu.length, kapasitas: 0 });
+    }
     const blok = !a.blok || a.blok < 1 ? 1 : a.blok;
     const sesiTerpanjang = Math.min(blok, a.total_jp);
     if (sesiTerpanjang > rentang) {
@@ -1621,9 +1656,37 @@ export function rencanaImporMassal(data, jenis, barisHasil) {
   const sekarang = petaId(data[jenis]);
   const diff = [];
   const daftarBaru = [...(data[jenis] || [])];
+  // Rujukan wajib menunjuk entitas yang sudah ada (impor entitasnya
+  // dulu); rujukan hantu adalah galat dry-run, tidak diterapkan.
+  // EN: References must point at existing entities (import those first); ghost references are a dry-run error and are never applied.
+  const idAda = {
+    mapel: new Set((data.mapel || []).map((x) => x.id)),
+    guru: new Set((data.guru || []).map((x) => x.id)),
+    rombel: new Set((data.rombel || []).map((x) => x.id)),
+    peserta: new Set([...(data.rombel || []), ...(data.kelompok || [])].map((x) => x.id)),
+    ruang: new Set((data.ruang || []).map((x) => x.id)),
+  };
+  const rujukanHantu = (entitas) => {
+    if (jenis === "kelompok") return entitas.rombel_ids.filter((id) => !idAda.rombel.has(id));
+    if (jenis !== "alokasi") return [];
+    return [
+      ...(idAda.mapel.has(entitas.mapel_id) ? [] : [entitas.mapel_id]),
+      ...entitas.guru_ids.filter((id) => !idAda.guru.has(id)),
+      ...entitas.peserta.filter((id) => !idAda.peserta.has(id)),
+      ...entitas.ruang_ids.filter((id) => !idAda.ruang.has(id)),
+    ];
+  };
   for (const baris of barisHasil) {
     if (!baris.entitas) {
       diff.push({ nomor: baris.nomor, aksi: "galat", id: null, galat: baris.galat });
+      continue;
+    }
+    const hantu = rujukanHantu(baris.entitas);
+    if (hantu.length) {
+      diff.push({
+        nomor: baris.nomor, aksi: "galat", id: baris.entitas.id,
+        galat: ["impor.rujukanHantu"], rujukan: hantu,
+      });
       continue;
     }
     const lama = sekarang.get(baris.entitas.id);

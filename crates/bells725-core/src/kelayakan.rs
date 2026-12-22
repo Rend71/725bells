@@ -15,7 +15,7 @@
 //! ID: Pemeriksaan kelayakan sebelum solver dijalankan.
 
 use crate::model::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TingkatKelayakan {
@@ -185,6 +185,52 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
     let kapasitas = kapasitas_slot(data);
     let rentang = rentang_belajar_terpanjang(data);
 
+    let id_guru: BTreeSet<&str> = data.guru.iter().map(|g| g.id.as_str()).collect();
+    let id_mapel: BTreeSet<&str> = data.mapel.iter().map(|m| m.id.as_str()).collect();
+    let id_peserta: BTreeSet<&str> = data
+        .rombel
+        .iter()
+        .map(|r| r.id.as_str())
+        .chain(data.kelompok.iter().map(|k| k.id.as_str()))
+        .collect();
+    let id_ruang: BTreeSet<&str> = data.ruang.iter().map(|r| r.id.as_str()).collect();
+    for a in &data.alokasi {
+        // No participants / ghost references can never be placed.
+        if a.peserta.is_empty() {
+            hasil.push(temuan(
+                TingkatKelayakan::Mustahil,
+                "kelayakan.tanpaPeserta",
+                a.id.clone(),
+                1,
+                0,
+                format!(
+                    "allocation '{0}' has no participants, so it can never be placed / alokasi '{0}' tidak punya peserta, jadi tidak akan pernah terpasang",
+                    a.id
+                ),
+            ));
+        }
+        let mut hantu: Vec<&str> = Vec::new();
+        if !id_mapel.contains(a.mapel_id.as_str()) {
+            hantu.push(a.mapel_id.as_str());
+        }
+        hantu.extend(a.guru_ids.iter().map(|x| x.as_str()).filter(|x| !id_guru.contains(x)));
+        hantu.extend(a.peserta.iter().map(|x| x.as_str()).filter(|x| !id_peserta.contains(x)));
+        hantu.extend(a.ruang_ids.iter().map(|x| x.as_str()).filter(|x| !id_ruang.contains(x)));
+        if !hantu.is_empty() {
+            hasil.push(temuan(
+                TingkatKelayakan::Mustahil,
+                "kelayakan.rujukanHantu",
+                format!("{}: {}", a.id, hantu.join(", ")),
+                hantu.len() as u32,
+                0,
+                format!(
+                    "allocation '{0}' references entities that do not exist: {1} / alokasi '{0}' merujuk entitas yang tidak ada: {1}",
+                    a.id,
+                    hantu.join(", ")
+                ),
+            ));
+        }
+    }
     // Blocks that fit in no lesson-slot run.
     for a in &data.alokasi {
         let sesi_terpanjang = a.panjang_sesi().into_iter().max().unwrap_or(0);
@@ -364,6 +410,16 @@ mod tests {
         assert!(temuan.iter().any(|t| t.kode == "kelayakan.guruPenuh"
             && t.kebutuhan > t.kapasitas));
         assert!(temuan.iter().any(|t| t.kode == "kelayakan.pesertaPenuh"));
+    }
+
+    #[test]
+    fn tanpa_peserta_dan_rujukan_hantu_mustahil() {
+        let mut data = contoh::dummy();
+        data.alokasi[0].peserta.clear();
+        data.alokasi[1].guru_ids = vec!["GURU-HANTU".into()];
+        let temuan = periksa_kelayakan(&data);
+        assert!(temuan.iter().any(|t| t.kode == "kelayakan.tanpaPeserta"));
+        assert!(temuan.iter().any(|t| t.kode == "kelayakan.rujukanHantu"));
     }
 
     #[test]

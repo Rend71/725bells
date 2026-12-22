@@ -134,6 +134,11 @@ test("dokumen: penempatan tersimpan dan termuat, hash cocok dengan Rust", () => 
   const rusak = JSON.parse(dokumenKeTeks(dokumen));
   rusak.penempatan[0].hari_id = rusak.penempatan[0].hari_id === "H1" ? "H2" : "H1";
   assert.throws(() => dokumenDariTeks(JSON.stringify(rusak)), /hashTidakCocok/);
+  // Bentuk rusak tidak menjadi jadwal kosong diam-diam (simulasi bug 3).
+  // EN: Malformed shapes never silently become an empty timetable.
+  for (const teks of ["null", "[]", "42", "\"x\"", "{}", "{\"asing\":1}", "{\"data\":null}"]) {
+    assert.throws(() => dokumenDariTeks(teks), /bentukTidakSah/, teks);
+  }
 });
 
 test("perintah sama dari jalur berbeda menghasilkan hash sama; undo/redo", () => {
@@ -309,6 +314,14 @@ test("kelayakan cermin: dummy layak, beban berlebih mustahil", () => {
   const temuan = periksaKelayakan(rusak);
   assert.ok(temuan.some((t) => t.kode === "kelayakan.guruPenuh" && t.kebutuhan > t.kapasitas));
   assert.ok(temuan.some((t) => t.kode === "kelayakan.pesertaPenuh"));
+  // Tanpa peserta + rujukan hantu: mustahil, bukan diam (bug 1+4).
+  // EN: No participants plus ghost references: impossible, not silent.
+  const hantu = structuredClone(data);
+  hantu.alokasi[0].peserta = [];
+  hantu.alokasi[1].guru_ids = ["GURU-HANTU"];
+  const temuanHantu = periksaKelayakan(hantu);
+  assert.ok(temuanHantu.some((t) => t.kode === "kelayakan.tanpaPeserta"));
+  assert.ok(temuanHantu.some((t) => t.kode === "kelayakan.rujukanHantu"));
 });
 
 test("matriks beban, belum terpasang, dan rujukan hapus", () => {
@@ -343,6 +356,23 @@ test("impor massal CSV/JSON: dry-run diff tambah/ubah/tetap/galat", () => {
   assert.equal(json[0].galat.length, 0);
   assert.equal(json[0].entitas.mode, "gabungan");
   assert.throws(() => uraiImporMassal("guru", "csv", "nama,id\nX,Y\n"), /kepalaTidakCocok/);
+  // Rujukan hantu ditolak di dry-run, tidak masuk dataBaru (bug 1).
+  // EN: Ghost references are rejected in the dry run and never enter the new data.
+  const barisHantu = uraiImporMassal("alokasi", "json", JSON.stringify([{
+    id: "A-HANTU", mapel_id: "TIDAK-ADA", guru_ids: ["TIDAK-ADA"],
+    peserta: ["TIDAK-ADA"], ruang_ids: ["TIDAK-ADA"], total_jp: 2, blok: 1,
+    mode: "terpisah", grup_paralel: null,
+  }]));
+  const rencanaHantu = rencanaImporMassal(data, "alokasi", barisHantu);
+  assert.equal(rencanaHantu.adaGalat, true);
+  assert.equal(rencanaHantu.diff[0].aksi, "galat");
+  assert.deepEqual(rencanaHantu.diff[0].galat, ["impor.rujukanHantu"]);
+  assert.equal(rencanaHantu.dataBaru.alokasi.length, data.alokasi.length);
+  const barisKelompok = uraiImporMassal("kelompok", "json", JSON.stringify([{
+    id: "K-HANTU", nama: "Kelompok Hantu", jenis: "agama",
+    rombel_ids: ["ROMBEL-HANTU"], jumlah_peserta: null,
+  }]));
+  assert.equal(rencanaImporMassal(data, "kelompok", barisKelompok).adaGalat, true);
 });
 
 test("ekspor setara: CSV matriks, XLSX sel per sel, CSV penempatan bolak-balik", () => {
