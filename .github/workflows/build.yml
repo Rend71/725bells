@@ -75,35 +75,75 @@ jobs:
       - uses: taiki-e/install-action@cargo-binstall
       - name: Install Tauri CLI
         run: cargo binstall -y tauri-cli --version "^2" || cargo install tauri-cli --version "^2" --locked
-      - name: Android init and debug APK
+      - name: Stamp debug version
+        run: |
+          base=$(python3 -c "import json;print(json.load(open('app/src-tauri/tauri.conf.json'))['version'])")
+          tanggal=$(date -u +%Y%m%d)
+          pendek=$(git rev-parse --short=7 HEAD)
+          version_name="${base}-debug.${tanggal}.${pendek}"
+          version_code=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          echo "VERSION_NAME=$version_name" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
+          echo "COMMIT_PENDEK=$pendek" >> "$GITHUB_ENV"
+          printf 'export const VERSI_BUILD = "%s (code %s)";\n' "$version_name" "$version_code" > app/ui/build-version.mjs
+          echo "versionName=$version_name versionCode=$version_code"
+      - name: Android init
+        working-directory: app/src-tauri
+        run: cargo tauri android init --ci
+      - name: Apply Android version
+        run: |
+          gradle=app/src-tauri/gen/android/app/build.gradle.kts
+          grep -nE "versionCode|versionName" "$gradle" || true
+          python3 - "$gradle" <<'PYEOF'
+          import os, re, sys
+          path = sys.argv[1]
+          s = open(path).read()
+          s, n1 = re.subn(r"versionCode\s*=\s*[^\n]+", f"versionCode = {os.environ['VERSION_CODE']}", s)
+          s, n2 = re.subn(r'versionName\s*=\s*"[^"]*"', f'versionName = "{os.environ["VERSION_NAME"]}"', s)
+          assert n1 and n2, (n1, n2)
+          open(path, "w").write(s)
+          PYEOF
+          grep -nE "versionCode|versionName" "$gradle"
+      - name: Android debug APK
         working-directory: app/src-tauri
         run: |
           set -o pipefail
-          { cargo tauri android init --ci && cargo tauri android build --debug --apk --target aarch64; } 2>&1 | tee /tmp/android-build.log
+          cargo tauri android build --debug --apk --target aarch64 2>&1 | tee /tmp/android-build.log
       - name: Android build log on failure
         if: failure()
         run: |
           grep -iE "error|failed|exception|not found|missing" /tmp/android-build.log | tail -40 | while IFS= read -r line; do echo "::error::$line"; done
           tail -60 /tmp/android-build.log
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 725bells-android-debug-apk
-          path: app/src-tauri/gen/android/app/build/outputs/apk/**
-          if-no-files-found: warn
-      - name: Publish debug APK prerelease
-        if: github.ref == 'refs/heads/main'
+      - name: Name versioned APK and verify
         run: |
           apk=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           echo "APK: $apk"
+          cp "$apk" "725bells-${VERSION_NAME}.apk"
           cp "$apk" 725bells-debug.apk
-          ls -lh 725bells-debug.apk
-      - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
+          ls -lh 725bells-*.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "725bells-${VERSION_NAME}.apk" | grep -E "^package:" || true
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: android-debug-latest
-          name: 725Bells Android debug (latest)
-          prerelease: true
-          body: |
-            Debug APK build from main. Belum ditandatangani rilis; untuk uji instal saja.
-            Debug APK built from main. Not release-signed; for install testing only.
-          files: 725bells-debug.apk
+          name: 725bells-android-debug-apk
+          path: |
+            725bells-${{ env.VERSION_NAME }}.apk
+            725bells-debug.apk
+          if-no-files-found: warn
+      - name: Publish debug APK prerelease
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          judul="725Bells Android debug ${VERSION_NAME}"
+          catatan="Versi build: ${VERSION_NAME} (versionCode ${VERSION_CODE}). Commit ${COMMIT_PENDEK} (${GITHUB_SHA}), tanggal build ${BUILD_DATE} UTC. Berkas berversi: 725bells-${VERSION_NAME}.apk; 725bells-debug.apk adalah alias latest yang sama. Belum ditandatangani rilis; untuk uji instal saja. / Build version: ${VERSION_NAME} (versionCode ${VERSION_CODE}). Commit ${COMMIT_PENDEK} (${GITHUB_SHA}), built ${BUILD_DATE} UTC. Versioned file: 725bells-${VERSION_NAME}.apk; 725bells-debug.apk is the same latest alias. Not release-signed; for install testing only."
+          if gh release view android-debug-latest > /dev/null 2>&1; then
+            gh release view android-debug-latest --json assets --jq '.assets[].name' | while IFS= read -r aset; do
+              [ -n "$aset" ] && gh release delete-asset android-debug-latest "$aset" --yes || true
+            done
+            gh release edit android-debug-latest --title "$judul" --notes "$catatan" --prerelease
+          else
+            gh release create android-debug-latest --title "$judul" --notes "$catatan" --prerelease
+          fi
+          gh release upload android-debug-latest "725bells-${VERSION_NAME}.apk" 725bells-debug.apk --clobber
+          gh release view android-debug-latest

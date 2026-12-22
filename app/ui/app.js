@@ -60,7 +60,9 @@ import {
   labelDummyTeks,
   terjemahkanPesanRust,
 } from "./i18n.mjs";
+import { VERSI_BUILD } from "./build-version.mjs";
 
+document.querySelectorAll("#versi-build, #versi-build-profil").forEach((el) => { el.textContent = VERSI_BUILD; });
 const tauri = window.__TAURI__?.core;
 const invoke = tauri ? (cmd, args) => tauri.invoke(cmd, args) : null;
 const gerakDikurangi = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

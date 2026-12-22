@@ -2,6 +2,15 @@
 
 **Bahasa Indonesia** | [English](CHANGELOG.en.md)
 
+## Belum dirilis — versi build debug Android
+
+- Setiap build CI Android mendapat versionName terbedakan
+  `0.1.0-debug.<tanggal>.<commit pendek>` dan versionCode naik
+  monoton dari nomor run, jadi Android mengenalinya sebagai
+  pembaruan. Nama berkas APK memuat versi itu;
+  `725bells-debug.apk` tetap alias latest. Versi build tampil di
+  kaki sidebar dan tab Profil.
+
 ## Belum dirilis — Fase 7: cermin Excel/Google Sheets
 
 - Payload cermin Sheets dari matriks proyeksi yang sama; diff

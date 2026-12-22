@@ -2,6 +2,15 @@
 
 [Bahasa Indonesia](CHANGELOG.md) | **English**
 
+## Unreleased — Android debug build versioning
+
+- Every Android CI build gets a distinguishable versionName
+  `0.1.0-debug.<date>.<short commit>` and a versionCode rising
+  monotonically with the run number, so Android treats it as an
+  update. The APK file name carries that version;
+  `725bells-debug.apk` stays the latest alias. The build version
+  shows in the sidebar footer and the Profile tab.
+
 ## Unreleased — Phase 7: Excel/Google Sheets mirror
 
 - Sheets mirror payload from the same projection matrix;
