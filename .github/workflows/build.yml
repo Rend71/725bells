@@ -95,15 +95,8 @@ jobs:
         run: |
           gradle=app/src-tauri/gen/android/app/build.gradle.kts
           grep -nE "versionCode|versionName" "$gradle" || true
-          python3 - "$gradle" <<'PYEOF'
-          import os, re, sys
-          path = sys.argv[1]
-          s = open(path).read()
-          s, n1 = re.subn(r"versionCode\s*=\s*[^\n]+", f"versionCode = {os.environ['VERSION_CODE']}", s)
-          s, n2 = re.subn(r'versionName\s*=\s*"[^"]*"', f'versionName = "{os.environ["VERSION_NAME"]}"', s)
-          assert n1 and n2, (n1, n2)
-          open(path, "w").write(s)
-          PYEOF
+          perl -0777 -pi -e "s/versionCode\\s*=\\s*[^\\n]+/versionCode = $VERSION_CODE/" "$gradle"
+          perl -0777 -pi -e "s/versionName\\s*=\\s*\"[^\"]*\"/versionName = \"$VERSION_NAME\"/" "$gradle"
           grep -nE "versionCode|versionName" "$gradle"
       - name: Android debug APK
         working-directory: app/src-tauri
