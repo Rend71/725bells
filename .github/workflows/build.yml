@@ -42,8 +42,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: taiki-e/install-action@cargo-binstall
       - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo binstall -y tauri-cli --version "^2" || cargo install tauri-cli --version "^2" --locked
       - name: Bundle
         working-directory: app/src-tauri
         run: cargo tauri build
@@ -69,8 +70,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: taiki-e/install-action@cargo-binstall
       - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo binstall -y tauri-cli --version "^2" || cargo install tauri-cli --version "^2" --locked
       - name: Android init and debug APK
         working-directory: app/src-tauri
         run: |

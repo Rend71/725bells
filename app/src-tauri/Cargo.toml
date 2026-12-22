@@ -11,6 +11,10 @@ description = "Prototipe kulit aplikasi Tauri 725Bells di atas bells725-core"
 # Tauri hanya hidup di crate aplikasi ini.
 [workspace]
 
+[lib]
+name = "bells725_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [[bin]]
 name = "725bells-app"
 path = "src/main.rs"
