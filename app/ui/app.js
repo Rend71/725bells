@@ -51,6 +51,9 @@ import {
   ulangiPerintah,
   unitDiharapkan,
   urungkanPerintah,
+  kopSekolah,
+  normalisasiSekolah,
+  sekolahDariData,
 } from "./logic.mjs";
 import {
   bahasaSah,
@@ -326,6 +329,90 @@ function toast(jenis, kunci, parameter = {}, opsi = {}) {
   umumkan(teks.textContent);
 }
 
+
+// --- Menu Sekolah ------------------------------------------------------------
+// EN: School menu form: identity + period setup from the document.
+function barisIstirahatHtml(x = { sesudah_jam: 3, durasi: 15 }) {
+  return `<div class="baris-form sekolah-istirahat-baris">
+    <label><span>${lolosHtml(t("sekolah.istirahatSesudah"))}</span>
+      <input type="number" min="1" max="15" value="${x.sesudah_jam}" data-istirahat="sesudah"></label>
+    <label><span>${lolosHtml(t("sekolah.istirahatDurasi"))}</span>
+      <input type="number" min="0" max="120" value="${x.durasi}" data-istirahat="durasi"></label>
+    <button type="button" class="tombol" data-hapus-istirahat>${lolosHtml(t("sekolah.hapus"))}</button>
+  </div>`;
+}
+function renderSekolah() {
+  if (!keadaan.mesin) return;
+  const dok = dokumen();
+  const s = normalisasiSekolah(dok.sekolah) || sekolahDariData(dok.data);
+  $("#sekolah-nama").value = s.nama;
+  $("#sekolah-semester").value = s.semester;
+  $("#sekolah-tahun").value = s.tahun_ajaran;
+  $("#sekolah-kop").value = s.kop;
+  $("#sekolah-jam-mulai").value = s.jam_mulai;
+  $("#sekolah-durasi").value = s.durasi_jp;
+  $("#sekolah-apel-pagi").value = s.apel_pagi_menit;
+  $("#sekolah-apel-siang").value = s.apel_siang_menit;
+  $("#sekolah-hari").innerHTML = s.hari.map((h) => `
+    <div class="baris-form sekolah-hari-baris" data-hari="${h.id}">
+      <label class="centang"><input type="checkbox" data-hari-aktif ${h.aktif ? "checked" : ""}>
+        <span>${lolosHtml(namaTampil(h.nama))}</span></label>
+      <label><span>${lolosHtml(t("sekolah.jpHari"))}</span>
+        <input type="number" min="0" max="16" value="${h.jp}" data-hari-jp></label>
+    </div>`).join("");
+  $("#sekolah-istirahat").innerHTML =
+    (s.istirahat.length ? s.istirahat : [{ sesudah_jam: 3, durasi: 15 }])
+      .map(barisIstirahatHtml).join("");
+  $("#sekolah-kewiraan-aktif").checked = s.kewiraan.aktif;
+  $("#sekolah-kewiraan-label").value = s.kewiraan.label;
+  $("#sekolah-kewiraan-hari").innerHTML = s.hari.map((h) =>
+    `<option value="${h.id}"${h.id === s.kewiraan.hari_id ? " selected" : ""}>${lolosHtml(namaTampil(h.nama))}</option>`).join("");
+  $("#sekolah-kewiraan-mulai").value = s.kewiraan.jam_mulai;
+  $("#sekolah-kewiraan-jumlah").value = s.kewiraan.jumlah_jp;
+}
+$("#sekolah-tambah-istirahat")?.addEventListener("click", () => {
+  $("#sekolah-istirahat").insertAdjacentHTML("beforeend", barisIstirahatHtml());
+});
+$("#sekolah-istirahat")?.addEventListener("click", (e) => {
+  const tombol = e.target.closest("[data-hapus-istirahat]");
+  if (tombol) tombol.closest(".sekolah-istirahat-baris").remove();
+});
+$("#sekolah-terapkan")?.addEventListener("click", () => {
+  if (!keadaan.mesin) return;
+  const sekolah = {
+    nama: $("#sekolah-nama").value, semester: $("#sekolah-semester").value,
+    tahun_ajaran: $("#sekolah-tahun").value, kop: $("#sekolah-kop").value,
+    jam_mulai: $("#sekolah-jam-mulai").value,
+    durasi_jp: Number($("#sekolah-durasi").value),
+    apel_pagi_menit: Number($("#sekolah-apel-pagi").value),
+    apel_siang_menit: Number($("#sekolah-apel-siang").value),
+    hari: [...document.querySelectorAll(".sekolah-hari-baris")].map((baris) => ({
+      id: baris.dataset.hari,
+      nama: baris.querySelector(".centang span").textContent,
+      aktif: baris.querySelector("[data-hari-aktif]").checked,
+      jp: Number(baris.querySelector("[data-hari-jp]").value),
+    })),
+    istirahat: [...document.querySelectorAll(".sekolah-istirahat-baris")].map((baris) => ({
+      sesudah_jam: Number(baris.querySelector('[data-istirahat="sesudah"]').value),
+      durasi: Number(baris.querySelector('[data-istirahat="durasi"]').value),
+    })),
+    kewiraan: {
+      aktif: $("#sekolah-kewiraan-aktif").checked,
+      label: $("#sekolah-kewiraan-label").value,
+      hari_id: $("#sekolah-kewiraan-hari").value,
+      jam_mulai: Number($("#sekolah-kewiraan-mulai").value),
+      jumlah_jp: Number($("#sekolah-kewiraan-jumlah").value),
+    },
+  };
+  const hasil = jalankanPerintah({ jenis: "ganti-sekolah", sekolah });
+  const dok = dokumen();
+  $("#sekolah-status").textContent = t("sekolah.diterapkan", {
+    hari: dok.data.hari.length, slot: dok.data.slot.length,
+    dibuang: hasil?.dibuang ?? 0,
+  });
+  renderSekolah();
+});
+
 // --- Navigasi, tema & bahasa ---------------------------------------------
 // EN: Navigation, theme, and language.
 function tampilView(nama) {
@@ -336,6 +423,7 @@ function tampilView(nama) {
   // Panel editor/alokasi dirender saat view-nya dibuka; selama
   // tersembunyi render-nya ditunda (isi sama saat dibuka).
   // EN: Editor/allocation panels render when their view opens; while hidden their rendering is deferred (same content on open).
+  if (nama === "sekolah" && keadaan.mesin) renderSekolah();
   if (nama === "alokasi" && keadaan.mesin) {
     renderAlokasi();
     renderPanelFase2();
@@ -929,13 +1017,15 @@ function renderGrid(opsi = {}) {
     for (const hari of hariTampil) {
       for (const slot of hari.slot) {
         const el = document.createElement("div");
-        el.className = "sel-slot" + (slot.jenis === "istirahat" ? " istirahat" : " tujuan");
+        el.className = "sel-slot" + (slot.jenis !== "belajar" ? " istirahat" : " tujuan");
         el.style.gridColumn = `${kolomAwalHari.get(hari.id)} / span ${hari.jumlahJalur}`;
         el.style.gridRow = String(slot.urutan + 1);
         el.dataset.hari = hari.id;
         el.dataset.urutan = String(slot.urutan);
         el.tabIndex = -1;
         if (slot.jenis === "istirahat") el.textContent = t("jadwal.istirahat");
+        if (slot.jenis === "kegiatan") el.textContent =
+          dokumen().sekolah?.kewiraan?.label || t("jadwal.kegiatan");
         simpul.push(el);
         slotPerKunci.set(`${hari.id}\u0001${slot.urutan}`, el);
       }
@@ -2796,8 +2886,8 @@ function opsiCetak() {
     kertas: $("#cetak-kertas").value,
     orientasi: $("#cetak-orientasi").value,
     hitamPutih: $("#cetak-hitam-putih").checked,
-    judul: $("#cetak-kop").value.trim() || t("cetak.judul"),
-    judulDokumen: $("#cetak-kop").value.trim() || t("cetak.judul"),
+    judul: $("#cetak-kop").value.trim() || kopSekolah(dok.sekolah, t("cetak.judul")),
+    judulDokumen: $("#cetak-kop").value.trim() || kopSekolah(dok.sekolah, t("cetak.judul")),
     subjudulDokumen: dokumen().nama || "",
     teksHari: t("matriks.hari"), teksAlokasiWaktu: t("matriks.alokasiWaktu"),
     teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),
@@ -2875,7 +2965,7 @@ function unduhByte(nama, byte, jenisMime) {
 const bytePdf = () => pdfJadwal(dataAktif(), penempatanAktif(), opsiCetak());
 const byteXlsx = () => xlsxJadwal(dataAktif(), penempatanAktif(), {
   label: labelEkspor,
-  judulDokumen: $("#cetak-kop").value.trim() || t("cetak.judul"),
+  judulDokumen: $("#cetak-kop").value.trim() || kopSekolah(dokumen().sekolah, t("cetak.judul")),
   subjudulDokumen: dokumen().nama || "",
   teksHari: t("matriks.hari"), teksAlokasiWaktu: t("matriks.alokasiWaktu"),
   teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),

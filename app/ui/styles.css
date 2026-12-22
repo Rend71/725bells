@@ -53,6 +53,7 @@ button { touch-action:manipulation; }
   border-right:1px solid var(--garis); position:sticky; top:0; height:100vh;
 }
 .merek { display:flex; gap:10px; align-items:center; color:var(--text); }
+.merek .ciutkan-menu { margin-left:auto; }
 .merek .logo { width:36px; height:36px; color:var(--accent); flex:0 0 36px; }
 .merek strong { display:block; font-size:1.15rem; letter-spacing:.01em; }
 .merek span { display:block; font-size:.75rem; color:var(--secondary); }
@@ -659,7 +660,12 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
     display:inline-flex; align-items:center; justify-content:center;
     width:44px; min-width:44px; height:44px; padding:0; font-size:1.25rem;
   }
-  body.menu-ciut .sidebar { display:none; }
+  /* Ciut: rel ramping, logo + tombol ciut tetap terlihat untuk membuka lagi. */
+  /* EN: Collapsed: slim rail; logo + collapse button stay visible to reopen. */
+  body.menu-ciut .sidebar { width:64px; flex-basis:64px; padding:18px 8px; }
+  body.menu-ciut .merek { flex-direction:column; gap:8px; }
+  body.menu-ciut .merek div, body.menu-ciut .nav, body.menu-ciut .sidebar-kaki { display:none; }
+  body.menu-ciut .merek .ciutkan-menu { margin-left:0; }
   body.menu-ciut .tema-ponsel { display:inline-flex; align-items:center; }
   body.menu-ciut .utama { padding-left:24px; padding-right:24px; }
 }
