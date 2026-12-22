@@ -576,3 +576,24 @@ test("Fase 7 payload cermin dan diff konflik berhenti", () => {
   assert.equal(konflik.konflik.length, 1);
   assert.equal(konflik.amanDiterapkan, false);
 });
+
+test("skema blok: pola harus/usahakan/bagi rata/auto dan data lama = harus", () => {
+  assert.equal(polaBlok(7, 3), "3+3+1"); // lama tanpa skema
+  assert.equal(polaBlok(7, 3, "harus"), "3+3+1");
+  assert.equal(polaBlok(7, 3, "usahakan"), "3+3+1");
+  assert.equal(polaBlok(7, 3, "bagi_rata"), "3+2+2");
+  assert.equal(polaBlok(10, 3, "bagi_rata"), "3+3+2+2");
+  assert.equal(polaBlok(4, 3, "auto"), "1+1+1+1");
+});
+
+test("skema blok: normalisasi omits harus, keeps others; impor massal old/new header", async () => {
+  const { uraiImporMassal: urai } = await import("../ui/logic.mjs");
+  const kepalaBaru = "id,mapel_id,guru_ids,peserta,ruang_ids,total_jp,blok,skema_blok,mode,grup_paralel";
+  const baru = urai("alokasi", "csv", `${kepalaBaru}\nA9,M1,G1,R1,,7,3,bagi_rata,terpisah,`);
+  assert.equal(baru[0].entitas.skema_blok, "bagi_rata");
+  const kepalaLama = "id,mapel_id,guru_ids,peserta,ruang_ids,total_jp,blok,mode,grup_paralel";
+  const lama = urai("alokasi", "csv", `${kepalaLama}\nA9,M1,G1,R1,,7,3,terpisah,`);
+  assert.equal(lama[0].entitas.skema_blok, undefined); // harus tersirat
+  const jelek = urai("alokasi", "csv", `${kepalaBaru}\nA9,M1,G1,R1,,7,3,aneh,terpisah,`);
+  assert.ok(jelek[0].galat.includes("impor.skemaBlokTidakSah"));
+});

@@ -392,16 +392,36 @@ export function pratinjauPindah(data, penempatan, kunci, hariId, urutan, indeks 
 
 /// Label pola blok alokasi, mis. 15 JP blok 4 → "4+4+4+3".
 /// EN: Allocation block-pattern label, e.g. 15 periods in blocks of 4 becomes "4+4+4+3".
-export function polaBlok(totalJp, blok) {
-  const ukuran = !blok || blok < 1 ? 1 : blok;
+export const SKEMA_BLOK = ["harus", "usahakan", "bagi_rata", "auto"];
+
+/// Panjang sesi alokasi menurut skema blok (cermin Rust panjang_sesi):
+/// harus/usahakan potongan blok, bagi_rata seimbang tidak melebihi
+/// blok, auto satuan. Data lama tanpa skema = harus.
+/// EN: Session lengths by block scheme (mirror of Rust panjang_sesi); legacy data without a scheme is harus/must.
+export function panjangSesiAlokasi(a) {
+  const total = a?.total_jp || 0;
+  const blok = !a?.blok || a.blok < 1 ? 1 : a.blok;
+  const skema = SKEMA_BLOK.includes(a?.skema_blok) ? a.skema_blok : "harus";
+  if (skema === "auto") return Array.from({ length: total }, () => 1);
+  if (skema === "bagi_rata") {
+    if (!total) return [];
+    const jumlahSesi = Math.max(1, Math.ceil(total / blok));
+    const dasar = Math.floor(total / jumlahSesi);
+    const lebih = total % jumlahSesi;
+    return Array.from({ length: jumlahSesi }, (_, i) => dasar + (i < lebih ? 1 : 0));
+  }
   const bagian = [];
-  let sisa = totalJp;
+  let sisa = total;
   while (sisa > 0) {
-    const ambil = Math.min(ukuran, sisa);
+    const ambil = Math.min(blok, sisa);
     bagian.push(ambil);
     sisa -= ambil;
   }
-  return bagian.join("+");
+  return bagian;
+}
+
+export function polaBlok(totalJp, blok, skema = "harus") {
+  return panjangSesiAlokasi({ total_jp: totalJp, blok, skema_blok: skema }).join("+");
 }
 
 /// Cermin validasi alamat server di Rust untuk umpan balik seketika.
@@ -482,11 +502,21 @@ export function normalisasiData(data) {
       jumlah_peserta: k.jumlah_peserta ?? null,
     })),
     ruang: (d.ruang || []).map((r) => ({ id: r.id, nama: r.nama, kapasitas: r.kapasitas ?? null })),
-    alokasi: (d.alokasi || []).map((a) => ({
-      id: a.id, mapel_id: a.mapel_id, guru_ids: [...(a.guru_ids || [])], peserta: [...(a.peserta || [])],
-      ruang_ids: [...(a.ruang_ids || [])], total_jp: a.total_jp, blok: a.blok, mode: a.mode,
-      grup_paralel: a.grup_paralel ?? null,
-    })),
+    alokasi: (d.alokasi || []).map((a) => {
+      // skema_blok "harus" is the legacy meaning of a bare blok
+      // number; omit it so old documents keep their canonical hash
+      // (mirror of the Rust serializer).
+      const hasil = {
+        id: a.id, mapel_id: a.mapel_id, guru_ids: [...(a.guru_ids || [])], peserta: [...(a.peserta || [])],
+        ruang_ids: [...(a.ruang_ids || [])], total_jp: a.total_jp, blok: a.blok,
+      };
+      if (SKEMA_BLOK.includes(a.skema_blok) && a.skema_blok !== "harus") {
+        hasil.skema_blok = a.skema_blok;
+      }
+      hasil.mode = a.mode;
+      hasil.grup_paralel = a.grup_paralel ?? null;
+      return hasil;
+    }),
     aturan: (d.aturan || []).map((a) => {
       const hasil = { id: a.id, kekuatan: a.kekuatan, bobot: a.bobot, jenis: a.jenis };
       for (const medan of ATURAN_MEDAN[a.jenis] || []) {
@@ -782,14 +812,7 @@ export function unitDiharapkan(data) {
   if (cache.unitDiharapkan) return [...cache.unitDiharapkan];
   const hasil = [];
   for (const a of data.alokasi || []) {
-    const blok = !a.blok || a.blok < 1 ? 1 : a.blok;
-    const panjangSesi = [];
-    let sisa = a.total_jp;
-    while (sisa > 0) {
-      const ambil = Math.min(blok, sisa);
-      panjangSesi.push(ambil);
-      sisa -= ambil;
-    }
+    const panjangSesi = panjangSesiAlokasi(a);
     const daftarPeserta =
       a.mode === "gabungan" ? [a.peserta] : a.peserta.map((p) => [p]);
     for (const peserta of daftarPeserta) {
@@ -822,13 +845,37 @@ export function statusValidatorLokal(data, penempatan, bentrok = deteksiBentrok(
   const terlihat = new Set();
   let asing = 0;
   let duplikat = 0;
+  // Usahakan allocations may be split by the solver: completeness is
+  // total periods per participant set, not exact session lengths.
+  const usahakan = new Map(
+    (data.alokasi || []).filter((a) => a.skema_blok === "usahakan").map((a) => [a.id, a]),
+  );
+  const jpUsahakan = new Map();
   for (const kartu of penempatan) {
     const kunci = kunciUnit(kartu);
     if (terlihat.has(kunci)) duplikat++;
     terlihat.add(kunci);
-    if (!diharapkan.has(kunci)) asing++;
+    const a = usahakan.get(kartu.alokasi_id);
+    if (a) {
+      const kunciJp = `${a.id}|${(kartu.peserta || []).join("+")}`;
+      jpUsahakan.set(kunciJp, (jpUsahakan.get(kunciJp) || 0) + (kartu.panjang || 0));
+    } else if (!diharapkan.has(kunci)) asing++;
   }
-  const hilang = [...diharapkan].filter((k) => !terlihat.has(k)).length;
+  let hilangUsahakan = 0;
+  for (const a of usahakan.values()) {
+    const daftarPeserta = a.mode === "gabungan" ? [a.peserta] : a.peserta.map((p) => [p]);
+    for (const peserta of daftarPeserta) {
+      const jp = jpUsahakan.get(`${a.id}|${peserta.join("+")}`) || 0;
+      if (jp !== a.total_jp) hilangUsahakan++;
+      if (jp > a.total_jp) asing++;
+    }
+  }
+  const kunciUsahakan = new Set(
+    unitDiharapkan(data).filter((u) => usahakan.has(u.alokasi_id)).map((u) => u.kunci),
+  );
+  const hilang =
+    [...diharapkan].filter((k) => !kunciUsahakan.has(k) && !terlihat.has(k)).length +
+    hilangUsahakan;
   const jumlahMasalah = bentrok.length + duplikat + asing;
   return {
     sah: jumlahMasalah === 0,
@@ -892,8 +939,14 @@ export function saringPenempatanSah(data, penempatan) {
     const ruangSah = a && (a.ruang_ids.length === 0
       ? kartu.ruang_id == null
       : a.ruang_ids.includes(kartu.ruang_id));
+    const usahakanSah = a?.skema_blok === "usahakan" &&
+      kartu.panjang >= 1 && kartu.panjang <= a.total_jp &&
+      kartu.sesi_ke >= 0 && kartu.sesi_ke < a.total_jp &&
+      (a.mode === "gabungan"
+        ? JSON.stringify(kartu.peserta) === JSON.stringify(a.peserta)
+        : kartu.peserta?.length === 1 && a.peserta.includes(kartu.peserta[0]));
     if (
-      unit && a && unit.panjang === kartu.panjang &&
+      ((unit && unit.panjang === kartu.panjang) || usahakanSah) && a &&
       kartu.mapel_id === a.mapel_id &&
       JSON.stringify(kartu.guru_ids) === JSON.stringify(a.guru_ids) &&
       ruangSah
@@ -1358,9 +1411,11 @@ export function periksaKelayakan(data) {
     if (hantu.length) {
       hasil.push({ tingkat: "mustahil", kode: "kelayakan.rujukanHantu", subjek: `${a.id}: ${hantu.join(", ")}`, kebutuhan: hantu.length, kapasitas: 0 });
     }
-    const blok = !a.blok || a.blok < 1 ? 1 : a.blok;
-    const sesiTerpanjang = Math.min(blok, a.total_jp);
-    if (sesiTerpanjang > rentang) {
+    const sesiTerpanjang = Math.max(0, ...panjangSesiAlokasi(a));
+    if (
+      sesiTerpanjang > rentang &&
+      (a.skema_blok === undefined || a.skema_blok === "harus" || a.skema_blok === "bagi_rata")
+    ) {
       hasil.push({ tingkat: "mustahil", kode: "kelayakan.blokTidakMuat", subjek: a.id, kebutuhan: sesiTerpanjang, kapasitas: rentang });
     }
     if (a.ruang_ids.length) {
@@ -1535,7 +1590,7 @@ export const KOLOM_IMPOR_MASSAL = {
   rombel: ["id", "nama", "jumlah_peserta"],
   kelompok: ["id", "nama", "jenis", "rombel_ids", "jumlah_peserta"],
   ruang: ["id", "nama", "kapasitas"],
-  alokasi: ["id", "mapel_id", "guru_ids", "peserta", "ruang_ids", "total_jp", "blok", "mode", "grup_paralel"],
+  alokasi: ["id", "mapel_id", "guru_ids", "peserta", "ruang_ids", "total_jp", "blok", "skema_blok", "mode", "grup_paralel"],
 };
 
 const pisahDaftar = (teks) =>
@@ -1593,6 +1648,10 @@ function entitasDariBaris(jenis, nilai) {
     if (blok === undefined) galat.push("impor.angkaTidakSah");
     const mode = String(nilai.mode ?? "terpisah").trim();
     if (mode !== "terpisah" && mode !== "gabungan") galat.push("impor.modeTidakSah");
+    const skemaMentah = String(nilai.skema_blok ?? "").trim();
+    const skemaPeta = { "": "harus", harus: "harus", must: "harus", usahakan: "usahakan", if_possible: "usahakan", bagi_rata: "bagi_rata", split_even: "bagi_rata", auto: "auto" };
+    const skemaBlok = skemaPeta[skemaMentah];
+    if (!skemaBlok) galat.push("impor.skemaBlokTidakSah");
     const daftar = (v) => (Array.isArray(v) ? v.map(String) : pisahDaftar(v));
     const guruIds = daftar(nilai.guru_ids);
     const peserta = daftar(nilai.peserta);
@@ -1603,7 +1662,9 @@ function entitasDariBaris(jenis, nilai) {
       entitas: galat.length ? null : {
         id, mapel_id: String(nilai.mapel_id).trim(), guru_ids: guruIds,
         peserta, ruang_ids: daftar(nilai.ruang_ids),
-        total_jp: total, blok: blok ?? 0, mode,
+        total_jp: total, blok: blok ?? 0,
+        ...(skemaBlok && skemaBlok !== "harus" ? { skema_blok: skemaBlok } : {}),
+        mode,
         grup_paralel: String(nilai.grup_paralel ?? "").trim() || null,
       },
       galat,
@@ -1628,12 +1689,18 @@ export function uraiImporMassal(jenis, format, teks) {
     const baris = uraiCsv(teks);
     if (!baris.length) throw new Error("impor.kosong");
     const kepala = baris[0].map((k) => k.trim());
-    if (JSON.stringify(kepala) !== JSON.stringify(kolom)) {
+    // Old alokasi header without skema_blok (= harus) stays readable.
+    const kolomLama = jenis === "alokasi" ? kolom.filter((k) => k !== "skema_blok") : null;
+    const kolomPakai =
+      JSON.stringify(kepala) === JSON.stringify(kolom) ? kolom
+      : kolomLama && JSON.stringify(kepala) === JSON.stringify(kolomLama) ? kolomLama
+      : null;
+    if (!kolomPakai) {
       throw new Error("impor.kepalaTidakCocok");
     }
     daftarNilai = baris.slice(1).map((sel, i) => ({
       nomor: i + 2,
-      nilai: Object.fromEntries(kolom.map((k, j) => [k, sel[j] ?? ""])),
+      nilai: Object.fromEntries(kolomPakai.map((k, j) => [k, sel[j] ?? ""])),
     }));
   }
   const terlihat = new Set();

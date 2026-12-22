@@ -71,14 +71,30 @@ pub fn periksa_penempatan(
     wajib_lengkap: bool,
 ) -> LaporanPemeriksaan {
     let mut masalah: Vec<String> = Vec::new();
+    let mut lengkap_usahakan = true;
 
     // --- Unit completeness / Kelengkapan unit ---
+    // Usahakan allocations may legitimately be split by the solver,
+    // so their completeness is counted in total periods per
+    // participant set, not exact session lengths.
+    let usahakan_ids: std::collections::BTreeSet<&str> = data
+        .alokasi
+        .iter()
+        .filter(|a| a.skema_blok == SkemaBlok::Usahakan)
+        .map(|a| a.id.as_str())
+        .collect();
     let mut diharapkan: BTreeMap<KunciUnit, u32> = BTreeMap::new();
     for kunci in unit_diharapkan(data) {
+        if usahakan_ids.contains(kunci.0.as_str()) {
+            continue;
+        }
         *diharapkan.entry(kunci).or_default() += 1;
     }
     let mut ditemukan: BTreeMap<KunciUnit, u32> = BTreeMap::new();
     for p in penempatan {
+        if usahakan_ids.contains(p.alokasi_id.as_str()) {
+            continue;
+        }
         *ditemukan
             .entry((
                 p.alokasi_id.clone(),
@@ -88,7 +104,36 @@ pub fn periksa_penempatan(
             ))
             .or_default() += 1;
     }
-    let mut lengkap = true;
+    for a in data
+        .alokasi
+        .iter()
+        .filter(|a| a.skema_blok == SkemaBlok::Usahakan)
+    {
+        let daftar_peserta: Vec<Vec<Id>> = match a.mode {
+            ModeAlokasi::Gabungan => vec![a.peserta.clone()],
+            ModeAlokasi::Terpisah => a.peserta.iter().map(|p| vec![p.clone()]).collect(),
+        };
+        for peserta in daftar_peserta {
+            let jp: u32 = penempatan
+                .iter()
+                .filter(|p| p.alokasi_id == a.id && p.peserta == peserta)
+                .map(|p| p.panjang)
+                .sum();
+            if jp != a.total_jp {
+                lengkap_usahakan = false;
+                if wajib_lengkap {
+                    masalah.push(format!(
+                        "allocation {0} participants {1} (if-possible block): expected {2} periods in total, found {3} / alokasi {0} peserta {1} (blok usahakan): diharapkan total {2} JP, ditemukan {3} JP",
+                        a.id,
+                        peserta.join("+"),
+                        a.total_jp,
+                        jp
+                    ));
+                }
+            }
+        }
+    }
+    let mut lengkap = lengkap_usahakan;
     for (kunci, jumlah) in &diharapkan {
         let ada = ditemukan.get(kunci).copied().unwrap_or(0);
         if ada != *jumlah {
@@ -121,7 +166,9 @@ pub fn periksa_penempatan(
     for p in penempatan {
         let label = format!("{} session/sesi {}", p.alokasi_id, p.sesi_ke);
         match data.cari_alokasi(&p.alokasi_id) {
-            None => masalah.push(format!("{label}: unknown allocation / alokasi tidak dikenal")),
+            None => masalah.push(format!(
+                "{label}: unknown allocation / alokasi tidak dikenal"
+            )),
             Some(a) => {
                 if p.mapel_id != a.mapel_id {
                     masalah.push(format!(
@@ -144,7 +191,10 @@ pub fn periksa_penempatan(
             }
         }
         if data.cari_hari(&p.hari_id).is_none() {
-            masalah.push(format!("{label}: unknown day {0} / hari {0} tidak dikenal", p.hari_id));
+            masalah.push(format!(
+                "{label}: unknown day {0} / hari {0} tidak dikenal",
+                p.hari_id
+            ));
         }
         if p.slot_ids.len() as u32 != p.panjang {
             masalah.push(format!(
@@ -154,12 +204,16 @@ pub fn periksa_penempatan(
             ));
         }
         if p.slot_ids.first().map(|s| s.as_str()) != Some(p.slot_mulai_id.as_str()) {
-            masalah.push(format!("{label}: slot_mulai_id is not the first slot / bukan slot pertama"));
+            masalah.push(format!(
+                "{label}: slot_mulai_id is not the first slot / bukan slot pertama"
+            ));
         }
         let mut urutan_sebelum: Option<u32> = None;
         for slot_id in &p.slot_ids {
             match data.cari_slot(slot_id) {
-                None => masalah.push(format!("{label}: unknown slot {slot_id} / slot {slot_id} tidak dikenal")),
+                None => masalah.push(format!(
+                    "{label}: unknown slot {slot_id} / slot {slot_id} tidak dikenal"
+                )),
                 Some(slot) => {
                     if slot.hari_id != p.hari_id {
                         masalah.push(format!(
@@ -184,7 +238,9 @@ pub fn periksa_penempatan(
         // Room capacity.
         if let Some(ruang_id) = &p.ruang_id {
             match data.cari_ruang(ruang_id) {
-                None => masalah.push(format!("{label}: unknown room {ruang_id} / ruang {ruang_id} tidak dikenal")),
+                None => masalah.push(format!(
+                    "{label}: unknown room {ruang_id} / ruang {ruang_id} tidak dikenal"
+                )),
                 Some(ruang) => {
                     if let Some(kapasitas) = ruang.kapasitas {
                         match data.jumlah_peserta(&p.peserta) {
@@ -266,7 +322,10 @@ pub fn periksa_penempatan(
         let keras = aturan.kekuatan == Kekuatan::Keras;
         let mut catat = |bobot: u32, pesan: String, masalah: &mut Vec<String>| {
             if keras {
-                masalah.push(format!("hard rule {0} violated / aturan keras {0} dilanggar: {pesan}", aturan.id));
+                masalah.push(format!(
+                    "hard rule {0} violated / aturan keras {0} dilanggar: {pesan}",
+                    aturan.id
+                ));
             } else {
                 pelanggaran.push(Pelanggaran {
                     aturan_id: aturan.id.clone(),
@@ -291,7 +350,11 @@ pub fn periksa_penempatan(
                     {
                         catat(
                             aturan.bobot,
-                            format!("{0} falls under ban {1} / pada larangan {1}", p.alokasi_id, subjek.encode()),
+                            format!(
+                                "{0} falls under ban {1} / pada larangan {1}",
+                                p.alokasi_id,
+                                subjek.encode()
+                            ),
                             &mut masalah,
                         );
                     }
@@ -302,7 +365,11 @@ pub fn periksa_penempatan(
                     if subjek_cocok(data, subjek, p) && !hari_ids.contains(&p.hari_id) {
                         catat(
                             aturan.bobot,
-                            format!("{0} is outside the day bound for {1} / di luar batas hari {1}", p.alokasi_id, subjek.encode()),
+                            format!(
+                                "{0} is outside the day bound for {1} / di luar batas hari {1}",
+                                p.alokasi_id,
+                                subjek.encode()
+                            ),
                             &mut masalah,
                         );
                     }
@@ -348,7 +415,11 @@ pub fn periksa_penempatan(
                     {
                         catat(
                             aturan.bobot,
-                            format!("{0} is not at the preference for {1} / tidak pada preferensi {1}", p.alokasi_id, subjek.encode()),
+                            format!(
+                                "{0} is not at the preference for {1} / tidak pada preferensi {1}",
+                                p.alokasi_id,
+                                subjek.encode()
+                            ),
                             &mut masalah,
                         );
                     }
@@ -366,7 +437,9 @@ pub fn periksa_penempatan(
                     if jumlah > 1 {
                         catat(
                             aturan.bobot * (jumlah - 1),
-                            format!("{jumlah} sessions share day {hari} / sesi berbagi hari {hari}"),
+                            format!(
+                                "{jumlah} sessions share day {hari} / sesi berbagi hari {hari}"
+                            ),
                             &mut masalah,
                         );
                     }

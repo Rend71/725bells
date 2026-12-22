@@ -365,11 +365,12 @@ function terapkanBahasa(bahasa, simpan = true) {
   $$("[data-i18n-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
   $$("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   $$("[data-i18n-content]").forEach((el) => el.setAttribute("content", t(el.dataset.i18nContent)));
-  $$("[data-bahasa]").forEach((b) => {
-    const aktif = b.dataset.bahasa === keadaan.bahasa;
-    b.setAttribute("aria-pressed", String(aktif));
-    b.title = t(aktif ? `bahasa.${b.dataset.bahasa}` : b.dataset.bahasa === "en" ? "bahasa.gantiKeEn" : "bahasa.gantiKeId");
-    b.setAttribute("aria-label", b.title);
+  $$(".sakelar-bahasa").forEach((b) => {
+    const en = keadaan.bahasa === "en";
+    b.setAttribute("aria-checked", String(en));
+    b.dataset.bahasaAktif = keadaan.bahasa;
+    b.title = t(en ? "bahasa.gantiKeId" : "bahasa.gantiKeEn");
+    b.setAttribute("aria-label", `${t("bahasa.label")}: ${t(en ? "bahasa.en" : "bahasa.id")}. ${b.title}`);
   });
   if (simpan) {
     try { localStorage.setItem(KUNCI_BAHASA, keadaan.bahasa); } catch {}
@@ -397,7 +398,14 @@ function terapkanBahasa(bahasa, simpan = true) {
   segarkanDaftarDraf();
   if (keadaan.mesin) segarkanOpsiCetak();
 }
-$$("[data-bahasa]").forEach((b) => b.addEventListener("click", () => terapkanBahasa(b.dataset.bahasa)));
+$$(".sakelar-bahasa").forEach((b) => {
+  b.addEventListener("click", () =>
+    terapkanBahasa(keadaan.bahasa === "en" ? "id" : "en"));
+  b.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); terapkanBahasa("id"); }
+    if (e.key === "ArrowRight") { e.preventDefault(); terapkanBahasa("en"); }
+  });
+});
 keadaan.bahasa = bahasaSah((() => {
   try {
     return new URLSearchParams(location.search).get("lang") || localStorage.getItem(KUNCI_BAHASA) || "id";
@@ -1847,7 +1855,7 @@ function renderAlokasi() {
         <td>${lolosHtml(a.guru_ids.map((g) => namaDari(guru, g)).join(", "))}</td>
         <td>${lolosHtml(a.peserta.map(namaPeserta).join(" + "))}</td>
         <td>${a.ruang_ids.length ? lolosHtml(a.ruang_ids.map((r) => namaDari(ruang, r)).join(", ")) : "—"}</td>
-        <td>${a.total_jp}</td><td>${a.blok}</td><td>${polaBlok(a.total_jp, a.blok)}</td>
+        <td>${a.total_jp}</td><td><span class="skema-sel">${IKON_SKEMA[a.skema_blok || "harus"]}${lolosHtml(labelSkemaBlok(a))}</span></td><td>${polaBlok(a.total_jp, a.blok, a.skema_blok || "harus")}</td>
         <td>${lolosHtml(t(a.mode === "gabungan" ? "alokasi.gabungan" : "alokasi.terpisah"))}</td></tr>`,
     )
     .join("");
@@ -1940,7 +1948,7 @@ function ringkasanEntitas(jenis, e) {
       e.guru_ids.map((id) => namaDari(guru, id)).join(", "),
       e.peserta.map(namaPeserta).join(" + "),
       e.ruang_ids.length ? e.ruang_ids.map((id) => namaDari(ruang, id)).join(", ") : "—",
-      e.total_jp, e.blok, polaBlok(e.total_jp, e.blok),
+      e.total_jp, labelSkemaBlok(e), polaBlok(e.total_jp, e.blok, e.skema_blok || "harus"),
       t(e.mode === "gabungan" ? "alokasi.gabungan" : "alokasi.terpisah"),
     ];
     default: return [e.id];
@@ -2002,6 +2010,18 @@ function centangDaftar(nama, daftar, terpilih) {
     </div></fieldset>`;
 }
 
+const IKON_SKEMA = {
+  harus: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2" fill="currentColor"/><path d="M8 12l2.5 2.5L16 9" fill="none" stroke="var(--surface)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  usahakan: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/></svg>',
+  bagi_rata: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="5" height="10" rx="1" fill="currentColor"/><rect x="9.5" y="7" width="5" height="10" rx="1" fill="currentColor" opacity=".65"/><rect x="16" y="7" width="5" height="10" rx="1" fill="currentColor" opacity=".4"/></svg>',
+  auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" fill="currentColor" opacity=".6"/></svg>',
+};
+
+function labelSkemaBlok(a) {
+  const skema = a.skema_blok || "harus";
+  return `${t(`skema.${skema}`)} ${a.blok}`;
+}
+
 function renderFormEditor() {
   const form = $("#form-editor");
   const jenis = keadaan.entitasEditor;
@@ -2036,6 +2056,7 @@ function renderFormEditor() {
   } else if (jenis === "alokasi") {
     const totalJp = sunting?.total_jp ?? 2;
     const blok = sunting?.blok ?? 0;
+    const skemaBlok = sunting?.skema_blok || "harus";
     isi = `<div class="form-kisi">${medanId}
       <label><span>${lolosHtml(t("editor.mapel"))}</span>
       <select name="mapel_id" required>${data.mapel.map((m) =>
@@ -2043,18 +2064,29 @@ function renderFormEditor() {
       <label><span>${lolosHtml(t("editor.totalJp"))}</span>
       <input name="total_jp" type="number" min="1" max="200" required value="${totalJp}"></label>
       <label><span>${lolosHtml(t("editor.blokAngka"))}</span>
-      <input name="blok" type="number" min="0" max="20" required value="${blok}">
+      <input name="blok" type="number" min="0" max="20" required value="${blok}" ${skemaBlok === "auto" ? "disabled" : ""}>
       <small class="catatan">${lolosHtml(t("editor.blokCatatan"))}</small></label>
       <label><span>${lolosHtml(t("editor.grupParalel"))}</span>
       <input name="grup_paralel" maxlength="64" value="${lolosHtml(sunting?.grup_paralel || "")}"></label>
       </div>
+      <fieldset class="pilih-banyak skema-blok" style="margin-top:12px"><legend>${lolosHtml(t("editor.skemaBlok"))}</legend>
+        <div class="skema-kisi">
+          ${["harus", "usahakan", "bagi_rata", "auto"].map((skema) => `
+          <label class="skema-kartu">
+            <input type="radio" name="skema_blok" value="${skema}" ${skemaBlok === skema ? "checked" : ""}>
+            <span class="skema-ikon">${IKON_SKEMA[skema]}</span>
+            <span class="skema-nama">${lolosHtml(t(`skema.${skema}`))}</span>
+            <small>${lolosHtml(t(`skema.${skema}Catatan`))}</small>
+          </label>`).join("")}
+        </div>
+      </fieldset>
       <fieldset class="pilih-banyak" style="margin-top:12px"><legend>${lolosHtml(t("editor.mode"))}</legend>
         <div class="daftar-centang">
           <label><input type="radio" name="mode" value="terpisah" ${!sunting || sunting.mode === "terpisah" ? "checked" : ""}> ${lolosHtml(t("alokasi.terpisah"))}</label>
           <label><input type="radio" name="mode" value="gabungan" ${sunting?.mode === "gabungan" ? "checked" : ""}> ${lolosHtml(t("alokasi.gabungan"))}</label>
         </div>
         <p class="catatan">${lolosHtml(t("editor.modeTerpisahCatatan"))} ${lolosHtml(t("editor.modeGabunganCatatan"))}</p>
-        <p class="catatan" id="pola-pratinjau">${lolosHtml(t("editor.polaPratinjau", { pola: polaBlok(totalJp, blok) }))}</p>
+        <p class="catatan" id="pola-pratinjau">${lolosHtml(t("editor.polaSkema", { pola: polaBlok(totalJp, blok, skemaBlok), skema: t(`skema.${skemaBlok}`), blok }))}</p>
       </fieldset>
       <div class="form-kisi" style="margin-top:12px">
         ${centangDaftar("editor.guruPilih", data.guru, sunting?.guru_ids || [])}
@@ -2076,10 +2108,16 @@ function renderFormEditor() {
     if (!el) return;
     const total = Number(form.elements.total_jp?.value || 0);
     const blokNilai = Number(form.elements.blok?.value || 0);
-    el.textContent = t("editor.polaPratinjau", { pola: total > 0 ? polaBlok(total, blokNilai) : "—" });
+    const skema = form.querySelector('input[name="skema_blok"]:checked')?.value || "harus";
+    if (form.elements.blok) form.elements.blok.disabled = skema === "auto";
+    el.textContent = total > 0
+      ? t("editor.polaSkema", { pola: polaBlok(total, blokNilai, skema), skema: t(`skema.${skema}`), blok: blokNilai })
+      : "—";
   };
   form.elements.total_jp?.addEventListener("input", segarkanPola);
   form.elements.blok?.addEventListener("input", segarkanPola);
+  form.querySelectorAll('input[name="skema_blok"]').forEach((r) =>
+    r.addEventListener("change", segarkanPola));
 }
 
 function entitasDariForm() {
@@ -2113,10 +2151,13 @@ function entitasDariForm() {
   const peserta = centang("editor.pesertaPilih");
   const totalJp = angka("total_jp");
   if (!nilai("mapel_id") || !guruIds.length || !peserta.length || !totalJp || totalJp < 1) return null;
+  const skemaBlok = form.querySelector('input[name="skema_blok"]:checked')?.value || "harus";
   return {
     id, mapel_id: nilai("mapel_id"), guru_ids: guruIds, peserta,
     ruang_ids: centang("editor.ruangPilih"), total_jp: totalJp,
-    blok: angka("blok") ?? 0, mode: nilai("mode") || "terpisah",
+    blok: angka("blok") ?? 0,
+    ...(skemaBlok !== "harus" ? { skema_blok: skemaBlok } : {}),
+    mode: nilai("mode") || "terpisah",
     grup_paralel: nilai("grup_paralel") || null,
   };
 }

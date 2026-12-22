@@ -849,7 +849,7 @@ export function rencanaImporAsc(data, penempatan, hasilAsc, opsi = {}) {
     // Ganti alokasi bersignature sama, pertahankan sisanya.
     // EN: Replace same-signature allocations, keep the rest.
     const sidikAlokasi = (a) => JSON.stringify(
-      [a.mapel_id, a.guru_ids, a.peserta, a.ruang_ids, a.total_jp, a.blok]);
+      [a.mapel_id, a.guru_ids, a.peserta, a.ruang_ids, a.total_jp, a.blok, a.skema_blok || "harus"]);
     const sidikImpor = new Set(alokasiImpor.map(sidikAlokasi));
     const dipertahankan = dataBaru.alokasi.filter((a) => !sidikImpor.has(sidikAlokasi(a)));
     const idDipertahankan = new Set(dipertahankan.map((a) => a.id));

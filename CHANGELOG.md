@@ -4,6 +4,16 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Skema blok per alokasi di editor, berikon: Harus (must),
+  Usahakan (if possible; solver hanya memecah blok bila tidak ada
+  jadwal lain dan melaporkannya sebagai pelanggaran lunak), Bagi
+  rata (split even; sesi seimbang, mis. 7 JP blok 3 = 3+2+2), dan
+  Auto (solver bebas), plus kotak angka ukuran blok. Data lama
+  blok angka terbaca sebagai Harus; JSON/CSV lama tetap sah.
+- Tombol bahasa ID/EN dipindah dari kepala halaman ke kaki
+  sidebar (ponsel/menu ciut: pojok atas ringkas) berbentuk
+  sakelar semi on-off ID⇄EN; pilihan tersimpan.
+
 - Tanggal dihapus dari kepala kolom hari grid, cetak, dan PDF
   (cukup Senin, Selasa, dst); tanggal pengecualian tetap di data.
 - Tombol ciutkan/bentangkan menu sidebar di layar lebar (Ctrl+\\),

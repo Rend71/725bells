@@ -134,6 +134,7 @@ pub fn dummy() -> Data {
         ruang_ids: ruang.iter().map(|s| s.to_string()).collect(),
         total_jp: total,
         blok,
+        skema_blok: SkemaBlok::Harus,
         mode,
         grup_paralel: grup.map(|s| s.to_string()),
     };

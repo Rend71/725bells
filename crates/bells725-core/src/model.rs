@@ -127,6 +127,48 @@ impl ModeAlokasi {
     }
 }
 
+/// How the block size of an allocation is enforced.
+///
+/// - `Harus` (must): every session is exactly `blok` periods, except a
+///   final remainder session. This is the legacy meaning of a bare
+///   `blok` number, so old documents without a scheme read as `Harus`.
+/// - `Usahakan` (if possible): sessions of `blok` periods are strongly
+///   preferred; the solver first tries them as hard blocks and only
+///   splits into single periods (with a soft penalty) when no
+///   timetable exists otherwise.
+/// - `BagiRata` (split even): sessions are balanced and never longer
+///   than `blok` (7 periods, block 3 -> 3+2+2).
+/// - `Auto`: the solver is free; sessions are single periods and the
+///   block number is ignored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SkemaBlok {
+    #[default]
+    Harus,
+    Usahakan,
+    BagiRata,
+    Auto,
+}
+
+impl SkemaBlok {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SkemaBlok::Harus => "harus",
+            SkemaBlok::Usahakan => "usahakan",
+            SkemaBlok::BagiRata => "bagi_rata",
+            SkemaBlok::Auto => "auto",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "harus" | "must" => Some(SkemaBlok::Harus),
+            "usahakan" | "if_possible" => Some(SkemaBlok::Usahakan),
+            "bagi_rata" | "split_even" => Some(SkemaBlok::BagiRata),
+            "auto" => Some(SkemaBlok::Auto),
+            _ => None,
+        }
+    }
+}
+
 /// The scheduled requirement for one subject.
 ///
 /// `blok`: 0 or 1 means no block (1-period sessions); 2/3/4/… means
@@ -146,22 +188,41 @@ pub struct Alokasi {
     pub ruang_ids: Vec<Id>,
     pub total_jp: u32,
     pub blok: u32,
+    pub skema_blok: SkemaBlok,
     pub mode: ModeAlokasi,
     pub grup_paralel: Option<String>,
 }
 
 impl Alokasi {
-    /// Length of each session by block, e.g. total 5, block 2 → [2, 2, 1].
+    /// Length of each session under the block scheme. Harus/Usahakan:
+    /// total 5, block 2 -> [2, 2, 1]. BagiRata: total 7, block 3 ->
+    /// [3, 2, 2] (balanced, never above the block). Auto: singles.
     pub fn panjang_sesi(&self) -> Vec<u32> {
         let blok = if self.blok == 0 { 1 } else { self.blok };
-        let mut sisa = self.total_jp;
-        let mut hasil = Vec::new();
-        while sisa > 0 {
-            let ambil = blok.min(sisa);
-            hasil.push(ambil);
-            sisa -= ambil;
+        match self.skema_blok {
+            SkemaBlok::Auto => vec![1; self.total_jp as usize],
+            SkemaBlok::BagiRata => {
+                if self.total_jp == 0 {
+                    return Vec::new();
+                }
+                let jumlah_sesi = self.total_jp.div_ceil(blok).max(1);
+                let dasar = self.total_jp / jumlah_sesi;
+                let lebih = self.total_jp % jumlah_sesi;
+                (0..jumlah_sesi)
+                    .map(|i| dasar + u32::from(i < lebih))
+                    .collect()
+            }
+            SkemaBlok::Harus | SkemaBlok::Usahakan => {
+                let mut sisa = self.total_jp;
+                let mut hasil = Vec::new();
+                while sisa > 0 {
+                    let ambil = blok.min(sisa);
+                    hasil.push(ambil);
+                    sisa -= ambil;
+                }
+                hasil
+            }
         }
-        hasil
     }
 }
 
@@ -502,6 +563,7 @@ mod tests {
             ruang_ids: vec![],
             total_jp: total,
             blok,
+            skema_blok: SkemaBlok::Harus,
             mode: ModeAlokasi::Terpisah,
             grup_paralel: None,
         }
@@ -514,6 +576,24 @@ mod tests {
         assert_eq!(alokasi(5, 2).panjang_sesi(), vec![2, 2, 1]);
         assert_eq!(alokasi(6, 3).panjang_sesi(), vec![3, 3]);
         assert_eq!(alokasi(4, 4).panjang_sesi(), vec![4]);
+    }
+
+    #[test]
+    fn panjang_sesi_skema_blok() {
+        let mut a = alokasi(7, 3);
+        assert_eq!(a.panjang_sesi(), vec![3, 3, 1]); // harus (lama)
+        a.skema_blok = SkemaBlok::Usahakan;
+        assert_eq!(a.panjang_sesi(), vec![3, 3, 1]);
+        a.skema_blok = SkemaBlok::BagiRata;
+        assert_eq!(a.panjang_sesi(), vec![3, 2, 2]);
+        a.skema_blok = SkemaBlok::Auto;
+        assert_eq!(a.panjang_sesi(), vec![1; 7]);
+        let mut b = alokasi(10, 3);
+        b.skema_blok = SkemaBlok::BagiRata;
+        assert_eq!(b.panjang_sesi(), vec![3, 3, 2, 2]);
+        assert_eq!(SkemaBlok::parse("bagi_rata"), Some(SkemaBlok::BagiRata));
+        assert_eq!(SkemaBlok::parse("split_even"), Some(SkemaBlok::BagiRata));
+        assert_eq!(SkemaBlok::parse("aneh"), None);
     }
 
     #[test]

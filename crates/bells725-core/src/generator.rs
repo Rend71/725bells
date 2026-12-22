@@ -295,6 +295,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
                 ruang_ids,
                 total_jp,
                 blok,
+                skema_blok: SkemaBlok::Harus,
                 mode: ModeAlokasi::Terpisah,
                 grup_paralel: None,
             });
@@ -317,6 +318,7 @@ pub fn hasilkan(ukuran: UkuranKasus, seed: u64) -> Data {
                 ruang_ids: vec![ruang.into()],
                 total_jp: 2,
                 blok: 0,
+                skema_blok: SkemaBlok::Harus,
                 mode: ModeAlokasi::Gabungan,
                 grup_paralel: Some("kelompok".into()),
             });
@@ -447,7 +449,12 @@ mod tests {
             for seed in [1u64, 725, 2026] {
                 let a = hasilkan(ukuran, seed);
                 let b = hasilkan(ukuran, seed);
-                assert_eq!(a, b, "{} seed {seed} is not deterministic / tidak deterministik", ukuran.as_str());
+                assert_eq!(
+                    a,
+                    b,
+                    "{} seed {seed} is not deterministic / tidak deterministik",
+                    ukuran.as_str()
+                );
                 let masalah = validasi(&a);
                 assert!(
                     !ada_galat(&masalah),

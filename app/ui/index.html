@@ -28,6 +28,12 @@
     </nav>
     <div class="sidebar-kaki">
       <span class="lencana lencana-info" id="lencana-mode" data-i18n="mode.lokalOffline">Mode lokal · offline</span>
+      <button type="button" class="sakelar-bahasa" role="switch" aria-checked="false"
+          aria-label="Bahasa antarmuka: Bahasa Indonesia. Ganti ke English" title="Bahasa Indonesia">
+          <span class="sakelar-label sakelar-id" aria-hidden="true">ID</span>
+          <span class="sakelar-rel" aria-hidden="true"><span class="sakelar-kenop"></span></span>
+          <span class="sakelar-label sakelar-en" aria-hidden="true">EN</span>
+        </button>
       <button id="tombol-tema" class="tombol tombol-hantu" type="button">Mode gelap</button>
       <p class="catatan-kecil" data-i18n="prototipe.catatan">Prototipe Tauri. Data dummy generik; solver berjalan di perangkat.</p>
       <p class="catatan-kecil"><span data-i18n="umum.versiBuild">Versi build</span>: <span id="versi-build">—</span></p>
@@ -42,10 +48,12 @@
           <span aria-hidden="true" id="ikon-ciutkan-menu">«</span>
         </button>
         <h1 id="judul-view" data-i18n="nav.jadwal">Jadwal</h1>
-        <div class="pemilih-bahasa" role="group" aria-label="Bahasa antarmuka" data-i18n-aria="bahasa.label">
-          <button type="button" data-bahasa="id" aria-pressed="true" title="Bahasa Indonesia">ID</button>
-          <button type="button" data-bahasa="en" aria-pressed="false" title="English">EN</button>
-        </div>
+        <span class="sakelar-bahasa-header"><button type="button" class="sakelar-bahasa" role="switch" aria-checked="false"
+          aria-label="Bahasa antarmuka: Bahasa Indonesia. Ganti ke English" title="Bahasa Indonesia">
+          <span class="sakelar-label sakelar-id" aria-hidden="true">ID</span>
+          <span class="sakelar-rel" aria-hidden="true"><span class="sakelar-kenop"></span></span>
+          <span class="sakelar-label sakelar-en" aria-hidden="true">EN</span>
+        </button></span>
         <button id="tombol-tema-ponsel" class="tombol tombol-hantu tema-ponsel" type="button">Mode gelap</button>
       </div>
       <div class="bilah-baris bilah-baris-aksi">

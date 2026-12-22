@@ -663,3 +663,32 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
   body.menu-ciut .tema-ponsel { display:inline-flex; align-items:center; }
   body.menu-ciut .utama { padding-left:24px; padding-right:24px; }
 }
+
+/* Skema blok: kartu radio berikon */
+.skema-kisi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.skema-kartu { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start;
+  border: 1px solid var(--garis); border-radius: 12px; padding: 10px; cursor: pointer; min-height: 44px; }
+.skema-kartu input { margin-top: 3px; }
+.skema-kartu:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.skema-kartu:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skema-ikon { grid-row: span 2; display: inline-flex; }
+.skema-ikon svg, .skema-sel svg { width: 22px; height: 22px; }
+.skema-nama { font-weight: 700; }
+.skema-kartu small { grid-column: 2; opacity: .8; line-height: 1.35; }
+.skema-sel { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* Sakelar bahasa ID⇄EN: kaki sidebar; header hanya ponsel/menu ciut. */
+.sakelar-bahasa { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding:6px 8px;
+  border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--secondary);
+  cursor:pointer; font:inherit; font-weight:800; font-size:.82rem; }
+.sakelar-rel { position:relative; width:42px; height:24px; border-radius:999px; flex:0 0 auto;
+  background:var(--sidebar); border:1px solid var(--border); box-shadow:inset 0 1px 3px color-mix(in oklab,var(--text) 18%,transparent); }
+.sakelar-kenop { position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%;
+  background:var(--primary); transition:transform .18s ease; }
+.sakelar-bahasa[data-bahasa-aktif="en"] .sakelar-kenop { transform:translateX(18px); }
+.sakelar-bahasa[data-bahasa-aktif="id"] .sakelar-id,
+.sakelar-bahasa[data-bahasa-aktif="en"] .sakelar-en { color:var(--text); }
+.sakelar-bahasa-header { display:none; margin-left:auto; }
+body.menu-ciut .sakelar-bahasa-header { display:inline-flex; }
+@media (max-width:760px) { .sakelar-bahasa-header { display:inline-flex; } .sakelar-bahasa { padding:4px 6px; gap:5px; } }
+@media (prefers-reduced-motion:reduce) { .sakelar-kenop { transition:none; } }

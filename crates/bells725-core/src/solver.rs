@@ -2927,7 +2927,108 @@ pub fn selesaikan(data: &Data, konfigurasi: &KonfigurasiSolver) -> Hasil {
 /// Like `selesaikan`, but calls `progres` at the start, every
 /// `interval_progres` nodes, and at the end of the search. The
 /// callback returns `false` to cancel cooperatively.
+///
+/// Block scheme "usahakan" (if possible): the first pass treats its
+/// blocks as hard. Only when that pass does not produce a timetable
+/// (and was not cancelled) does a second pass split those allocations
+/// into single periods, charging a soft penalty per extra session so
+/// the split is visible in the report, never silent. Allocations
+/// with a locked placement keep their block: the lock wins.
 pub fn selesaikan_dengan_progres(
+    data: &Data,
+    konfigurasi: &KonfigurasiSolver,
+    progres: &mut dyn FnMut(&ProgresSolver) -> bool,
+) -> Hasil {
+    let hasil = selesaikan_inti(data, konfigurasi, progres);
+    if hasil.status == StatusHasil::Berhasil || hasil.status == StatusHasil::Dibatalkan {
+        return hasil;
+    }
+    let terkunci: std::collections::BTreeSet<&str> = konfigurasi
+        .penempatan_terkunci
+        .iter()
+        .map(|p| p.alokasi_id.as_str())
+        .collect();
+    let dapat_dipecah: Vec<&str> = data
+        .alokasi
+        .iter()
+        .filter(|a| {
+            a.skema_blok == SkemaBlok::Usahakan && a.blok > 1 && !terkunci.contains(a.id.as_str())
+        })
+        .map(|a| a.id.as_str())
+        .collect();
+    if dapat_dipecah.is_empty() {
+        return hasil;
+    }
+    let mut data_pecah = data.clone();
+    for a in data_pecah.alokasi.iter_mut() {
+        if dapat_dipecah.contains(&a.id.as_str()) {
+            a.skema_blok = SkemaBlok::Auto;
+        }
+    }
+    let mut hasil_pecah = selesaikan_inti(&data_pecah, konfigurasi, progres);
+    hasil_pecah.node += hasil.node;
+    hasil_pecah.backtrack += hasil.backtrack;
+    if hasil_pecah.status != StatusHasil::Berhasil {
+        // Keep the original diagnosis; splitting did not help either.
+        let mut asli = hasil;
+        asli.node = hasil_pecah.node;
+        asli.backtrack = hasil_pecah.backtrack;
+        return asli;
+    }
+    // Soft penalty: 20 per session beyond the preferred block count,
+    // counted per participant set from contiguous runs.
+    for a in data
+        .alokasi
+        .iter()
+        .filter(|a| dapat_dipecah.contains(&a.id.as_str()))
+    {
+        let sesi_ideal = a.panjang_sesi().len() as u32;
+        let daftar_peserta: Vec<Vec<Id>> = match a.mode {
+            ModeAlokasi::Gabungan => vec![a.peserta.clone()],
+            ModeAlokasi::Terpisah => a.peserta.iter().map(|x| vec![x.clone()]).collect(),
+        };
+        for peserta in daftar_peserta {
+            let mut kartu: Vec<&Penempatan> = hasil_pecah
+                .penempatan
+                .iter()
+                .filter(|p| p.alokasi_id == a.id && p.peserta == peserta)
+                .collect();
+            kartu.sort_by(|x, y| {
+                (x.hari_id.as_str(), x.slot_mulai_id.as_str())
+                    .cmp(&(y.hari_id.as_str(), y.slot_mulai_id.as_str()))
+            });
+            // Count contiguous runs by slot order within each day.
+            let mut run = 0u32;
+            let mut akhir: Option<(String, u32)> = None;
+            for p in kartu {
+                let mulai = data
+                    .cari_slot(&p.slot_mulai_id)
+                    .map(|s| s.urutan)
+                    .unwrap_or(0);
+                let sambung = matches!(&akhir, Some((hari, selesai)) if *hari == p.hari_id && *selesai + 1 == mulai);
+                if !sambung {
+                    run += 1;
+                }
+                akhir = Some((p.hari_id.clone(), mulai + p.panjang - 1));
+            }
+            if run > sesi_ideal {
+                let bobot = 20 * (run - sesi_ideal);
+                hasil_pecah.total_bobot_lunak += bobot;
+                hasil_pecah.pelanggaran_lunak.push(Pelanggaran {
+                    aturan_id: format!("skema-blok:{}", a.id),
+                    bobot,
+                    pesan: format!(
+                        "allocation {0}: if-possible block of {1} was split into {2} sessions (preferred {3}) / alokasi {0}: blok usahakan {1} JP dipecah menjadi {2} sesi (diinginkan {3} sesi)",
+                        a.id, a.blok, run, sesi_ideal
+                    ),
+                });
+            }
+        }
+    }
+    hasil_pecah
+}
+
+fn selesaikan_inti(
     data: &Data,
     konfigurasi: &KonfigurasiSolver,
     progres: &mut dyn FnMut(&ProgresSolver) -> bool,
@@ -3363,6 +3464,7 @@ mod tests {
             ruang_ids: vec![],
             total_jp: total,
             blok,
+            skema_blok: SkemaBlok::Harus,
             mode,
             grup_paralel: None,
         }
@@ -3390,6 +3492,46 @@ mod tests {
                 || slot == &vec!["H1-S4".to_string(), "H1-S5".to_string()],
             "block crosses a break / blok melintasi istirahat: {slot:?}"
         );
+    }
+
+    #[test]
+    fn skema_blok_harus_usahakan_bagi_rata_auto() {
+        // Longest lesson run in data_dasar is 2 (break in the middle).
+        // Harus block 3: impossible, honest failure.
+        let mut d = data_dasar();
+        d.alokasi
+            .push(alokasi("A1", "G1", &["R1"], 6, 3, ModeAlokasi::Terpisah));
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_ne!(h.status, StatusHasil::Berhasil);
+
+        // Usahakan block 3: split into singles, soft penalty charged.
+        d.alokasi[0].skema_blok = SkemaBlok::Usahakan;
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        assert_eq!(h.penempatan.iter().map(|p| p.panjang).sum::<u32>(), 6);
+        assert!(h.total_bobot_lunak > 0, "split must be charged");
+        assert!(h
+            .pelanggaran_lunak
+            .iter()
+            .any(|p| p.aturan_id == "skema-blok:A1"));
+
+        // Bagi rata 8 block 2 -> balanced 2+2+2+2.
+        let mut d = data_dasar();
+        let mut a = alokasi("A1", "G1", &["R1"], 8, 2, ModeAlokasi::Terpisah);
+        a.skema_blok = SkemaBlok::BagiRata;
+        d.alokasi.push(a);
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        assert!(h.penempatan.iter().all(|p| p.panjang == 2));
+
+        // Auto ignores the block number: singles.
+        let mut d = data_dasar();
+        let mut a = alokasi("A1", "G1", &["R1"], 4, 3, ModeAlokasi::Terpisah);
+        a.skema_blok = SkemaBlok::Auto;
+        d.alokasi.push(a);
+        let h = selesaikan(&d, &KonfigurasiSolver::default());
+        assert_eq!(h.status, StatusHasil::Berhasil, "{:?}", h.alasan_gagal);
+        assert!(h.penempatan.iter().all(|p| p.panjang == 1));
     }
 
     #[test]

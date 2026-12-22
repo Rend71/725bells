@@ -64,7 +64,10 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     fn galat(&self, pesan: &str) -> String {
-        format!("invalid JSON at byte {0} / JSON tidak valid pada byte {0}: {pesan}", self.pos)
+        format!(
+            "invalid JSON at byte {0} / JSON tidak valid pada byte {0}: {pesan}",
+            self.pos
+        )
     }
     fn lewati_spasi(&mut self) {
         while self.pos < self.bytes.len()
@@ -104,11 +107,17 @@ impl<'a> Parser<'a> {
                 .ok_or_else(|| self.galat("unterminated text / teks tidak tertutup"))?;
             self.pos += 1;
             if hasil.len() > BATAS_PANJANG_TEKS_JSON {
-                return Err(self.galat("text exceeds the length limit / teks melebihi batas panjang"));
+                return Err(
+                    self.galat("text exceeds the length limit / teks melebihi batas panjang")
+                );
             }
             match b {
                 b'"' => return Ok(hasil),
-                0x00..=0x1F => return Err(self.galat("raw control character in text / karakter kontrol mentah dalam teks")),
+                0x00..=0x1F => {
+                    return Err(self.galat(
+                        "raw control character in text / karakter kontrol mentah dalam teks",
+                    ))
+                }
                 b'\\' => {
                     let e = *self
                         .bytes
@@ -135,18 +144,16 @@ impl<'a> Parser<'a> {
                                     let rendah = self.heks4()?;
                                     let gabung =
                                         0x10000 + ((cp - 0xD800) << 10) + (rendah - 0xDC00);
-                                    hasil.push(
-                                        char::from_u32(gabung)
-                                            .ok_or_else(|| self.galat("invalid surrogate / surrogate tidak valid"))?,
-                                    );
+                                    hasil.push(char::from_u32(gabung).ok_or_else(|| {
+                                        self.galat("invalid surrogate / surrogate tidak valid")
+                                    })?);
                                 } else {
                                     return Err(self.galat("high surrogate without a pair / surrogate tinggi tanpa pasangan"));
                                 }
                             } else {
-                                hasil.push(
-                                    char::from_u32(cp)
-                                        .ok_or_else(|| self.galat("invalid code point / titik kode tidak valid"))?,
-                                );
+                                hasil.push(char::from_u32(cp).ok_or_else(|| {
+                                    self.galat("invalid code point / titik kode tidak valid")
+                                })?);
                             }
                         }
                         _ => return Err(self.galat("unknown escape / escape tidak dikenal")),
@@ -156,9 +163,12 @@ impl<'a> Parser<'a> {
                     // Copy one whole UTF-8 character.
                     let awal = self.pos - 1;
                     let sisa = &self.bytes[awal..];
-                    let s =
-                        std::str::from_utf8(sisa).map_err(|_| self.galat("invalid UTF-8 / UTF-8 tidak valid"))?;
-                    let c = s.chars().next().ok_or_else(|| self.galat("empty text / teks kosong"))?;
+                    let s = std::str::from_utf8(sisa)
+                        .map_err(|_| self.galat("invalid UTF-8 / UTF-8 tidak valid"))?;
+                    let c = s
+                        .chars()
+                        .next()
+                        .ok_or_else(|| self.galat("empty text / teks kosong"))?;
                     hasil.push(c);
                     self.pos = awal + c.len_utf8();
                 }
@@ -199,7 +209,8 @@ impl<'a> Parser<'a> {
         if self.bytes.get(self.pos) == Some(&b'.') {
             self.pos += 1;
             if !matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
-                return Err(self.galat("invalid number: empty fraction / angka tidak valid: pecahan kosong"));
+                return Err(self
+                    .galat("invalid number: empty fraction / angka tidak valid: pecahan kosong"));
             }
             while matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
                 self.pos += 1;
@@ -212,7 +223,8 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
             }
             if !matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
-                return Err(self.galat("invalid number: empty exponent / angka tidak valid: eksponen kosong"));
+                return Err(self
+                    .galat("invalid number: empty exponent / angka tidak valid: eksponen kosong"));
             }
             while matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
                 self.pos += 1;
@@ -220,9 +232,13 @@ impl<'a> Parser<'a> {
         }
         let teks = std::str::from_utf8(&self.bytes[awal..self.pos])
             .map_err(|_| self.galat("invalid number / angka tidak valid"))?;
-        let nilai: f64 = teks.parse().map_err(|_| self.galat("invalid number / angka tidak valid"))?;
+        let nilai: f64 = teks
+            .parse()
+            .map_err(|_| self.galat("invalid number / angka tidak valid"))?;
         if !nilai.is_finite() {
-            return Err(self.galat("number outside the finite range / angka di luar rentang berhingga"));
+            return Err(
+                self.galat("number outside the finite range / angka di luar rentang berhingga")
+            );
         }
         Ok(Nilai::Angka(nilai))
     }
@@ -231,11 +247,16 @@ impl<'a> Parser<'a> {
         if self.jumlah_nilai > BATAS_JUMLAH_NILAI_JSON {
             return Err(self.galat("value count exceeds the limit / jumlah nilai melebihi batas"));
         }
-        match self.intip().ok_or_else(|| self.galat("end of input / akhir masukan"))? {
+        match self
+            .intip()
+            .ok_or_else(|| self.galat("end of input / akhir masukan"))?
+        {
             b'{' => {
                 self.kedalaman += 1;
                 if self.kedalaman > BATAS_KEDALAMAN_JSON {
-                    return Err(self.galat("nesting depth exceeds the limit / kedalaman bersarang melebihi batas"));
+                    return Err(self.galat(
+                        "nesting depth exceeds the limit / kedalaman bersarang melebihi batas",
+                    ));
                 }
                 self.pos += 1;
                 let mut pasangan = Vec::new();
@@ -259,14 +280,20 @@ impl<'a> Parser<'a> {
                             self.kedalaman -= 1;
                             return Ok(Nilai::Objek(pasangan));
                         }
-                        _ => return Err(self.galat("expected ',' or '}' / mengharapkan ',' atau '}'")),
+                        _ => {
+                            return Err(
+                                self.galat("expected ',' or '}' / mengharapkan ',' atau '}'")
+                            )
+                        }
                     }
                 }
             }
             b'[' => {
                 self.kedalaman += 1;
                 if self.kedalaman > BATAS_KEDALAMAN_JSON {
-                    return Err(self.galat("nesting depth exceeds the limit / kedalaman bersarang melebihi batas"));
+                    return Err(self.galat(
+                        "nesting depth exceeds the limit / kedalaman bersarang melebihi batas",
+                    ));
                 }
                 self.pos += 1;
                 let mut isi = Vec::new();
@@ -284,7 +311,11 @@ impl<'a> Parser<'a> {
                             self.kedalaman -= 1;
                             return Ok(Nilai::Larik(isi));
                         }
-                        _ => return Err(self.galat("expected ',' or ']' / mengharapkan ',' atau ']'")),
+                        _ => {
+                            return Err(
+                                self.galat("expected ',' or ']' / mengharapkan ',' atau ']'")
+                            )
+                        }
                     }
                 }
             }
@@ -314,7 +345,9 @@ pub fn parse(teks: &str) -> Result<Nilai, String> {
     let nilai = parser.nilai()?;
     parser.lewati_spasi();
     if parser.pos != parser.bytes.len() {
-        return Err(parser.galat("leftover input after the JSON value / sisa masukan sesudah nilai JSON"));
+        return Err(
+            parser.galat("leftover input after the JSON value / sisa masukan sesudah nilai JSON")
+        );
     }
     Ok(nilai)
 }
@@ -591,7 +624,10 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                 data.alokasi
                     .iter()
                     .map(|a| {
-                        objek(vec![
+                        // skema_blok "harus" is the legacy meaning of a
+                        // bare blok number; omit it so old documents
+                        // keep their canonical hash.
+                        let mut medan = vec![
                             ("id", teks_nilai(&a.id)),
                             ("mapel_id", teks_nilai(&a.mapel_id)),
                             ("guru_ids", daftar_teks(&a.guru_ids)),
@@ -599,9 +635,13 @@ pub fn data_ke_json(data: &Data) -> Nilai {
                             ("ruang_ids", daftar_teks(&a.ruang_ids)),
                             ("total_jp", Nilai::Angka(a.total_jp as f64)),
                             ("blok", Nilai::Angka(a.blok as f64)),
-                            ("mode", teks_nilai(a.mode.as_str())),
-                            ("grup_paralel", opt_teks(&a.grup_paralel)),
-                        ])
+                        ];
+                        if a.skema_blok != SkemaBlok::Harus {
+                            medan.push(("skema_blok", teks_nilai(a.skema_blok.as_str())));
+                        }
+                        medan.push(("mode", teks_nilai(a.mode.as_str())));
+                        medan.push(("grup_paralel", opt_teks(&a.grup_paralel)));
+                        objek(medan)
                     })
                     .collect(),
             ),
@@ -707,10 +747,9 @@ fn wajib_teks(nilai: &Nilai, kunci: &str, konteks: &str) -> Result<String, Strin
         .ok_or_else(|| format!("{konteks}: '{kunci}' must be text / harus teks"))
 }
 fn wajib_u32(nilai: &Nilai, kunci: &str, konteks: &str) -> Result<u32, String> {
-    nilai
-        .get(kunci)
-        .and_then(|v| v.u32())
-        .ok_or_else(|| format!("{konteks}: '{kunci}' must be an integer >= 0 / harus bilangan bulat >= 0"))
+    nilai.get(kunci).and_then(|v| v.u32()).ok_or_else(|| {
+        format!("{konteks}: '{kunci}' must be an integer >= 0 / harus bilangan bulat >= 0")
+    })
 }
 /// Optional field: absent or null means `None`; present with the
 /// wrong type is an honest error, not silently treated as empty.
@@ -726,23 +765,23 @@ fn opsional_teks(nilai: &Nilai, kunci: &str) -> Result<Option<String>, String> {
 fn opsional_u32(nilai: &Nilai, kunci: &str) -> Result<Option<u32>, String> {
     match nilai.get(kunci) {
         None | Some(Nilai::Null) => Ok(None),
-        Some(v) => v
-            .u32()
-            .map(Some)
-            .ok_or_else(|| format!("'{kunci}' must be an integer >= 0 or null / harus bilangan bulat >= 0 atau null")),
+        Some(v) => v.u32().map(Some).ok_or_else(|| {
+            format!(
+                "'{kunci}' must be an integer >= 0 or null / harus bilangan bulat >= 0 atau null"
+            )
+        }),
     }
 }
 fn wajib_daftar_teks(nilai: &Nilai, kunci: &str, konteks: &str) -> Result<Vec<String>, String> {
-    let larik = nilai
-        .get(kunci)
-        .and_then(|v| v.larik())
-        .ok_or_else(|| format!("{konteks}: '{kunci}' must be an array of text / harus larik teks"))?;
+    let larik = nilai.get(kunci).and_then(|v| v.larik()).ok_or_else(|| {
+        format!("{konteks}: '{kunci}' must be an array of text / harus larik teks")
+    })?;
     larik
         .iter()
         .map(|v| {
-            v.teks()
-                .map(|s| s.to_string())
-                .ok_or_else(|| format!("{konteks}: '{kunci}' must be an array of text / harus larik teks"))
+            v.teks().map(|s| s.to_string()).ok_or_else(|| {
+                format!("{konteks}: '{kunci}' must be an array of text / harus larik teks")
+            })
         })
         .collect()
 }
@@ -770,7 +809,9 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
         ];
         for (kunci, _) in pasangan {
             if !DIKENAL.contains(&kunci.as_str()) {
-                return Err(format!("data: unknown key '{kunci}' / kunci '{kunci}' tidak dikenal"));
+                return Err(format!(
+                    "data: unknown key '{kunci}' / kunci '{kunci}' tidak dikenal"
+                ));
             }
         }
     } else {
@@ -778,7 +819,9 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
     }
     if let Some(versi) = nilai.get("versi_skema") {
         if versi.u32() != Some(1) {
-            return Err("unsupported versi_skema (only 1) / versi_skema tidak didukung (hanya 1)".into());
+            return Err(
+                "unsupported versi_skema (only 1) / versi_skema tidak didukung (hanya 1)".into(),
+            );
         }
     }
     let mut data = Data::default();
@@ -798,8 +841,9 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
             urutan: wajib_u32(s, "urutan", "slot")?,
             mulai: wajib_teks(s, "mulai", "slot")?,
             selesai: wajib_teks(s, "selesai", "slot")?,
-            jenis: JenisSlot::parse(&jenis_teks)
-                .ok_or_else(|| format!("slot: unknown jenis '{jenis_teks}' / jenis '{jenis_teks}' tidak dikenal"))?,
+            jenis: JenisSlot::parse(&jenis_teks).ok_or_else(|| {
+                format!("slot: unknown jenis '{jenis_teks}' / jenis '{jenis_teks}' tidak dikenal")
+            })?,
         });
     }
     for g in daftar_objek(nilai, "guru")? {
@@ -847,6 +891,12 @@ pub fn data_dari_json(nilai: &Nilai) -> Result<Data, String> {
             ruang_ids: wajib_daftar_teks(a, "ruang_ids", "allocation/alokasi")?,
             total_jp: wajib_u32(a, "total_jp", "allocation/alokasi")?,
             blok: wajib_u32(a, "blok", "allocation/alokasi")?,
+            skema_blok: match opsional_teks(a, "skema_blok")? {
+                None => SkemaBlok::Harus,
+                Some(teks) => SkemaBlok::parse(&teks).ok_or_else(|| {
+                    format!("allocation/alokasi: unknown skema_blok '{teks}' / skema_blok '{teks}' tidak dikenal")
+                })?,
+            },
             mode: ModeAlokasi::parse(&mode_teks)
                 .ok_or_else(|| format!("allocation/alokasi: unknown mode '{mode_teks}' / mode '{mode_teks}' tidak dikenal"))?,
             grup_paralel: opsional_teks(a, "grup_paralel")?,
@@ -889,7 +939,9 @@ fn aturan_dari_json(nilai: &Nilai) -> Result<Aturan, String> {
     let jenis_teks = wajib_teks(nilai, "jenis", "rule/aturan")?;
     let subjek = |nilai: &Nilai| -> Result<Subjek, String> {
         let s = wajib_teks(nilai, "subjek", "rule/aturan")?;
-        Subjek::parse(&s).ok_or_else(|| format!("rule/aturan: unknown subjek '{s}' / subjek '{s}' tidak dikenal"))
+        Subjek::parse(&s).ok_or_else(|| {
+            format!("rule/aturan: unknown subjek '{s}' / subjek '{s}' tidak dikenal")
+        })
     };
     let jenis = match jenis_teks.as_str() {
         "larangan" => AturanJenis::Larangan {
@@ -930,7 +982,11 @@ fn aturan_dari_json(nilai: &Nilai) -> Result<Aturan, String> {
             maks_per_hari: opsional_u32(nilai, "maks_per_hari")?,
             maks_per_minggu: opsional_u32(nilai, "maks_per_minggu")?,
         },
-        lain => return Err(format!("rule/aturan {id}: unknown jenis '{lain}' / jenis '{lain}' tidak dikenal")),
+        lain => {
+            return Err(format!(
+                "rule/aturan {id}: unknown jenis '{lain}' / jenis '{lain}' tidak dikenal"
+            ))
+        }
     };
     Ok(Aturan {
         id,
@@ -965,7 +1021,9 @@ pub fn penempatan_dari_json(nilai: &Nilai) -> Result<Penempatan, String> {
     let konteks = "placement/penempatan";
     let slot_ids = wajib_daftar_teks(nilai, "slot_ids", konteks)?;
     if slot_ids.is_empty() {
-        return Err("placement/penempatan: 'slot_ids' must not be empty / tidak boleh kosong".into());
+        return Err(
+            "placement/penempatan: 'slot_ids' must not be empty / tidak boleh kosong".into(),
+        );
     }
     let panjang = wajib_u32(nilai, "panjang", konteks)?;
     if panjang == 0 {
@@ -1036,11 +1094,17 @@ mod tests {
         assert!(parse("[1,]").is_err());
         assert!(parse("{} sisa").is_err());
         assert!(parse(r#""\uD800x""#).is_err());
-        assert!(parse(r#"{"a":1,"a":2}"#).is_err(), "duplicate key / kunci duplikat");
+        assert!(
+            parse(r#"{"a":1,"a":2}"#).is_err(),
+            "duplicate key / kunci duplikat"
+        );
         assert!(parse("01").is_err(), "leading zero / nol di depan");
         assert!(parse("1.").is_err());
         assert!(parse("1e").is_err());
-        assert!(parse("1e999").is_err(), "non-finite number / angka tak berhingga");
+        assert!(
+            parse("1e999").is_err(),
+            "non-finite number / angka tak berhingga"
+        );
         assert!(parse("-").is_err());
         assert!(parse("+1").is_err());
         assert!(parse("NaN").is_err());
@@ -1049,17 +1113,29 @@ mod tests {
             parse(&format!("\"a{}b\"", '\u{1}')).is_err(),
             "raw control / kontrol mentah"
         );
-        assert!(parse(r#""\uDC00""#).is_err(), "orphan low surrogate / surrogate rendah yatim");
+        assert!(
+            parse(r#""\uDC00""#).is_err(),
+            "orphan low surrogate / surrogate rendah yatim"
+        );
     }
 
     #[test]
     fn batas_payload_json() {
         let dalam = "[".repeat(BATAS_KEDALAMAN_JSON + 50) + &"]".repeat(BATAS_KEDALAMAN_JSON + 50);
-        assert!(parse(&dalam).is_err(), "nested too deeply / bersarang terlalu dalam");
+        assert!(
+            parse(&dalam).is_err(),
+            "nested too deeply / bersarang terlalu dalam"
+        );
         let besar = format!("\"{}\"", "x".repeat(BATAS_UKURAN_JSON));
-        assert!(parse(&besar).is_err(), "exceeds the size limit / melebihi batas ukuran");
+        assert!(
+            parse(&besar).is_err(),
+            "exceeds the size limit / melebihi batas ukuran"
+        );
         let teks_panjang = format!("\"{}\"", "x".repeat(BATAS_PANJANG_TEKS_JSON + 1));
-        assert!(parse(&teks_panjang).is_err(), "text exceeds the limit / teks melebihi batas");
+        assert!(
+            parse(&teks_panjang).is_err(),
+            "text exceeds the limit / teks melebihi batas"
+        );
     }
 
     #[test]

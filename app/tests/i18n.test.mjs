@@ -39,9 +39,9 @@ test("semua kunci statis HTML tersedia dan tombol ID/EN ada", () => {
     assert.ok(KAMUS.id[k], `kunci ID hilang: ${k}`);
     assert.ok(KAMUS.en[k], `kunci EN hilang: ${k}`);
   }
-  assert.match(html, /data-bahasa="id"[^>]*aria-pressed="true"/);
-  assert.match(html, /data-bahasa="en"[^>]*aria-pressed="false"/);
-  assert.match(html, /class="pemilih-bahasa" role="group"/);
+  assert.match(html, /class="sakelar-bahasa" role="switch" aria-checked="false"/);
+  assert.match(html, /sakelar-id[^>]*>ID</);
+  assert.match(html, /sakelar-en[^>]*>EN</);
 });
 
 test("pesan dinamis dan pesan Rust utama tersedia dua bahasa", () => {

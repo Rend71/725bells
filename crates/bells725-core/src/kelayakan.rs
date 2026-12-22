@@ -213,9 +213,24 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
         if !id_mapel.contains(a.mapel_id.as_str()) {
             hantu.push(a.mapel_id.as_str());
         }
-        hantu.extend(a.guru_ids.iter().map(|x| x.as_str()).filter(|x| !id_guru.contains(x)));
-        hantu.extend(a.peserta.iter().map(|x| x.as_str()).filter(|x| !id_peserta.contains(x)));
-        hantu.extend(a.ruang_ids.iter().map(|x| x.as_str()).filter(|x| !id_ruang.contains(x)));
+        hantu.extend(
+            a.guru_ids
+                .iter()
+                .map(|x| x.as_str())
+                .filter(|x| !id_guru.contains(x)),
+        );
+        hantu.extend(
+            a.peserta
+                .iter()
+                .map(|x| x.as_str())
+                .filter(|x| !id_peserta.contains(x)),
+        );
+        hantu.extend(
+            a.ruang_ids
+                .iter()
+                .map(|x| x.as_str())
+                .filter(|x| !id_ruang.contains(x)),
+        );
         if !hantu.is_empty() {
             hasil.push(temuan(
                 TingkatKelayakan::Mustahil,
@@ -234,7 +249,11 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
     // Blocks that fit in no lesson-slot run.
     for a in &data.alokasi {
         let sesi_terpanjang = a.panjang_sesi().into_iter().max().unwrap_or(0);
-        if sesi_terpanjang > rentang {
+        // Usahakan may split and Auto is free, so only hard schemes
+        // (harus / bagi rata) can be impossible by block length.
+        if sesi_terpanjang > rentang
+            && matches!(a.skema_blok, SkemaBlok::Harus | SkemaBlok::BagiRata)
+        {
             hasil.push(temuan(
                 TingkatKelayakan::Mustahil,
                 "kelayakan.blokTidakMuat",
@@ -277,7 +296,8 @@ pub fn periksa_kelayakan(data: &Data) -> Vec<TemuanKelayakan> {
                 }
                 None => {
                     let ada_kapasitas = a.ruang_ids.iter().any(|r| {
-                        data.cari_ruang(r).is_some_and(|ruang| ruang.kapasitas.is_some())
+                        data.cari_ruang(r)
+                            .is_some_and(|ruang| ruang.kapasitas.is_some())
                     });
                     if ada_kapasitas {
                         hasil.push(temuan(
@@ -407,8 +427,9 @@ mod tests {
         data.alokasi[0].total_jp = kapasitas + 5;
         data.alokasi[0].blok = 1;
         let temuan = periksa_kelayakan(&data);
-        assert!(temuan.iter().any(|t| t.kode == "kelayakan.guruPenuh"
-            && t.kebutuhan > t.kapasitas));
+        assert!(temuan
+            .iter()
+            .any(|t| t.kode == "kelayakan.guruPenuh" && t.kebutuhan > t.kapasitas));
         assert!(temuan.iter().any(|t| t.kode == "kelayakan.pesertaPenuh"));
     }
 

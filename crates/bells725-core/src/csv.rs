@@ -48,10 +48,15 @@ pub fn parse_tabel(teks: &str) -> Result<Vec<Vec<String>>, String> {
             return Err("invalid CSV: a cell exceeds the length limit / CSV tidak valid: sel melebihi batas panjang".into());
         }
         if kolom.len() > BATAS_KOLOM_CSV {
-            return Err("invalid CSV: columns exceed the limit / CSV tidak valid: kolom melebihi batas".into());
+            return Err(
+                "invalid CSV: columns exceed the limit / CSV tidak valid: kolom melebihi batas"
+                    .into(),
+            );
         }
         if baris.len() > BATAS_BARIS_CSV {
-            return Err("invalid CSV: rows exceed the limit / CSV tidak valid: baris melebihi batas".into());
+            return Err(
+                "invalid CSV: rows exceed the limit / CSV tidak valid: baris melebihi batas".into(),
+            );
         }
         if dalam_kutip {
             if c == '"' {
@@ -97,7 +102,9 @@ pub fn parse_tabel(teks: &str) -> Result<Vec<Vec<String>>, String> {
         }
     }
     if dalam_kutip {
-        return Err("invalid CSV: unterminated quote / CSV tidak valid: kutip tidak tertutup".into());
+        return Err(
+            "invalid CSV: unterminated quote / CSV tidak valid: kutip tidak tertutup".into(),
+        );
     }
     if sel.len() > BATAS_PANJANG_SEL_CSV {
         return Err("invalid CSV: a cell exceeds the length limit / CSV tidak valid: sel melebihi batas panjang".into());
@@ -155,9 +162,9 @@ fn opt_u32_sel(sel: &str, konteks: &str) -> Result<Option<u32>, String> {
     if sel.is_empty() {
         Ok(None)
     } else {
-        sel.parse::<u32>()
-            .map(Some)
-            .map_err(|_| format!("{konteks}: '{sel}' is not an integer >= 0 / bukan bilangan bulat >= 0"))
+        sel.parse::<u32>().map(Some).map_err(|_| {
+            format!("{konteks}: '{sel}' is not an integer >= 0 / bukan bilangan bulat >= 0")
+        })
     }
 }
 fn u32_sel(sel: &str, konteks: &str) -> Result<u32, String> {
@@ -325,6 +332,7 @@ pub fn data_ke_csv(data: &Data) -> String {
         "ruang_ids",
         "total_jp",
         "blok",
+        "skema_blok",
         "mode",
         "grup_paralel",
     ])];
@@ -337,6 +345,7 @@ pub fn data_ke_csv(data: &Data) -> String {
             gabung(&a.ruang_ids),
             a.total_jp.to_string(),
             a.blok.to_string(),
+            a.skema_blok.as_str().to_string(),
             a.mode.as_str().to_string(),
             a.grup_paralel.clone().unwrap_or_default(),
         ]
@@ -413,7 +422,9 @@ fn pisah_seksi(teks: &str) -> Result<BTreeMap<String, String>, String> {
     }
     if let Some(n) = nama.take() {
         if hasil.insert(n.clone(), isi).is_some() {
-            return Err(format!("sectioned CSV: duplicate section #{n} / CSV ber-seksi: seksi #{n} duplikat"));
+            return Err(format!(
+                "sectioned CSV: duplicate section #{n} / CSV ber-seksi: seksi #{n} duplikat"
+            ));
         }
     }
     if hasil.is_empty() {
@@ -502,17 +513,23 @@ fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
     };
     let mut param: BTreeMap<String, String> = BTreeMap::new();
     for pasangan in parameter.split(';').filter(|s| !s.is_empty()) {
-        let (k, v) = pasangan
-            .split_once('=')
-            .ok_or_else(|| format!("rule/aturan {id}: parameter '{pasangan}' is not kunci=nilai / bukan kunci=nilai"))?;
+        let (k, v) = pasangan.split_once('=').ok_or_else(|| {
+            format!(
+                "rule/aturan {id}: parameter '{pasangan}' is not kunci=nilai / bukan kunci=nilai"
+            )
+        })?;
         if param.insert(k.to_string(), v.to_string()).is_some() {
-            return Err(format!("rule/aturan {id}: duplicate parameter '{k}' / parameter '{k}' duplikat"));
+            return Err(format!(
+                "rule/aturan {id}: duplicate parameter '{k}' / parameter '{k}' duplikat"
+            ));
         }
     }
     let ambil = |kunci: &str| param.get(kunci).cloned().unwrap_or_default();
     let subjek = || -> Result<Subjek, String> {
         let s = ambil("subjek");
-        Subjek::parse(&s).ok_or_else(|| format!("rule/aturan {id}: unknown subjek '{s}' / subjek '{s}' tidak dikenal"))
+        Subjek::parse(&s).ok_or_else(|| {
+            format!("rule/aturan {id}: unknown subjek '{s}' / subjek '{s}' tidak dikenal")
+        })
     };
     let jenis = match jenis_teks.as_str() {
         "larangan" => AturanJenis::Larangan {
@@ -553,7 +570,11 @@ fn aturan_dari_csv(baris: &[String]) -> Result<Aturan, String> {
             maks_per_hari: opt_u32_sel(&ambil("maks_per_hari"), "period maximum/maks_jp")?,
             maks_per_minggu: opt_u32_sel(&ambil("maks_per_minggu"), "period maximum/maks_jp")?,
         },
-        lain => return Err(format!("rule/aturan {id}: unknown jenis '{lain}' / jenis '{lain}' tidak dikenal")),
+        lain => {
+            return Err(format!(
+                "rule/aturan {id}: unknown jenis '{lain}' / jenis '{lain}' tidak dikenal"
+            ))
+        }
     };
     Ok(Aturan {
         id: id.clone(),
@@ -616,8 +637,12 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             urutan: u32_sel(&b[2], "slot position/urutan")?,
             mulai: b[3].clone(),
             selesai: b[4].clone(),
-            jenis: JenisSlot::parse(&b[5])
-                .ok_or_else(|| format!("slot {0}: unknown jenis '{1}' / jenis '{1}' tidak dikenal", b[0], b[5]))?,
+            jenis: JenisSlot::parse(&b[5]).ok_or_else(|| {
+                format!(
+                    "slot {0}: unknown jenis '{1}' / jenis '{1}' tidak dikenal",
+                    b[0], b[5]
+                )
+            })?,
         });
     }
     for b in tabel_seksi(&seksi, "guru", &["id", "nama"])? {
@@ -674,21 +699,53 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             kapasitas: opt_u32_sel(&b[2], "room/ruang kapasitas")?,
         });
     }
-    for b in tabel_seksi(
+    // New header carries skema_blok; the old header (bare blok =
+    // harus) stays readable.
+    let (baris_alokasi, pilihan_alokasi) = tabel_seksi_pilihan(
         &seksi,
         "alokasi",
         &[
-            "id",
-            "mapel_id",
-            "guru_ids",
-            "peserta",
-            "ruang_ids",
-            "total_jp",
-            "blok",
-            "mode",
-            "grup_paralel",
+            &[
+                "id",
+                "mapel_id",
+                "guru_ids",
+                "peserta",
+                "ruang_ids",
+                "total_jp",
+                "blok",
+                "skema_blok",
+                "mode",
+                "grup_paralel",
+            ],
+            &[
+                "id",
+                "mapel_id",
+                "guru_ids",
+                "peserta",
+                "ruang_ids",
+                "total_jp",
+                "blok",
+                "mode",
+                "grup_paralel",
+            ],
         ],
-    )? {
+    )?;
+    for b in baris_alokasi {
+        let (skema_blok, mode_idx, grup_idx) = if pilihan_alokasi == 0 {
+            let skema = if b[7].is_empty() {
+                SkemaBlok::Harus
+            } else {
+                SkemaBlok::parse(&b[7]).ok_or_else(|| {
+                    format!(
+                        "allocation/alokasi {0}: unknown skema_blok '{1}' / skema_blok '{1}' tidak dikenal",
+                        b[0], b[7]
+                    )
+                })?
+            };
+            (skema, 8, 9)
+        } else {
+            (SkemaBlok::Harus, 7, 8)
+        };
         data.alokasi.push(Alokasi {
             id: b[0].clone(),
             mapel_id: b[1].clone(),
@@ -697,9 +754,14 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
             ruang_ids: pisah(&b[4]),
             total_jp: u32_sel(&b[5], "allocation/alokasi total_jp")?,
             blok: u32_sel(&b[6], "allocation/alokasi blok")?,
-            mode: ModeAlokasi::parse(&b[7])
-                .ok_or_else(|| format!("allocation/alokasi {0}: unknown mode '{1}' / mode '{1}' tidak dikenal", b[0], b[7]))?,
-            grup_paralel: opt_teks_sel(&b[8]),
+            skema_blok,
+            mode: ModeAlokasi::parse(&b[mode_idx]).ok_or_else(|| {
+                format!(
+                    "allocation/alokasi {0}: unknown mode '{1}' / mode '{1}' tidak dikenal",
+                    b[0], b[mode_idx]
+                )
+            })?,
+            grup_paralel: opt_teks_sel(&b[grup_idx]),
         });
     }
     for b in tabel_seksi(
@@ -715,14 +777,16 @@ pub fn data_dari_csv(teks: &str) -> Result<Data, String> {
         "pengecualian",
         &["id", "tanggal", "subjek", "slot_ids", "keterangan"],
     )? {
-        let subjek =
-            if b[2].is_empty() {
-                None
-            } else {
-                Some(Subjek::parse(&b[2]).ok_or_else(|| {
-                    format!("exception/pengecualian {0}: unknown subjek '{1}' / subjek '{1}' tidak dikenal", b[0], b[2])
-                })?)
-            };
+        let subjek = if b[2].is_empty() {
+            None
+        } else {
+            Some(Subjek::parse(&b[2]).ok_or_else(|| {
+                format!(
+                    "exception/pengecualian {0}: unknown subjek '{1}' / subjek '{1}' tidak dikenal",
+                    b[0], b[2]
+                )
+            })?)
+        };
         data.pengecualian.push(PengecualianTanggal {
             id: b[0].clone(),
             tanggal: b[1].clone(),
@@ -782,11 +846,9 @@ pub fn matriks_ke_csv(data: &crate::model::Data, penempatan: &[Penempatan]) -> S
             .map(|(_, n)| (*n).clone())
             .unwrap_or_else(|| id.to_string())
     };
-    let mapel: Vec<(&String, &String)> =
-        data.mapel.iter().map(|m| (&m.id, &m.nama)).collect();
+    let mapel: Vec<(&String, &String)> = data.mapel.iter().map(|m| (&m.id, &m.nama)).collect();
     let guru: Vec<(&String, &String)> = data.guru.iter().map(|g| (&g.id, &g.nama)).collect();
-    let ruang: Vec<(&String, &String)> =
-        data.ruang.iter().map(|r| (&r.id, &r.nama)).collect();
+    let ruang: Vec<(&String, &String)> = data.ruang.iter().map(|r| (&r.id, &r.nama)).collect();
     let peserta_nama = |id: &str| -> String {
         data.rombel
             .iter()
@@ -811,9 +873,11 @@ pub fn matriks_ke_csv(data: &crate::model::Data, penempatan: &[Penempatan]) -> S
     let mut baris = vec![kepala];
     for urutan in 1..=urutan_maks {
         // Reference time/kind from the first day that has this position.
-        let acuan = hari
-            .iter()
-            .find_map(|h| data.slot_hari(&h.id).into_iter().find(|s| s.urutan == urutan));
+        let acuan = hari.iter().find_map(|h| {
+            data.slot_hari(&h.id)
+                .into_iter()
+                .find(|s| s.urutan == urutan)
+        });
         let mut sel = vec![
             urutan.to_string(),
             acuan.map(|s| s.mulai.clone()).unwrap_or_default(),
@@ -881,8 +945,14 @@ mod tests {
     fn tabel_galat() {
         assert!(parse_tabel("\"tidak tertutup").is_err());
         assert!(data_dari_csv("tanpa seksi").is_err());
-        assert!(parse_tabel("\"a\"x,b").is_err(), "character after a quote / karakter sesudah kutip");
-        assert!(parse_tabel("a\"b,c").is_err(), "quote in the middle of a cell / kutip di tengah sel");
+        assert!(
+            parse_tabel("\"a\"x,b").is_err(),
+            "character after a quote / karakter sesudah kutip"
+        );
+        assert!(
+            parse_tabel("a\"b,c").is_err(),
+            "quote in the middle of a cell / kutip di tengah sel"
+        );
         assert!(
             data_dari_csv("#hari\nid,nama,urutan\n#hari\nid,nama,urutan\n").is_err(),
             "duplicate section / seksi duplikat"

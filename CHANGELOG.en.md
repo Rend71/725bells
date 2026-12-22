@@ -4,6 +4,16 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- Per-allocation block scheme in the editor, with icons: Must,
+  If possible (the solver only splits the block when no other
+  timetable exists and reports it as a soft violation), Split
+  even (balanced sessions, e.g. 7 periods block 3 = 3+2+2), and
+  Auto (solver free), plus a block-size number box. Legacy bare
+  block numbers read as Must; old JSON/CSV stay valid.
+- The ID/EN language control moved from the page header to the
+  sidebar footer (phone/collapsed menu: compact top corner) as a
+  semi on-off ID⇄EN switch; the choice is stored.
+
 - Dates removed from day-column headers in the grid, print, and
   PDF (just Monday, Tuesday, etc.); exception dates stay in data.
 - Collapse/expand button for the sidebar menu on wide screens
