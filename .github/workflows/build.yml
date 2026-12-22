@@ -74,8 +74,13 @@ jobs:
       - name: Android init and debug APK
         working-directory: app/src-tauri
         run: |
-          cargo tauri android init --ci
-          cargo tauri android build --debug --apk
+          set -o pipefail
+          { cargo tauri android init --ci && cargo tauri android build --debug --apk --target aarch64; } 2>&1 | tee /tmp/android-build.log
+      - name: Android build log on failure
+        if: failure()
+        run: |
+          grep -iE "error|failed|exception|not found|missing" /tmp/android-build.log | tail -40 | while IFS= read -r line; do echo "::error::$line"; done
+          tail -60 /tmp/android-build.log
       - uses: actions/upload-artifact@v4
         with:
           name: 725bells-android-debug-apk
