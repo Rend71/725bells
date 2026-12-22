@@ -31,3 +31,6 @@ tauri-build = { version = "2", features = [] }
 opt-level = 3
 lto = true
 strip = true
+
+[profile.dev]
+strip = true
