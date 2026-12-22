@@ -11,7 +11,7 @@
 </head>
 <body>
 <div class="kerangka">
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar-utama">
     <div class="merek">
       <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6a13 13 0 0 1 13 13c0 7 2 10 4 12H7c2-2 4-5 4-12A13 13 0 0 1 24 6Z" fill="currentColor"/><circle cx="24" cy="38" r="4" fill="currentColor"/></svg>
       <div>
@@ -37,6 +37,10 @@
   <main class="utama">
     <header class="bilah-atas">
       <div class="bilah-baris bilah-baris-utama">
+        <button id="tombol-ciutkan-menu" class="tombol tombol-hantu ciutkan-menu" type="button"
+          aria-expanded="true" aria-controls="sidebar-utama" aria-label="Ciutkan menu">
+          <span aria-hidden="true" id="ikon-ciutkan-menu">«</span>
+        </button>
         <h1 id="judul-view" data-i18n="nav.jadwal">Jadwal</h1>
         <div class="pemilih-bahasa" role="group" aria-label="Bahasa antarmuka" data-i18n-aria="bahasa.label">
           <button type="button" data-bahasa="id" aria-pressed="true" title="Bahasa Indonesia">ID</button>

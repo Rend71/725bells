@@ -4,6 +4,8 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Tombol ciutkan/bentangkan menu sidebar di layar lebar (Ctrl+\\),
+  pilihan diingat selama sesi, agar jadwal memakai lebar penuh.
 - Scroll sentuh area jadwal tidak terkunci lagi: ketuk-pindah pola
   utama ponsel, seret sentuh hanya dari pegangan kartu ≥44px
   (`touch-action:none` di pegangan saja), tekan-tahan sentuh dicabut,

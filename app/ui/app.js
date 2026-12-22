@@ -322,6 +322,37 @@ const gantiTema = () =>
 $("#tombol-tema").addEventListener("click", gantiTema);
 $("#tombol-tema-ponsel").addEventListener("click", gantiTema);
 
+// Ciutkan/bentangkan sidebar di layar lebar agar jadwal memakai
+// lebar penuh; pilihan diingat selama sesi (sessionStorage).
+// EN: Collapse/expand the sidebar on wide screens so the timetable
+// uses the full width; the choice is remembered for the session.
+let menuCiut = false;
+try { menuCiut = sessionStorage.getItem("725bells-menu-ciut") === "1"; } catch {}
+function renderCiutMenu() {
+  document.body.classList.toggle("menu-ciut", menuCiut);
+  const tombol = $("#tombol-ciutkan-menu");
+  if (!tombol) return;
+  tombol.setAttribute("aria-expanded", String(!menuCiut));
+  const label = t(menuCiut ? "nav.bentangkan" : "nav.ciutkan");
+  tombol.setAttribute("aria-label", label);
+  tombol.title = label;
+  const ikon = $("#ikon-ciutkan-menu");
+  if (ikon) ikon.textContent = menuCiut ? "»" : "«";
+}
+function alihkanCiutMenu() {
+  menuCiut = !menuCiut;
+  try { sessionStorage.setItem("725bells-menu-ciut", menuCiut ? "1" : "0"); } catch {}
+  renderCiutMenu();
+}
+$("#tombol-ciutkan-menu")?.addEventListener("click", alihkanCiutMenu);
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "\\" &&
+      !e.target.matches?.("input, textarea, select")) {
+    e.preventDefault();
+    alihkanCiutMenu();
+  }
+});
+
 function terapkanBahasa(bahasa, simpan = true) {
   keadaan.bahasa = bahasaSah(bahasa);
   t = buatPenerjemah(keadaan.bahasa);
@@ -344,6 +375,7 @@ function terapkanBahasa(bahasa, simpan = true) {
     try { localStorage.setItem(KUNCI_BAHASA, keadaan.bahasa); } catch {}
   }
   terapkanTema(document.documentElement.dataset.theme || "terang");
+  renderCiutMenu();
   tampilView(keadaan.viewAktif);
   renderSumber();
   renderLencana();

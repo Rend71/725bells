@@ -650,3 +650,16 @@ fieldset.pilih-banyak legend { font-weight:700; font-size:.88rem; padding:0 6px;
   .bilah-aksi .tombol { font-size:.86rem; padding:9px 4px; }
   .sel-jam { font-size:.75rem; white-space:normal; overflow-wrap:anywhere; }
 }
+
+/* Ciutkan menu sidebar layar lebar: jadwal memakai lebar penuh. */
+/* EN: Collapse the wide-screen sidebar menu: timetable goes full width. */
+.ciutkan-menu { display:none; }
+@media (min-width:761px) {
+  .ciutkan-menu {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:44px; min-width:44px; height:44px; padding:0; font-size:1.25rem;
+  }
+  body.menu-ciut .sidebar { display:none; }
+  body.menu-ciut .tema-ponsel { display:inline-flex; align-items:center; }
+  body.menu-ciut .utama { padding-left:24px; padding-right:24px; }
+}

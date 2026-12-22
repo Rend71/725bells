@@ -4,6 +4,9 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- Collapse/expand button for the sidebar menu on wide screens
+  (Ctrl+\\), remembered for the session, so the timetable uses
+  the full width.
 - Touch scrolling over the timetable is no longer locked:
   tap-to-move is the main phone pattern, touch dragging starts only
   from the ≥44px card handle (`touch-action:none` on the handle
