@@ -4,6 +4,13 @@
 
 ## Unreleased — phone + aSc import (22 December 2026)
 
+- Card-to-table conversion into a group matrix like the finished
+  Excel example: JADWAL PELAJARAN header, KELAS X/XI/XII bands,
+  ALOKASI WAKTU (day/period/time) columns then groups,
+  assembly/break rows, merged blocks, subject colours, teal
+  empty cells. Excel first sheet "Group Matrix"; PDF print mode
+  "Group timetable table", two days per landscape page. Times
+  follow document slots.
 - The name of the document/file being edited is shown and
   editable in the page header (web + app), stored in the
   document/draft/server, shown with revision/hash and an unsaved

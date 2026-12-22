@@ -1860,6 +1860,64 @@ export function csvMatriks(data, penempatan, opsi = {}) {
   return baris.map((r) => r.map(selCsv).join(",")).join("\n") + "\n";
 }
 
+/// Matriks jadwal per kelompok peserta (bentuk Excel jadwal jadi):
+/// kolom = rombel/kelompok, baris = hari x jam ke, sel = mapel
+/// (guru; ruang). Kartu blok ditandai panjang + lanjutan agar
+/// ekspor dapat menggabung selnya. Jam mengikuti slot dokumen.
+/// EN: Participant-group timetable matrix (finished-Excel shape): columns are class groups/groups, rows are day x period, cells are subject (teacher; room); block cards carry length + continuation so exports can merge cells. Times follow document slots.
+export function matriksKelompok(data, penempatan, opsi = {}) {
+  const label = opsi.label || ((x) => x);
+  const proyeksi = proyeksiTampilan(data, penempatan);
+  const tingkatDari = (nama) => {
+    const m = String(nama).toUpperCase().match(/\b(XII|XI|X)\b/);
+    return m ? `KELAS ${m[1]}` : null;
+  };
+  const peserta = [...(data.rombel || []), ...(data.kelompok || [])]
+    .filter((p) => !opsi.targetIds?.length || opsi.targetIds.includes(p.id))
+    .map((p) => ({ id: p.id, nama: label(p.nama), grup: tingkatDari(p.nama) }));
+  const urutGrup = { "KELAS X": 0, "KELAS XI": 1, "KELAS XII": 2 };
+  peserta.sort((a, b) =>
+    (urutGrup[a.grup] ?? 3) - (urutGrup[b.grup] ?? 3) || a.nama.localeCompare(b.nama));
+  const grup = [];
+  for (const p of peserta) {
+    const namaGrup = p.grup || (opsi.teksKelas || "KELAS");
+    const akhir = grup[grup.length - 1];
+    if (akhir && akhir.nama === namaGrup) akhir.jumlah++;
+    else grup.push({ nama: namaGrup, jumlah: 1 });
+  }
+  const hariDipilih = opsi.hariIds?.length
+    ? proyeksi.hari.filter((h) => opsi.hariIds.includes(h.id))
+    : proyeksi.hari;
+  const baris = [];
+  for (const hari of hariDipilih) {
+    const slotUrut = [...hari.slot].sort((a, b) => a.urutan - b.urutan);
+    for (const slot of slotUrut) {
+      const sel = peserta.map((p) => {
+        if (slot.jenis !== "belajar") return { teks: "", mapel_id: null, panjang: 1, lanjutan: false };
+        const kartu = hari.kartu.filter((k) =>
+          (k.peserta.includes(p.id) || pesertaBentrok(data, k.peserta, [p.id])) &&
+          slot.urutan >= k.urutanMulai && slot.urutan < k.urutanMulai + k.panjang);
+        if (!kartu.length) return { teks: "", mapel_id: null, panjang: 1, lanjutan: false };
+        const k = kartu[0];
+        const lanjutan = slot.urutan > k.urutanMulai;
+        const bagian = [k.guruNama.map(label).join(", ")];
+        if (k.ruangNama) bagian.push(label(k.ruangNama));
+        return {
+          teks: lanjutan ? "" : `${label(k.mapelNama)} (${bagian.join("; ")})`,
+          mapel_id: k.mapel_id,
+          panjang: lanjutan ? 1 : k.panjang,
+          lanjutan,
+        };
+      });
+      baris.push({
+        hari_id: hari.id, hari: label(hari.nama), urutan: slot.urutan,
+        mulai: slot.mulai, selesai: slot.selesai, jenis: slot.jenis, sel,
+      });
+    }
+  }
+  return { peserta, grup, baris };
+}
+
 /// Urai balik CSV penempatan (ekspor csvPenempatan) untuk uji
 /// kesetaraan ekspor→impor: himpunan baris terstruktur.
 /// EN: Parse placement CSV back for export-to-import equivalence tests: a set of structured rows.
@@ -1980,6 +2038,23 @@ export function halamanCetak(data, penempatan, opsi = {}) {
   const label = opsi.label || ((x) => x);
   const mode = opsi.mode || "semua";
   const dasar = { label, hariIds: opsi.hariIds };
+  if (mode === "matriks-kelompok") {
+    const mk = matriksKelompok(data, penempatan, { ...dasar, targetIds: opsi.targetIds });
+    const perHari = new Map();
+    for (const b of mk.baris) {
+      if (!perHari.has(b.hari_id)) perHari.set(b.hari_id, { judul: b.hari, baris: [] });
+      perHari.get(b.hari_id).baris.push({
+        urutan: b.urutan, mulai: b.mulai, selesai: b.selesai, jenis: b.jenis,
+        sel: b.sel.map((s) => s.teks), selDetail: b.sel,
+      });
+    }
+    return [...perHari.values()].map((h) => ({
+      judul: h.judul,
+      hari: mk.peserta.map((p) => ({ id: p.id, nama: p.nama })),
+      baris: h.baris,
+      matriksKelompok: true,
+    }));
+  }
   if (mode === "kelompok") {
     const daftar = [...(data.rombel || []), ...(data.kelompok || [])]
       .filter((p) => !opsi.targetIds?.length || opsi.targetIds.includes(p.id));
@@ -2024,14 +2099,22 @@ export function ringkasanTeks(data, penempatan, opsi = {}) {
 // border, wrap), freeze pane, lebar kolom, print setup landscape
 // fit-to-page, dan footer nomor halaman di tiap lembar.
 // EN: Styled multi-sheet XLSX without a library: styles.xml (bold header, borders, wrap), freeze pane, column widths, landscape fit-to-page print setup, and a page-number footer on every sheet.
-function lembarXml(barisTeks, lebarKolom) {
+function lembarXml(barisTeks, lebarKolom, opsiLembar = {}) {
   const cols = lebarKolom.map((w, i) =>
     `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
   const rows = barisTeks.map((sel, r) =>
-    `<row r="${r + 1}"${r === 0 ? ' ht="30" customHeight="1"' : ""}>` + sel.map((nilai, c) =>
-      nilai === "" || nilai == null ? "" :
-      `<c r="${kolomHuruf(c)}${r + 1}" t="inlineStr" s="${r === 0 ? 1 : 2}"><is><t xml:space="preserve">${lolosXml(nilai)}</t></is></c>`,
-    ).join("") + "</row>").join("");
+    `<row r="${r + 1}"${r === 0 ? ' ht="30" customHeight="1"' : ""}>` + sel.map((nilai, c) => {
+      const gaya = opsiLembar.gayaSel?.get(`${r},${c}`) ?? (r === 0 ? 1 : 2);
+      if (nilai === "" || nilai == null) {
+        return gaya > 2 ? `<c r="${kolomHuruf(c)}${r + 1}" s="${gaya}"/>` : "";
+      }
+      return `<c r="${kolomHuruf(c)}${r + 1}" t="inlineStr" s="${gaya}"><is><t xml:space="preserve">${lolosXml(nilai)}</t></is></c>`;
+    }).join("") + "</row>").join("");
+  const merge = opsiLembar.merge?.length
+    ? `<mergeCells count="${opsiLembar.merge.length}">${opsiLembar.merge.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>`
+    : "";
+  const bekuX = opsiLembar.bekuX || 0;
+  const selAtas = `${kolomHuruf(bekuX)}2`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
     `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>` +
@@ -2039,23 +2122,42 @@ function lembarXml(barisTeks, lebarKolom) {
     `<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>` +
     `<headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter>` +
     `<cols>${cols}</cols>` +
-    `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
-    `<sheetData>${rows}</sheetData></worksheet>`;
+    `<sheetViews><sheetView workbookViewId="0"><pane${bekuX ? ` xSplit="${bekuX}"` : ""} ySplit="1" topLeftCell="${selAtas}" activePane="${bekuX ? "bottomRight" : "bottomLeft"}" state="frozen"/></sheetView></sheetViews>` +
+    `<sheetData>${rows}</sheetData>${merge}</worksheet>`;
 }
 
-const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+const PALET_MAPEL = ["E5EEFF", "D9F5EF", "FFF1CC", "FFE1DE", "EDE9FE", "E0F2FE",
+  "FEF3C7", "DCFCE7", "FCE7F3", "E0E7FF", "CCFBF1", "FDE68A"];
+
+const FILL_EKSTRA = ["0F2942", "0E8AA8", "9CA3AF", "FFF3C4"];
+function stylesXml(palet = []) {
+  const semuaFill = [...palet, ...FILL_EKSTRA];
+  const fills = semuaFill.map((w) =>
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF${w}"/></patternFill></fill>`).join("");
+  const dasar = 3 + palet.length;
+  const xfs = palet.map((_, i) =>
+    `<xf numFmtId="0" fontId="0" fillId="${3 + i}" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`).join("") +
+    // navy band, teal kosong, abu istirahat, krem apel, hari vertikal
+    `<xf numFmtId="0" fontId="1" fillId="${dasar}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
+    `<xf numFmtId="0" fontId="0" fillId="${dasar + 1}" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>` +
+    `<xf numFmtId="0" fontId="0" fillId="${dasar + 2}" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
+    `<xf numFmtId="0" fontId="0" fillId="${dasar + 3}" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
+    `<xf numFmtId="0" fontId="1" fillId="${dasar}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" textRotation="90"/></xf>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
   `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
   `<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font>` +
   `<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>` +
-  `<fills count="3"><fill><patternFill patternType="none"/></fill>` +
+  `<fills count="${3 + semuaFill.length}"><fill><patternFill patternType="none"/></fill>` +
   `<fill><patternFill patternType="gray125"/></fill>` +
-  `<fill><patternFill patternType="solid"><fgColor rgb="FF334155"/></patternFill></fill></fills>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF334155"/></patternFill></fill>${fills}</fills>` +
   `<borders count="2"><border/>` +
   `<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom></border></borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+  `<cellXfs count="${3 + palet.length + 5}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
   `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
-  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>`;
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>${xfs}</cellXfs></styleSheet>`;
+}
+
 
 /// XLSX jadwal lengkap: lembar matriks, matriks per guru, dan
 /// penempatan mentah — tiga jalur dari proyeksi yang sama.
@@ -2079,7 +2181,113 @@ export function xlsxJadwal(data, penempatan, opsi = {}) {
   }
   const proyeksi = proyeksiTampilan(data, penempatan);
   const lembarPenempatan = uraiCsv(csvPenempatan(proyeksi, { label }));
+  // Lembar pertama: tabel jadwal per kelompok mengikuti format
+  // contoh: kop, band KELAS, ALOKASI WAKTU, apel/istirahat, blok
+  // digabung, warna mapel, sel kosong teal.
+  const mk = matriksKelompok(data, penempatan, opsi);
+  const indeksMapel = new Map((data.mapel || []).map((m, i) => [m.id, i % PALET_MAPEL.length]));
+  const gayaSel = new Map();
+  const merge = [];
+  const G_NAVY = 3 + PALET_MAPEL.length;
+  const G_TEAL = G_NAVY + 1;
+  const G_ABU = G_NAVY + 2;
+  const G_KREM = G_NAVY + 3;
+  const G_HARI = G_NAVY + 4;
+  const jumlahKolom = 3 + mk.peserta.length;
+  const kosong = () => Array.from({ length: jumlahKolom }, () => "");
+  const barisMk = [];
+  const gabung = (r1, c1, r2, c2) => {
+    if (r1 !== r2 || c1 !== c2) merge.push(`${kolomHuruf(c1)}${r1 + 1}:${kolomHuruf(c2)}${r2 + 1}`);
+  };
+  // Kop
+  let baris = kosong(); baris[0] = opsi.judulDokumen || "JADWAL PELAJARAN"; barisMk.push(baris);
+  gabung(0, 0, 0, jumlahKolom - 1);
+  baris = kosong(); baris[0] = opsi.subjudulDokumen || ""; barisMk.push(baris);
+  gabung(1, 0, 1, jumlahKolom - 1);
+  // Band grup
+  baris = kosong();
+  baris[0] = opsi.teksHari || "HARI";
+  baris[1] = opsi.teksAlokasiWaktu || "ALOKASI WAKTU";
+  gabung(2, 1, 2, 2);
+  let kolom = 3;
+  for (const g of mk.grup) {
+    baris[kolom] = g.nama;
+    gabung(2, kolom, 2, kolom + g.jumlah - 1);
+    kolom += g.jumlah;
+  }
+  barisMk.push(baris);
+  for (let c = 0; c < jumlahKolom; c++) gayaSel.set(`2,${c}`, G_NAVY);
+  // Subheader peserta
+  baris = kosong();
+  baris[1] = opsi.teksJamKe || "JAM";
+  baris[2] = opsi.teksWaktu || "WAKTU";
+  mk.peserta.forEach((p, i) => { baris[3 + i] = p.nama; });
+  barisMk.push(baris);
+  for (let c = 0; c < jumlahKolom; c++) gayaSel.set(`3,${c}`, G_NAVY);
+  gabung(2, 0, 3, 0);
+  // Nomor kelompok
+  baris = kosong();
+  mk.peserta.forEach((_, i) => { baris[3 + i] = String(i + 1); });
+  barisMk.push(baris);
+  for (let c = 0; c < jumlahKolom; c++) gayaSel.set(`4,${c}`, G_NAVY);
+  // Blok per hari
+  const perHari = new Map();
+  for (const b of mk.baris) {
+    if (!perHari.has(b.hari_id)) perHari.set(b.hari_id, []);
+    perHari.get(b.hari_id).push(b);
+  }
+  for (const daftar of perHari.values()) {
+    const rMulai = barisMk.length;
+    const barisApel = (labelApel) => {
+      const r = barisMk.length;
+      const b = kosong();
+      b[3] = labelApel;
+      barisMk.push(b);
+      gabung(r, 3, r, jumlahKolom - 1);
+      for (let c = 3; c < jumlahKolom; c++) gayaSel.set(`${r},${c}`, G_KREM);
+    };
+    barisApel(opsi.teksApelPagi || "GEMBA / APEL PAGI");
+    for (const b of daftar) {
+      const r = barisMk.length;
+      if (b.jenis === "istirahat") {
+        const isi = kosong();
+        isi[1] = "—";
+        isi[2] = `${b.mulai}–${b.selesai}`;
+        isi[3] = opsi.teksIstirahat || "ISTIRAHAT";
+        barisMk.push(isi);
+        gabung(r, 3, r, jumlahKolom - 1);
+        for (let c = 3; c < jumlahKolom; c++) gayaSel.set(`${r},${c}`, G_ABU);
+        continue;
+      }
+      barisMk.push([
+        "", String(b.urutan), `${b.mulai}–${b.selesai}`,
+        ...b.sel.map((s) => s.teks),
+      ]);
+      b.sel.forEach((s, c) => {
+        if (!s.mapel_id) {
+          gayaSel.set(`${r},${c + 3}`, G_TEAL);
+          return;
+        }
+        const gaya = 3 + (indeksMapel.get(s.mapel_id) ?? 0);
+        gayaSel.set(`${r},${c + 3}`, gaya);
+        if (!s.lanjutan && s.panjang > 1) {
+          gabung(r, c + 3, r + s.panjang - 1, c + 3);
+          for (let k = 1; k < s.panjang; k++) gayaSel.set(`${r + k},${c + 3}`, gaya);
+        }
+      });
+    }
+    barisApel(opsi.teksApelSiang || "GEMBA / APEL SIANG");
+    const rAkhir = barisMk.length - 1;
+    barisMk[rMulai][0] = daftar[0].hari.toUpperCase();
+    gabung(rMulai, 0, rAkhir, 0);
+    for (let r = rMulai; r <= rAkhir; r++) gayaSel.set(`${r},0`, G_HARI);
+  }
   const lembar = [
+    {
+      nama: nama.matriksKelompok || "Matriks Kelompok", baris: barisMk,
+      lebar: [7, 7, 14, ...mk.peserta.map(() => 17)],
+      opsi: { gayaSel, merge, bekuX: 3 },
+    },
     { nama: nama.matriks || "Matriks", baris: lembarMatriks, lebar: [8, 9, 9, 11, ...matriks.hari.map(() => 34)] },
     { nama: nama.perGuru || "Per Guru", baris: lembarGuru, lebar: [22, 8, 9, 9, ...matriks.hari.map(() => 34)] },
     { nama: nama.penempatan || "Penempatan", baris: lembarPenempatan, lebar: [12, 12, 9, 9, 9, 22, 26, 22, 14, 16, 9] },
@@ -2091,8 +2299,8 @@ export function xlsxJadwal(data, penempatan, opsi = {}) {
     { nama: "_rels/.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`) },
     { nama: "xl/workbook.xml", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${lembar.map((l, i) => `<sheet name="${lolosXml(namaAman(l.nama))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`) },
     { nama: "xl/_rels/workbook.xml.rels", isi: enkoder.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${lembar.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`) },
-    { nama: "xl/styles.xml", isi: enkoder.encode(STYLES_XML) },
-    ...lembar.map((l, i) => ({ nama: `xl/worksheets/sheet${i + 1}.xml`, isi: enkoder.encode(lembarXml(l.baris, l.lebar)) })),
+    { nama: "xl/styles.xml", isi: enkoder.encode(stylesXml(PALET_MAPEL)) },
+    ...lembar.map((l, i) => ({ nama: `xl/worksheets/sheet${i + 1}.xml`, isi: enkoder.encode(lembarXml(l.baris, l.lebar, l.opsi || {})) })),
   ];
   return zipSimpan(berkas);
 }
@@ -2123,11 +2331,181 @@ function bungkusTeks(teks, maksKarakter) {
   return baris.length ? baris : [""];
 }
 
+function rakitPdf(aliran, W, H) {
+  const objek = [];
+  const tambah = (isi) => { objek.push(isi); return objek.length; };
+  const idKatalog = tambah("");
+  const idHalamanInduk = tambah("");
+  const idFont = tambah("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const idFontTebal = tambah("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const idHalaman = aliran.map((isi) => {
+    const idIsi = tambah(`<< /Length ${isi.length} >>\nstream\n${isi}\nendstream`);
+    return tambah(`<< /Type /Page /Parent ${idHalamanInduk} 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 ${idFont} 0 R /F2 ${idFontTebal} 0 R >> >> /Contents ${idIsi} 0 R >>`);
+  });
+  objek[idKatalog - 1] = `<< /Type /Catalog /Pages ${idHalamanInduk} 0 R >>`;
+  objek[idHalamanInduk - 1] = `<< /Type /Pages /Kids [${idHalaman.map((id) => `${id} 0 R`).join(" ")}] /Count ${idHalaman.length} >>`;
+  let pdf = "%PDF-1.4\n";
+  const offset = [];
+  objek.forEach((isi, i) => {
+    offset.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${isi}\nendobj\n`;
+  });
+  const awalXref = pdf.length;
+  pdf += `xref\n0 ${objek.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offset) pdf += `${String(o).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objek.length + 1} /Root ${idKatalog} 0 R >>\nstartxref\n${awalXref}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
+}
+
+/// PDF tabel jadwal per kelompok mengikuti format contoh: kop,
+/// dua hari per halaman landscape, band KELAS, ALOKASI WAKTU,
+/// apel/istirahat, blok digabung, warna mapel, sel kosong teal.
+/// EN: Participant-group timetable PDF in the example format: header, two days per landscape page, class bands, time allocation, assembly/break rows, merged blocks, subject colours, teal empty cells.
+function pdfMatriksKelompok(data, penempatan, opsi = {}) {
+  const mk = matriksKelompok(data, penempatan, opsi);
+  const [lebarKertas, tinggiKertas] = UKURAN_KERTAS[opsi.kertas] || UKURAN_KERTAS.A4;
+  const W = tinggiKertas;
+  const H = lebarKertas;
+  const margin = 24;
+  const hitamPutih = opsi.hitamPutih === true;
+  const indeksMapel = new Map((data.mapel || []).map((m, i) => [m.id, i % PALET_MAPEL.length]));
+  const warnaHex = (hex) => {
+    const n = parseInt(hex, 16);
+    return `${((n >> 16) & 255) / 255} ${((n >> 8) & 255) / 255} ${(n & 255) / 255} rg`;
+  };
+  const perHari = [];
+  const petaHari = new Map();
+  for (const b of mk.baris) {
+    if (!petaHari.has(b.hari_id)) {
+      const h = { nama: b.hari, baris: [] };
+      petaHari.set(b.hari_id, h);
+      perHari.push(h);
+    }
+    petaHari.get(b.hari_id).baris.push(b);
+  }
+  const halamanHari = [];
+  for (let i = 0; i < perHari.length; i += 2) halamanHari.push(perHari.slice(i, i + 2));
+  if (!halamanHari.length) halamanHari.push([]);
+  const aliran = halamanHari.map((daftarHari, indeksHalaman) => {
+    const perintah = [];
+    const tulis = (x, y, ukuran, isi, tebal = false, putih = false) =>
+      perintah.push(`${putih ? "1 g" : "0 g"} BT /${tebal ? "F2" : "F1"} ${ukuran} Tf ${x.toFixed(1)} ${(H - y).toFixed(1)} Td (${lolosPdf(isi)}) Tj ET 0 g`);
+    const kotak = (x, y, w, h, isiWarna) => {
+      if (isiWarna) perintah.push(`${isiWarna} ${x.toFixed(1)} ${(H - y - h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f 0 g`);
+      perintah.push(`0.5 w 0 G ${x.toFixed(1)} ${(H - y - h).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re S`);
+    };
+    const teksTengah = (x, y, w, ukuran, isi, tebal = false, putih = false) => {
+      const lebarTeks = String(isi).length * ukuran * 0.55;
+      tulis(x + Math.max(2, (w - lebarTeks) / 2), y, ukuran, isi, tebal, putih);
+    };
+    // Kop kanan atas seperti contoh.
+    const judul = opsi.judulDokumen || opsi.judul || "JADWAL PELAJARAN";
+    teksTengah(W - margin - 320, margin + 12, 320, 14, judul, true);
+    if (opsi.subjudulDokumen) teksTengah(W - margin - 320, margin + 25, 320, 9.5, opsi.subjudulDokumen, true);
+    if (opsi.meta) tulis(margin, margin + 12, 7.5, opsi.meta);
+    const lebarTabel = W - margin * 2;
+    const kolomHari = 26;
+    const kolomJam = 24;
+    const kolomWaktu = 62;
+    const kolomPeserta = mk.peserta.length
+      ? (lebarTabel - kolomHari - kolomJam - kolomWaktu) / mk.peserta.length
+      : 0;
+    const xPeserta = margin + kolomHari + kolomJam + kolomWaktu;
+    let y = margin + 36;
+    const tinggiBlokHari = (H - margin - 14 - y) / Math.max(1, daftarHari.length);
+    for (const hari of daftarHari) {
+      const yAwalHari = y;
+      // Header band
+      kotak(margin, y, kolomHari, 28, hitamPutih ? "0.85 g" : warnaHex("0F2942"));
+      teksTengah(margin, y + 12, kolomHari, 6, opsi.teksHari || "HARI", true, !hitamPutih);
+      kotak(margin + kolomHari, y, kolomJam + kolomWaktu, 14, hitamPutih ? "0.85 g" : warnaHex("0F2942"));
+      teksTengah(margin + kolomHari, y + 10, kolomJam + kolomWaktu, 6.5, opsi.teksAlokasiWaktu || "ALOKASI WAKTU", true, !hitamPutih);
+      let x = xPeserta;
+      for (const g of mk.grup) {
+        kotak(x, y, kolomPeserta * g.jumlah, 14, hitamPutih ? "0.85 g" : warnaHex("0F2942"));
+        teksTengah(x, y + 10, kolomPeserta * g.jumlah, 8, g.nama, true, !hitamPutih);
+        x += kolomPeserta * g.jumlah;
+      }
+      y += 14;
+      kotak(margin + kolomHari, y, kolomJam, 14, hitamPutih ? "0.9 g" : warnaHex("0F2942"));
+      teksTengah(margin + kolomHari, y + 10, kolomJam, 6, opsi.teksJamKe || "JAM", true, !hitamPutih);
+      kotak(margin + kolomHari + kolomJam, y, kolomWaktu, 14, hitamPutih ? "0.9 g" : warnaHex("0F2942"));
+      teksTengah(margin + kolomHari + kolomJam, y + 10, kolomWaktu, 6, opsi.teksWaktu || "WAKTU", true, !hitamPutih);
+      mk.peserta.forEach((p, i) => {
+        const xp = xPeserta + i * kolomPeserta;
+        kotak(xp, y, kolomPeserta, 14, hitamPutih ? "0.9 g" : warnaHex("0F2942"));
+        const barisNama = bungkusTeks(p.nama, Math.max(6, Math.floor(kolomPeserta / 3.2))).slice(0, 2);
+        barisNama.forEach((bn, j) =>
+          teksTengah(xp, y + 6.5 + j * 5.5, kolomPeserta, 5.5, bn, true, !hitamPutih));
+      });
+      y += 14;
+      const jumlahBaris = hari.baris.length + 2; // apel pagi + siang
+      const tinggiBaris = Math.max(11, (tinggiBlokHari - 28) / Math.max(1, jumlahBaris));
+      const barisBand = (labelBand, warna) => {
+        kotak(margin + kolomHari, y, kolomJam + kolomWaktu, tinggiBaris, null);
+        kotak(xPeserta, y, lebarTabel - kolomHari - kolomJam - kolomWaktu, tinggiBaris,
+          hitamPutih ? "0.93 g" : warna);
+        teksTengah(xPeserta, y + tinggiBaris - 3, lebarTabel - kolomHari - kolomJam - kolomWaktu, 6.5, labelBand, true);
+        y += tinggiBaris;
+      };
+      barisBand(opsi.teksApelPagi || "GEMBA / APEL PAGI", warnaHex("FFF3C4"));
+      const ySlotAwal = y;
+      hari.baris.forEach((b, r) => {
+        const yBaris = ySlotAwal + r * tinggiBaris;
+        kotak(margin + kolomHari, yBaris, kolomJam, tinggiBaris, null);
+        teksTengah(margin + kolomHari, yBaris + tinggiBaris - 3, kolomJam, 6.5,
+          b.jenis === "istirahat" ? "-" : String(b.urutan), true);
+        kotak(margin + kolomHari + kolomJam, yBaris, kolomWaktu, tinggiBaris, null);
+        teksTengah(margin + kolomHari + kolomJam, yBaris + tinggiBaris - 3, kolomWaktu, 6,
+          `${b.mulai}-${b.selesai}`);
+        if (b.jenis === "istirahat") {
+          kotak(xPeserta, yBaris, lebarTabel - kolomHari - kolomJam - kolomWaktu, tinggiBaris,
+            hitamPutih ? "0.85 g" : warnaHex("9CA3AF"));
+          teksTengah(xPeserta, yBaris + tinggiBaris - 3,
+            lebarTabel - kolomHari - kolomJam - kolomWaktu, 6.5,
+            opsi.teksIstirahat || "ISTIRAHAT", true);
+          return;
+        }
+        b.sel.forEach((s, c) => {
+          if (s.lanjutan) return; // sudah digambar sebagai blok gabung
+          const xp = xPeserta + c * kolomPeserta;
+          const tinggiSel = tinggiBaris * (s.panjang || 1);
+          const warna = !s.mapel_id
+            ? (hitamPutih ? null : warnaHex("0E8AA8"))
+            : hitamPutih ? null : warnaHex(PALET_MAPEL[indeksMapel.get(s.mapel_id) ?? 0]);
+          kotak(xp, yBaris, kolomPeserta, tinggiSel, warna);
+          if (s.teks) {
+            const maksKarakter = Math.max(7, Math.floor(kolomPeserta / 3.1));
+            bungkusTeks(s.teks, maksKarakter)
+              .slice(0, Math.max(1, Math.floor(tinggiSel / 7)))
+              .forEach((teksBaris, j) =>
+                teksTengah(xp, yBaris + 8 + j * 7, kolomPeserta, 5.8, teksBaris, j === 0));
+          }
+        });
+      });
+      y = ySlotAwal + hari.baris.length * tinggiBaris;
+      barisBand(opsi.teksApelSiang || "GEMBA / APEL SIANG", warnaHex("FFF3C4"));
+      // Nama hari vertikal di kolom pertama.
+      kotak(margin, yAwalHari + 28, kolomHari, y - yAwalHari - 28,
+        hitamPutih ? "0.85 g" : warnaHex("0F2942"));
+      const namaHari = hari.nama.toUpperCase();
+      perintah.push(`${hitamPutih ? "0 g" : "1 g"} BT /F2 11 Tf 0 1 -1 0 ${(margin + 17).toFixed(1)} ${(H - (yAwalHari + y) / 2 + namaHari.length * 3.4).toFixed(1)} Tm (${lolosPdf(namaHari)}) Tj ET 0 g`);
+      y = yAwalHari + tinggiBlokHari;
+    }
+    const teks = opsi.teks || {};
+    tulis(W - margin - 70, H - margin + 10, 8, `${teks.halaman || "Page"} ${indeksHalaman + 1} / ${halamanHari.length}`);
+    tulis(margin, H - margin + 10, 8, "725Bells");
+    return perintah.join("\n");
+  });
+  return rakitPdf(aliran, W, H);
+}
+
 /// PDF jadwal dari halaman cetak yang sama dengan pratinjau.
 /// opsi: kertas "A4"|"F4", orientasi "landscape"|"portrait",
 /// hitamPutih (bawaan true), judul, meta, parsial, teks{halaman,parsial,jam}.
 /// EN: Timetable PDF from the same print pages as the preview. Options: paper, orientation, black-and-white (default), title, meta, partial flag, and footer/header labels.
 export function pdfJadwal(data, penempatan, opsi = {}) {
+  if (opsi.mode === "matriks-kelompok") return pdfMatriksKelompok(data, penempatan, opsi);
   const halaman = halamanCetak(data, penempatan, opsi);
   const [lebarKertas, tinggiKertas] = UKURAN_KERTAS[opsi.kertas] || UKURAN_KERTAS.A4;
   const landscape = opsi.orientasi !== "portrait";

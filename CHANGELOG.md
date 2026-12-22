@@ -4,6 +4,13 @@
 
 ## Belum dirilis — ponsel + impor aSc (22 Desember 2026)
 
+- Konversi kartu ke tabel jadwal matriks kelompok seperti contoh
+  Excel jadi: kop JADWAL PELAJARAN, band KELAS X/XI/XII, kolom
+  ALOKASI WAKTU (HARI/JAM/WAKTU) lalu kelompok, baris apel
+  pagi/istirahat/apel siang, blok digabung, warna mapel, sel
+  kosong teal. Excel lembar pertama "Matriks Kelompok"; PDF mode
+  cetak "Tabel jadwal per kelompok" dua hari per halaman
+  landscape. Jam mengikuti slot dokumen.
 - Nama dokumen/file yang sedang diedit tampil dan dapat ditulis
   di kepala halaman (web + aplikasi), ikut tersimpan di
   dokumen/draf/server, tampil bersama revisi/hash dan tanda

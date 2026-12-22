@@ -2786,6 +2786,12 @@ function opsiCetak() {
     orientasi: $("#cetak-orientasi").value,
     hitamPutih: $("#cetak-hitam-putih").checked,
     judul: $("#cetak-kop").value.trim() || t("cetak.judul"),
+    judulDokumen: $("#cetak-kop").value.trim() || t("cetak.judul"),
+    subjudulDokumen: dokumen().nama || "",
+    teksHari: t("matriks.hari"), teksAlokasiWaktu: t("matriks.alokasiWaktu"),
+    teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),
+    teksKelas: t("matriks.kelas"), teksApelPagi: t("matriks.apelPagi"),
+    teksApelSiang: t("matriks.apelSiang"), teksIstirahat: t("matriks.istirahat"),
     meta: `${t("cetak.revisiHash", { revisi: dok.revisi, hash: hashDokumenCache(dok).slice(0, 12) })} · ${new Date().toLocaleDateString(keadaan.bahasa === "en" ? "en-GB" : "id-ID")}`,
     parsial: dok.parsial,
     label: labelEkspor,
@@ -2857,7 +2863,14 @@ function unduhByte(nama, byte, jenisMime) {
 const bytePdf = () => pdfJadwal(dataAktif(), penempatanAktif(), opsiCetak());
 const byteXlsx = () => xlsxJadwal(dataAktif(), penempatanAktif(), {
   label: labelEkspor,
+  judulDokumen: $("#cetak-kop").value.trim() || t("cetak.judul"),
+  subjudulDokumen: dokumen().nama || "",
+  teksHari: t("matriks.hari"), teksAlokasiWaktu: t("matriks.alokasiWaktu"),
+  teksJamKe: t("matriks.jam"), teksWaktu: t("matriks.waktu"),
+  teksKelas: t("matriks.kelas"), teksApelPagi: t("matriks.apelPagi"),
+  teksApelSiang: t("matriks.apelSiang"), teksIstirahat: t("matriks.istirahat"),
   namaLembar: {
+    matriksKelompok: t("data.lembarMatriksKelompok"),
     matriks: t("data.lembarMatriks"),
     perGuru: t("data.lembarPerGuru"),
     penempatan: t("data.lembarPenempatan"),

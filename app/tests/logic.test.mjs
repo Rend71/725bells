@@ -609,3 +609,25 @@ test("nama dokumen: simpan-muat, hash, ganti-nama dapat diurungkan", () => {
   assert.notEqual(hashDokumen(tanpaNama), hashDokumen(dok));
   assert.equal(dokumenDariTeks(dokumenKeTeks(tanpaNama)).nama, null);
 });
+
+test("matriks kelompok: kolom peserta, blok lanjutan, Excel merge, PDF 2 hari/halaman", async () => {
+  const { matriksKelompok, xlsxJadwal, pdfJadwal } = await import("../ui/logic.mjs");
+  const mk = matriksKelompok(data, hasil.penempatan);
+  assert.ok(mk.peserta.length > 0);
+  assert.ok(mk.grup.length >= 1);
+  const terisi = mk.baris.reduce((n, b) => n + b.sel.filter((s) => s.mapel_id).length, 0);
+  const jp = hasil.penempatan.reduce((n, p) => n + p.panjang, 0);
+  assert.ok(terisi >= jp, `sel terisi ${terisi} >= JP kartu ${jp}`);
+  const xlsx = new TextDecoder().decode(xlsxJadwal(data, hasil.penempatan, {
+    judulDokumen: "JADWAL PELAJARAN", subjudulDokumen: "Dummy",
+  }));
+  assert.match(xlsx, /Matriks Kelompok/);
+  assert.match(xlsx, /APEL PAGI/);
+  assert.match(xlsx, /mergeCell/);
+  const pdf = new TextDecoder().decode(pdfJadwal(data, hasil.penempatan, {
+    mode: "matriks-kelompok", hitamPutih: false, judulDokumen: "JADWAL PELAJARAN",
+  }));
+  assert.match(pdf, /^%PDF-1\.4/);
+  assert.match(pdf, /APEL PAGI/);
+  assert.match(pdf, /ALOKASI WAKTU/);
+});
